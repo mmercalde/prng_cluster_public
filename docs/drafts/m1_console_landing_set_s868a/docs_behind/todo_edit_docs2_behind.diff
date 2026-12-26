@@ -1,0 +1,37 @@
+--- a/docs/drafts/docs_set2_s861a/todo_edit_docs2.py
++++ b/docs/drafts/docs_set2_s861a/todo_edit_docs2.py
+@@ -52,7 +52,7 @@
+        "and attribution activation (P0-C) noted (the attribution call in the loop), row B175 noted (his ruling of 2026-12-19 amended), "
+        "and the parked row on Chapter 14 diagnostic-guided learning noted (kept as future research). Ready, not landed, and behind this "
+        "landing: M1 items 26, the join (25 and 31), 27, 19, 4, 43 with 35, and 8 part A, and M2's first play. Being built, not landed: "
+-       "the console part, the curves, the attribution call and item 16's last round. Row B158 and five older records: wording only. Item 59's record has a "
++       "the curves, the attribution call and item 16's last round. Row B158 and five older records: wording only. Item 59's record has a "
+        "note on four test files run after its landing, all green. Team Beta's messages are recorded unchanged as "
+        f"`{CHAT}` (sha256 `{CHAT_SHA}`; not binding; no ledger line, as for the chat file of 2026-12-04). Record "
+        f"`{SET}READY_docs2.md`.@FILLED@ No other row changes. Section 1 counts not recomputed.")
+@@ -113,7 +113,7 @@
+     f"- **4:05 PM** ({RULING}): the 300-draw practice run goes from a private test copy. He started it himself at 4:48 PM, with WATCHER "
+     "as approver of retrains in that practice workspace only; real draws are not touched.",
+     f"- **5:29 PM** ({RULING}): the Observation Console takes in the finished records of that run after each training, by its existing "
+-    "read-only import; what is missing is shown as missing (rows B111, B112). Being built.",
++    "read-only import; what is missing is shown as missing (rows B111, B112). Landed.",
+     f"- **5:49 PM** ({RULING}): the calibration research of row B118 (c) starts right after that run, on the saved scores and grades, "
+     "without delaying M1 or M2; until then the console says \"Not yet calibrated\".",
+     f"- **6:09 PM** ({RULING}): his ruling of 2026-12-19 on row B175 is amended for items 43 and 35: a running search may finish on the "
+@@ -133,13 +133,13 @@
+         "while it runs. His words: \"Allow the console to import completed, stable diagnostic records after each training and retraining "
+         "cycle, using its existing read-only import mechanism.\" The running experiment is not touched, and what is missing is shown as "
+         "missing, not as zero. 6:20 PM: finished attribution records of later practice runs are to be open to the console too. "
+-        "Being built on the Kamrui, not landed. The comparison and the replay view stay OPEN] ")
++        "LANDED (next note). The comparison and the replay view stay OPEN] ")
+ B112 = (f"[2026-12-25, 5:29 PM, the owner's yes ({RULING}): the console takes in the 300-draw practice experiment "
+-        "after each finished training, being built on the Kamrui, not landed (row B111). It copies finished records and does not watch the "
++        "after each finished training, LANDED (next note). It copies finished records and does not watch the "
+         "running program, so this phase stays OPEN] ")
+ B118 = (f"[2026-12-25, two answers of the owner ({RULING}). **(b)**, 5:29 PM: measured figures from real "
+         "grades go into the console, the cumulative results of the pools of 20, 100 and 300; practice, historical and live results stay "
+-        "apart; being built (row B111), not landed. **(c)**, 5:49 PM, his yes: the calibration research starts right after the 300-draw "
++        "apart; LANDED (next note). **(c)**, 5:49 PM, his yes: the calibration research starts right after the 300-draw "
+         "practice run, on the saved scores and Chapter 13's grades, no new scoring. The observations that fit a calibration do "
+         "not also prove it, and sample size and uncertainty are stated. His words: \"Until calibration is scientifically supported, the "
+         "console should display \"Not yet calibrated\" alongside the measured performance indicators.\" It holds up neither M1 nor M2. "

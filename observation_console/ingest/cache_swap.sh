@@ -43,12 +43,19 @@ verify() {   # FOLDER [source]; runs in a subshell. live/ is the receiver's and 
     present=$(find records -type f | wc -l)
     [ "$listed" -eq "$present" ] || stop "records present $present, listed $listed"
     [ -z "$(find . -path ./live -prune -o -type l -print)" ] || stop "symlink in cache"
+    if has practice; then    # l191a: finished records of practice runs, on their own list (import_practice.py)
+      (cd practice && sha256sum -c --strict --quiet SHA256SUMS) || exit 1
+      [ "$(find practice -type f | wc -l)" -eq "$(($(wc -l < practice/SHA256SUMS) + 1))" ] ||
+        stop "practice/ holds a file that is not on its list. Run the import again"
+    fi
     if [ "${2:-}" != source ]; then
       extra=$(find . -path ./live -prune -o -mindepth 1 ! -type d ! -path "./records/*/*.json" ! -path ./SHA256SUMS \
+        ! -path "./practice/*/*.json" ! -path ./practice/SHA256SUMS ! -path ./practice/SOURCES_SHA256SUMS.txt \
         ! -path ./cache_manifest.json ! -path ./cache_manifest.json.sha256 ! -path ./copy_receipt.json -print 2>/dev/null)
       [ -z "$extra" ] || stop "unexpected files in cache: ${extra:0:500}"
       nested=$(find records -mindepth 3)
-      [ -z "$nested" ] || stop "unexpected nesting under records: ${nested:0:500}"
+      if has practice; then nested+="$(find practice -mindepth 3)"; fi
+      [ -z "$nested" ] || stop "unexpected nesting under records or practice: ${nested:0:500}"
     fi
     bytes=$(find . \( -path ./live -o -path ./copy_receipt.json \) -prune -o -type f -printf '%s\n' | awk '{n += $1} END {printf "%d", n}')
     [ "$bytes" -le "$MAX_BYTES" ] || stop "cache $bytes bytes over limit"

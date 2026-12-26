@@ -1,0 +1,1593 @@
+diff --git a/docs/O2_OBSERVATION_CONTRACT_v1_20261208.md b/docs/O2_OBSERVATION_CONTRACT_v1_20261208.md
+index a64fc7b..b39ceb4 100644
+--- a/docs/O2_OBSERVATION_CONTRACT_v1_20261208.md
++++ b/docs/O2_OBSERVATION_CONTRACT_v1_20261208.md
+@@ -101,3 +101,28 @@ A record is trusted only if both are true. The two results are shown separately;
+ 6. Checkpoints are opened only by the extractor, with `torch.load(weights_only=True)` or the family's
+    native loader (CatBoost `.cbm`, LightGBM/XGBoost text/JSON); never in serve.py, never per request.
+ 7. Each record <= 2 MB; cache <= 100 MB; the server refuses larger files with a local error (O2-I).
++   The folder `live/` at the top of the cache root belongs to the metric receiver. It is not part of the cache and does
++   not count toward the 100 MB; the receiver has its own limits.
++
++## Practice records (`o2.practice.v1`, l191a, 2026-12-25)
++
++Finished records of synthetic practice runs, imported while the run goes on. They stand beside the records above, in
++the folder `practice/`; `schema_version`, contract version, pinned manifest and rules of `records/` do not change.
++`practice/` has the size limits of rule 7 for itself.
++
++- Written by `observation_console/ingest/import_practice.py`, which reads the run's files only and never writes there.
++  The experiments are described in `observation_console/ingest/practice_experiments.json`; class `synthetic` only.
++- `practice/<experiment>/first.json`, `retrain-<id>.json`: one finished training each, with its four families; a retrain
++  also holds WATCHER's decision and both models' hits. Once written, their bytes stay.
++- `practice/<experiment>/progress.json`: the counts so far, the pool figures, and what was left out, by name and reason.
++  New at every import.
++- `practice/SOURCES_SHA256SUMS.txt`: the sha256 of each source file of the finished records. **Made at the import, not
++  fixed in the code:** it shows that nothing changed since the import, not that the source was right before it.
++  `practice/SHA256SUMS`: the fingerprints of all files in `practice/`; the server leaves out a file that does not match.
++- Finished means: for the first training, a whole compare summary without `incomplete` that names an outcome of all four
++  families; for a retrain, a final outcome in the approver's record (`completed`, `failed`, `prevented`, `interrupted`),
++  no open step in its swap journal, and, if a comparison was made, a whole training folder.
++- A part that is not there is `not_recorded` with its reason, never 0, and does not remove the rest of the record.
++- Pool figures come from the run's own grades, per pool size, never added together. The estimated chance reads "Not
++  yet calibrated" (rule 5). Practice, historical and live figures never share a chart.
++- `GET /api/o2/practice` returns them all; the page is `/training`.
+diff --git b/docs/drafts/console_o2_20261211/RUNBOOK_SER8_CACHE_l191a.md b/docs/drafts/console_o2_20261211/RUNBOOK_SER8_CACHE_l191a.md
+new file mode 100644
+index 0000000..0b916d9
+--- /dev/null
++++ b/docs/drafts/console_o2_20261211/RUNBOOK_SER8_CACHE_l191a.md
+@@ -0,0 +1,102 @@
++# Runbook: practice records into the console, and the copy to SER8 (l191a, 2026-12-25)
++
++For the lead. **Replaces `RUNBOOK_SER8_CACHE_s275a.md` for every copy from now on.** Two things of the older one no longer hold: its fixed "47 files" and its "44 records" as the whole content of the cache.
++
++What stays as it is: the pull goes from SER8 (VM101 cannot log in there), one copy at a time, do not start or restart the metric receiver during a copy, `live/` is never touched, and no `~/tfm_observation_cache*` folder is deleted by hand after a cut.
++
++## Prior record
++
++- Searched: the older runbook, `copy_to_ser8.sh`, `cache_swap.sh`, rows B111, B112, B118.
++- ALREADY RECORDED: the way of the copy, the lock, `live/`. NEW: part 1 (the import), the second fingerprint. CHANGES A RULING: none.
++- Not searched: SER8 and VM101 themselves.
++
++## What is read and written
++
++| Machine | Read | Written |
++|---|---|---|
++| VM101 | `/home/michael/practice_second/` (for reading only; no lock, no card, lowest priority) | `~/tfm_observation_build/practice/` only |
++| SER8 | VM101's `~/tfm_observation_build/`, over ssh | `~/tfm_observation_cache/` and its `.incoming`, `.next`, `.prev` |
++
++**The 44 older records are not rebuilt.** Do not run `extract_step5.py` for this.
++
++## Part 1, on VM101: import (first time and each later time)
++
++The first time: after the landing. Later: after the end of each retrain, or whenever wanted. The run goes on.
++
++```
++cd ~/distributed_prng_analysis && . ~/venvs/torch/bin/activate
++git log -1 --oneline && git status --short observation_console
++free -g | head -2
++env -u TFM_O2_BUILD_DIR OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 python3 -B observation_console/ingest/import_practice.py
++bash observation_console/ingest/copy_to_ser8.sh --local-dest /tmp/tfm_observation_cache --dry-run | grep -v -e records/ -e practice/
++cut -d' ' -f1 ~/tfm_observation_build/cache_manifest.json.sha256
++sha256sum < ~/tfm_observation_build/practice/SHA256SUMS | cut -d' ' -f1
++```
++
++- The status line shows no changed file.
++- The import names how many records it has, and each thing it left out with the reason. While the first training or a retrain is still going on, "left out" is right.
++- "kept as first imported; its source reads differently now" means: a finished record of the run changed afterwards. Report it.
++- The dry run writes nothing. It says `the console would show 44 records and leave out 0`. That is the older list; the practice records are checked against their own list.
++- The last two lines are the two fingerprints for part 2. The first one stays the same as long as the 44 are not rebuilt. The second is new at every import.
++
++Another experiment: add an entry to `observation_console/ingest/practice_experiments.json` (id, label, class `synthetic`, its folders).
++
++## Part 2, on SER8: copy
++
++In SER8's own terminal (the prompt must say `michael@SER8`). Look first:
++
++```
++hostname
++ls -la ~/tfm_observation_cache ~/tfm_observation_cache.prev ~/tfm_observation_cache.incoming ~/tfm_observation_cache.next
++ssh -o BatchMode=yes michael@192.168.3.177 hostname
++```
++
++"No such file" is fine for the last three folders. The third command must answer `zeus-ubuntu-vm` without asking anything; otherwise stop.
++
++Then paste both fingerprints and run the block. Do not import on VM101 meanwhile; if it happens, the block ends with `COPY FAILED` and the old cache stays.
++
++<!-- pull-block -->
++```
++WANT=PASTE_THE_FIRST_FINGERPRINT
++PRACTICE=PASTE_THE_SECOND_FINGERPRINT
++N=tfm_observation_cache
++FROM=michael@192.168.3.177
++cd ~ && SWAP="$(ssh -o BatchMode=yes $FROM cat distributed_prng_analysis/observation_console/ingest/cache_swap.sh)" &&
++( bash -c "$SWAP" cache_swap begin "$N" &&
++rsync -a --checksum --timeout=300 -e "ssh -o BatchMode=yes" --include=/records/ --include='/records/**' --include=/practice/ --include='/practice/**' --include=/cache_manifest.json --include=/cache_manifest.json.sha256 --include=/SHA256SUMS --exclude='*' $FROM:tfm_observation_build/ "$N.incoming/" &&
++test "$(sha256sum < "$N.incoming/practice/SHA256SUMS" | cut -d' ' -f1)" = "$PRACTICE" &&
++bash -c "$SWAP" cache_swap swap "$N" "$WANT" zeus-ubuntu-vm ) 9<. &&
++echo "COPY DONE" || echo "COPY FAILED"
++```
++
++There is no fixed number of files: the block compares each file with its list, both ways. After `COPY FAILED`, read the line above it and run the block again. A copy that was cut off is put back by the next run.
++
++To undo a copy that ended with `COPY DONE` (never after `COPY FAILED`):
++
++<!-- undo-block -->
++```
++N=tfm_observation_cache
++FROM=michael@192.168.3.177
++cd ~ && SWAP="$(ssh -o BatchMode=yes $FROM cat distributed_prng_analysis/observation_console/ingest/cache_swap.sh)" &&
++bash -c "$SWAP" cache_swap undo "$N" &&
++echo "UNDO DONE" || echo "UNDO FAILED"
++```
++
++## Part 3, on SER8: the page
++
++First time only, after the landing (the page must have the new code):
++
++1. `git -C ~/tfm_console_code status --short` (shows nothing), `git -C ~/tfm_console_code pull --ff-only`, `git -C ~/tfm_console_code log -1 --oneline` (record the commit on the lane board).
++2. Stop the old server with Ctrl-C in its terminal, then: `cd ~/tfm_console_code && python3 -B observation_console/serve.py --port 7690`
++
++Each time:
++
++3. Reload `http://127.0.0.1:7690/training`. A later import needs no new start of the server.
++4. Check:
++
++   ```
++   curl -s http://127.0.0.1:7690/api/o2/index | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['records']), len(d['excluded']))"
++   curl -s http://127.0.0.1:7690/api/o2/practice | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['list'].get('sha256'), len(d['excluded'])); [print(x['id'], 'first training' if x['first'] else 'no first training yet', len(x['retrains']), 'retrains', x['progress']['draws_graded'], 'draws') for x in d['experiments']]"
++   ```
++
++   Expect `44 0`, then the second fingerprint and `0`, then the line of today's run.
+diff --git a/docs/drafts/console_o2_20261211/RUNBOOK_SER8_CACHE_s275a.md b/docs/drafts/console_o2_20261211/RUNBOOK_SER8_CACHE_s275a.md
+index e4926d9..7685419 100644
+--- a/docs/drafts/console_o2_20261211/RUNBOOK_SER8_CACHE_s275a.md
++++ b/docs/drafts/console_o2_20261211/RUNBOOK_SER8_CACHE_s275a.md
+@@ -1,3 +1,5 @@
++**Replaced by `RUNBOOK_SER8_CACHE_l191a.md` (2026-12-25). Do not run the block below any more: it takes the practice records away from SER8.**
++
+ # Runbook: rebuild the console cache on VM101 and copy it to SER8 (s275a, 2026-12-11)
+ 
+ For the lead. Owner, 2026-12-11 07:43: "Rebuild the SER8 cache and copy it over. Touch only the console cache and its
+diff --git a/observation_console/ingest/cache_swap.sh b/observation_console/ingest/cache_swap.sh
+index e20be4f..288d40c 100644
+--- a/observation_console/ingest/cache_swap.sh
++++ b/observation_console/ingest/cache_swap.sh
+@@ -43,12 +43,19 @@ verify() {   # FOLDER [source]; runs in a subshell. live/ is the receiver's and
+     present=$(find records -type f | wc -l)
+     [ "$listed" -eq "$present" ] || stop "records present $present, listed $listed"
+     [ -z "$(find . -path ./live -prune -o -type l -print)" ] || stop "symlink in cache"
++    if has practice; then    # l191a: finished records of practice runs, on their own list (import_practice.py)
++      (cd practice && sha256sum -c --strict --quiet SHA256SUMS) || exit 1
++      [ "$(find practice -type f | wc -l)" -eq "$(($(wc -l < practice/SHA256SUMS) + 1))" ] ||
++        stop "practice/ holds a file that is not on its list. Run the import again"
++    fi
+     if [ "${2:-}" != source ]; then
+       extra=$(find . -path ./live -prune -o -mindepth 1 ! -type d ! -path "./records/*/*.json" ! -path ./SHA256SUMS \
++        ! -path "./practice/*/*.json" ! -path ./practice/SHA256SUMS ! -path ./practice/SOURCES_SHA256SUMS.txt \
+         ! -path ./cache_manifest.json ! -path ./cache_manifest.json.sha256 ! -path ./copy_receipt.json -print 2>/dev/null)
+       [ -z "$extra" ] || stop "unexpected files in cache: ${extra:0:500}"
+       nested=$(find records -mindepth 3)
+-      [ -z "$nested" ] || stop "unexpected nesting under records: ${nested:0:500}"
++      if has practice; then nested+="$(find practice -mindepth 3)"; fi
++      [ -z "$nested" ] || stop "unexpected nesting under records or practice: ${nested:0:500}"
+     fi
+     bytes=$(find . \( -path ./live -o -path ./copy_receipt.json \) -prune -o -type f -printf '%s\n' | awk '{n += $1} END {printf "%d", n}')
+     [ "$bytes" -le "$MAX_BYTES" ] || stop "cache $bytes bytes over limit"
+diff --git a/observation_console/ingest/copy_to_ser8.sh b/observation_console/ingest/copy_to_ser8.sh
+index 7327bbd..b25e98c 100644
+--- a/observation_console/ingest/copy_to_ser8.sh
++++ b/observation_console/ingest/copy_to_ser8.sh
+@@ -2,7 +2,7 @@
+ # Observation Console O2, lane T, item T2 (s157c): copy the observation cache to SER8 and verify it there.
+ #
+ # Copies ONLY the extractor's output (records/**, cache_manifest.json, cache_manifest.json.sha256,
+-# SHA256SUMS) into <dest>.incoming, verifies every sha256 on the destination, then swaps it into place with
++# SHA256SUMS) and the practice records (practice/**, import_practice.py) into <dest>.incoming, verifies every sha256 on the destination, then swaps it into place with
+ # copy_receipt.json (copied_at) beside it. The previous cache is kept as <dest>.prev.
+ # The console never sees a half-copied cache. Nothing is written into a record (its hash stays fixed).
+ # <dest>/live belongs to the metric receiver: it stays in the cache in use and is never deleted. The steps at the
+@@ -107,7 +107,8 @@ PY
+ # What would be copied is put together here first and gets the destination's own checks, so a dry run and a copy
+ # give the same verdict. The copy is then made from these checked bytes.
+ RSYNC_FILTER=(--include='/records/' --include='/records/**' --include='/cache_manifest.json'
+-              --include='/cache_manifest.json.sha256' --include='/SHA256SUMS' --exclude='*')
++              --include='/cache_manifest.json.sha256' --include='/SHA256SUMS'
++              --include='/practice/' --include='/practice/**' --exclude='*')
+ STAGE="$(mktemp -d)"
+ trap 'rm -rf -- "$STAGE"' EXIT
+ rsync -a "${RSYNC_FILTER[@]}" "$SRC/" "$STAGE/cache/"
+diff --git b/observation_console/ingest/import_practice.py b/observation_console/ingest/import_practice.py
+new file mode 100644
+index 0000000..0b3517e
+--- /dev/null
++++ b/observation_console/ingest/import_practice.py
+@@ -0,0 +1,565 @@
++#!/usr/bin/env python3
++"""Observation Console O2 (l191a): import the finished records of a practice experiment while it runs.
++
++Reads only, below each experiment's `root` (a small JSON file describes the experiments); takes no lock there, uses no
++card, is one process at the lowest priority. Writes only <build>/practice/ (build folder: extract_step5.py's own rule):
++  <experiment>/first.json          the first training, once its compare summary is whole and names all four families
++  <experiment>/retrain-<id>.json   one retrain, once the approver's record of it is final and its training is whole
++  <experiment>/progress.json       the counts so far, the pool grades, and what was left out, by name and reason
++  SOURCES_SHA256SUMS.txt           the sha256 list of the source files, made at the import (the old list stays as it is)
++  SHA256SUMS                       the fingerprints of all files above
++A record that is there already keeps its bytes. The 44 records under <build>/records/ are not opened.
++Loss curves, feature importance and Chapter 14's verdict: extract_step5.measurements. Pool counts:
++pool_contract.summarize_by_arm; rates, lift and odds: scripts/diagnostics/e2e_grader.py. Nothing is scored here.
++
++Run (VM101, ~/venvs/torch):
++  python3 -B observation_console/ingest/import_practice.py [--experiments FILE] [--out DIR]
++"""
++import argparse
++import glob
++import hashlib
++import importlib
++import importlib.util
++import json
++import os
++import re
++import sys
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++REPO = os.path.dirname(os.path.dirname(HERE))
++SCHEMA = "o2.practice.v1"
++WORDS = "synthetic practice draws"
++FINAL = ("completed", "failed", "prevented", "interrupted")     # watcher_trigger_approval.py:557
++NOT_YET = ("HISTORIES_PREPARING", "CHILDREN_RECONCILED")        # agents/retrain_check.py recover() still rewrites these
++POOLS = (20, 100, 300)
++STORE = "watcher_trigger_approvals"
++
++
++def _load(name, path):
++    spec = importlib.util.spec_from_file_location(name, path)
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
++
++
++x5 = _load("o2_extract_step5", os.path.join(HERE, "extract_step5.py"))
++o2v = x5.o2v
++
++
++class LeftOut(Exception):
++    """This record is not taken now; the message is the reason shown."""
++
++
++def digest(value):
++    """The approver's own digest (watcher_trigger_approval.py digest)."""
++    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
++
++
++class Source:
++    """The files below one root: opened for reading only, read whole, size and time the same before and after."""
++
++    def __init__(self, root):
++        self.root = os.path.realpath(root)
++        self.used = {}
++
++    def read(self, rel, growing=False):
++        path = os.path.join(self.root, rel)
++        if os.path.commonpath([os.path.realpath(path), self.root]) != self.root:
++            raise LeftOut("%s lies outside the experiment's folder" % rel)
++        try:
++            with open(path, "rb") as fh:
++                a = os.fstat(fh.fileno())
++                data = fh.read()
++            b = os.stat(path)
++        except OSError as exc:
++            raise LeftOut("%s: %s" % (rel, exc.strerror or exc))
++        if growing:                      # append-only: whole lines only, an unfinished last line is left out
++            data = data[:data.rfind(b"\n") + 1]
++        elif (a.st_size, a.st_mtime_ns, a.st_ino) != (b.st_size, b.st_mtime_ns, b.st_ino) or len(data) != a.st_size:
++            raise LeftOut("%s changed while it was read" % rel)
++        self.used[rel] = {"path": rel, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
++        return data
++
++    def json(self, rel):
++        try:
++            out = json.loads(self.read(rel).decode("utf-8"))
++        except ValueError as exc:
++            raise LeftOut("%s is half written or damaged (%s)" % (rel, exc))
++        if not isinstance(out, dict):
++            raise LeftOut("%s is not a JSON object" % rel)
++        return out
++
++    def lines(self, rel, growing=False):
++        try:
++            rows = [json.loads(x) for x in self.read(rel, growing).decode("utf-8").splitlines() if x.strip()]
++        except ValueError as exc:
++            raise LeftOut("%s holds a damaged line (%s)" % (rel, exc))
++        if not all(isinstance(r, dict) for r in rows):
++            raise LeftOut("%s holds a line that is not an object" % rel)
++        return rows
++
++    def there(self, *parts):
++        """Paths below the root that match, sorted."""
++        found = glob.glob(os.path.join(glob.escape(self.root), *parts))
++        return sorted(os.path.relpath(p, self.root) for p in found)
++
++    def take(self):
++        used, self.used = [self.used[k] for k in sorted(self.used)], {}
++        return used
++
++
++# ------------------------------------------------------------------------------------------------- one training
++
++def family_record(src, exp_id, folder, family, entry, run_id, archive):
++    """One family of one training. A part that is not there is 'not recorded', with its reason; the rest is shown."""
++    code = entry.get("returncode")
++    out = {"family": family, "returncode": code if o2v.is_int(code) else None, "notes": []}
++    score = o2v.finite(entry.get("score_best_effort"))
++    out["score"] = x5.status(score, "recorded", source="compare summary, score_best_effort") if score is not None \
++        else x5.nr("the compare summary holds no score (%s)" % (entry.get("failure_cause") or "exit code %s" % code))
++    stages = src.there(glob.escape(folder), "*", "cmp-" + family)
++    flat = "%s/%s_diagnostics.json" % (folder, family)
++    where = "%s/%s_diagnostics.json" % (stages[0], family) if len(stages) == 1 else flat
++    sidecar, side_src, diag, ident = {}, "sidecar", None, {}
++    out["checkpoint"] = x5.nr("no stage folder of this training is here, so no model file")
++    try:
++        if len(stages) > 1:
++            raise LeftOut("%d stage folders of this family: %s" % (len(stages), ", ".join(stages)))
++        if stages:
++            try:
++                ident = src.json(stages[0] + "/identity.json")
++            except LeftOut as exc:
++                out["notes"].append("identity not recorded: %s" % exc)
++            ck = stages[0] + "/" + o2v.CHECKPOINTS[family]
++            try:
++                src.read(ck)
++                same = src.used[ck]["sha256"] == ident.get("checkpoint_sha256")
++                out["checkpoint"] = x5.status(src.used[ck]["sha256"], "recorded", source=ck) if same or not ident else \
++                    x5.status(None, "invalid", source=ck, reason="the model file is not the one identity.json names")
++            except LeftOut as exc:
++                out["checkpoint"] = x5.nr("model file: %s" % exc)
++        diag = src.json(where)
++        if diag.get("model_type") != family:
++            raise LeftOut("%s says it is of %r" % (where, diag.get("model_type")))
++        if ident and ident.get("report_sha256") != src.used[where]["sha256"]:
++            raise LeftOut("%s is not the report identity.json names" % where)
++        if run_id and diag.get("diagnostics_run_id") not in (None, run_id):
++            raise LeftOut("%s belongs to run %s, the summary to %s" % (where, diag["diagnostics_run_id"], run_id))
++    except LeftOut as exc:
++        out["report"] = x5.nr(str(exc))
++        diag = None
++    want = entry.get("sidecar_sha256")
++    if not archive:
++        out["sidecar"] = x5.nr("this training kept no archive of the families' own records")
++    else:
++        side_src = "%s/%s/best_model.meta.json" % (archive, family)
++        try:
++            sidecar = src.json(side_src)
++            if want and src.used[side_src]["sha256"] != want:
++                sidecar = {}
++                raise LeftOut("%s is not the file the compare summary names" % side_src)
++            out["sidecar"] = x5.status(src.used[side_src]["sha256"], "recorded", source=side_src)
++        except LeftOut as exc:
++            out["sidecar"] = x5.nr(str(exc))
++    if diag is None:
++        out["measurements"], out["curve"] = [], {"saved": None, "of": None}
++        return out
++    out["report"] = x5.status(src.used[where]["sha256"], "recorded", source=where)
++    out["measurements"] = x5.measurements(exp_id, family, diag, where, sidecar, side_src)
++    total = x5._as_dict(diag.get("training_summary")).get("rounds_captured")
++    stride = x5._as_dict(diag.get("training_summary")).get("round_stride")
++    out["curve"] = {"saved": len(x5._as_list(diag.get("round_data_sample"))),
++                    "stride": stride if o2v.is_int(stride) else 1,
++                    "of": total if o2v.is_int(total) else None}
++    return out
++
++
++def training(src, exp_id, folder, archive_root=None):
++    """The four families of one finished training, from its compare summary. LeftOut while it is not finished."""
++    found = [p for p in src.there(glob.escape(folder), "compare_models_summary_*.json") if not p.endswith("_latest.json")]
++    if not found:
++        raise LeftOut("%s holds no compare summary yet" % folder)
++    path = found[-1]                                            # the run id in the name is a time
++    summary = src.json(path)
++    if summary.get("incomplete"):
++        raise LeftOut("%s is not finished: %s" % (path, summary["incomplete"]))
++    models = x5._as_dict(summary.get("models"))
++    absent = [f for f in o2v.FAMILIES if not o2v.is_int(x5._as_dict(models.get(f)).get("returncode"))]
++    if absent:
++        raise LeftOut("%s names no outcome of %s" % (path, ", ".join(absent)))
++    run_id = None
++    try:                                                        # the pointer beside it carries the reports' run id
++        latest = src.json(folder + "/compare_models_summary_latest.json")
++        run_id = latest.get("diagnostics_run_id") if latest.get("run_id") == summary.get("run_id") else None
++    except LeftOut:
++        pass
++    name = os.path.basename(path)[len("compare_models_summary_"):-len(".json")]
++    archive = "%s/%s" % (archive_root, name) if archive_root and src.there(archive_root, name) else None
++    winner = x5._as_dict(summary.get("winner_best_effort")).get("model_type")
++    return {"folder": folder, "run_id": name, "winner": winner if winner in o2v.FAMILIES else None,
++            "families": [family_record(src, exp_id, folder, f, models[f], run_id, archive) for f in o2v.FAMILIES]}
++
++
++# ------------------------------------------------------------------------------------------------- the retrains
++
++def open_swap(rows):
++    """Why a retrain's journal is still open, or None (agents/retrain_check.py _phase)."""
++    promoting = clone = step6 = False
++    for row in rows:
++        event = row.get("event")
++        clone = True if event == "CLONE" else False if event == "REMOVED" else clone
++        promoting = True if event == "PROMOTING" else False if event in ("PROMOTED", "REFUSED") else promoting
++        step6 = True if event == "PROMOTED" else False if event == "STEP6" else step6
++    return ("the new model is on its way in" if promoting else "Step 6 of the new model has not begun" if step6
++            else "its working copy is still there" if clone else None)
++
++
++def hits(check):
++    """Both models' hits per pool size over the same judged draws, or why there are none."""
++    out = {}
++    for k in POOLS:
++        row = x5._as_dict(x5._as_dict(check.get("totals")).get(str(k)))
++        out[str(k)] = {"new": row["challenger_hits"], "live": row.get("incumbent_hits"), "draws": row["denominator"]} \
++            if o2v.is_int(row.get("challenger_hits")) and o2v.is_int(row.get("denominator")) else \
++            x5.nr("no comparison of this pool size is in the approver's record")
++    return out
++
++
++def child_open(rows):
++    """True while a step of the retrain is begun and not ended in its journal of steps."""
++    last = {r.get("key"): r.get("event") for r in rows}
++    return any(e in ("intent", "started") for e in last.values())
++
++
++def approver_retrain(src, exp_id, ws, row):
++    """One retrain that WATCHER approved, from the approver's own record. retrain.json is not used: after a cut it can
++    name the wrong model (attack l185a, GAP 2)."""
++    rid, launch = row["approval_id"], row["launch"]
++    outcome, why = launch.get("outcome"), launch.get("reason")
++    steps = "%s/%s/children-%s.jsonl" % (ws, STORE, rid)
++    if outcome == "intent" and src.there(steps) and child_open(src.lines(steps, growing=True)):
++        raise LeftOut("being trained or checked now (as of this import)")
++    if outcome not in FINAL or why in NOT_YET:
++        raise LeftOut("still open: the approver's record says %s" % (outcome if outcome not in FINAL else why))
++    journal = "%s/%s/swap-%s.jsonl" % (ws, STORE, rid)
++    still = open_swap(src.lines(journal)) if src.there(journal) else None
++    if still:
++        raise LeftOut("still open: " + still)
++    check = x5._as_dict(launch.get("check"))
++    folder = "%s/%s/training-%s" % (ws, STORE, rid)
++    try:
++        trained = training(src, exp_id, folder)
++    except LeftOut as exc:
++        if check:                       # a comparison was made, so a whole training belongs to it
++            raise
++        trained = {"folder": folder, "run_id": None, "winner": None, "families": [], "reason": str(exc)}
++    live = outcome == "completed" or bool(launch.get("promoted"))
++    answer = ("accepted" if outcome == "completed" else "accepted, but something after it failed" if live else
++              "refused" if str(check.get("verdict", "")).startswith("refused") else
++              "compared, but it did not go live" if check else "ended without a comparison")
++    return {"draw": x5._as_dict(row.get("evidence")).get("draw_id"), "request": row.get("request_id"),
++            "trigger": row.get("trigger_type"), "decided_by": row.get("approver"),
++            "decision": "%s (%s)" % (row.get("outcome"), row.get("reason")),
++            "decided_at": row.get("approved_at") or row.get("time_utc"), "ended_at": launch.get("time_utc"),
++            "answer": answer, "live": live, "compared": bool(check),
++            "reason": str((check.get("reason") if outcome == "completed" else None) or why or "not recorded"),
++            "hits": hits(check), "judged": check.get("held_back_draws"),
++            "judged_from": check.get("first_held_back"), "judged_to": check.get("last_held_back"),
++            "approver_row_sha256": digest(row), "training": trained}
++
++
++def cycle_retrain(src, exp_id, ws, cycle):
++    """A retrain of the run before the approver (loop_runs/<cycle>/approval.json): it went live without a comparison."""
++    ap = src.json(cycle + "/approval.json")
++    if ap.get("state") != "APPROVED_COMPLETE":
++        raise LeftOut("still open or not finished: approval.json says %s" % ap.get("state"))
++    trained = training(src, exp_id, ws + "/diagnostics_outputs")
++    started = x5._as_dict(src.json(ws + "/diagnostics_outputs/compare_models_summary_latest.json")).get(
++        "diagnostics_run_started_at")
++    span = [r.get("time_utc") for r in src.lines(cycle + "/children.jsonl")     # Steps 3 to 5 of this very cycle
++            if str(r.get("key", "")).startswith(("step:3:", "step:5:")) and r.get("event") in ("started", "ended")]
++    at = [o2v.parse_iso(t) for t in [started] + span]
++    if None in at or len(at) != 5 or not min(at[1:]) <= at[0] <= max(at[1:]):
++        raise LeftOut("the training in %s is not shown to be this retrain's" % (ws + "/diagnostics_outputs"))
++    draw = x5._as_dict(src.json(cycle + "/context.json").get("graded_draw"))
++    origin = src.json(cycle + "/decision.json").get("origin")
++    none = x5.nr("this run put its new model live without comparing it with the old one")
++    return {"draw": "%s:%s" % (draw.get("date"), draw.get("session")), "request": ap.get("request_id"), "trigger": None,
++            "decided_by": "request file" if origin == "replay_fixture" else str(origin),
++            "decision": "approved (%s)" % ap["state"], "decided_at": None, "ended_at": ap.get("time_utc"),
++            "answer": "live without a comparison", "live": True, "compared": False, "reason": "not recorded",
++            "hits": {str(k): none for k in POOLS}, "judged": None, "judged_from": None, "judged_to": None,
++            "approver_row_sha256": None, "training": trained}
++
++
++# ------------------------------------------------------------------------------------------------- the pools
++
++def draw_order(PC, text):
++    return PC.time_order_key(tuple(str(text).split(":", 1))) if text and ":" in str(text) else None
++
++
++def pool_part(E, label, rows):
++    """The figures of one pool size over one stretch, by the grader's own functions."""
++    graded = [{"hit": int(r["state"] == "GRADED_HIT"), "k": r["k_distinct"]} for r in rows]
++    if not graded:
++        return {"label": label, "graded": 0, "reason": "no draw of this stretch is graded yet"}
++    s, ps = E.arm_statistics(graded, 1000)
++    low, high = E.lift_bounds(ps, s["hits"], 0.025, 0.025)
++    return {"label": label, "graded": s["n_graded"], "hits": s["hits"], "hit_rate": s["hit_rate"],
++            "chance": s["baseline_rate"], "expected_hits": s["expected_hits"], "lift": s["lift_point"],
++            "lift_low": low, "lift_high": high, "odds": E.pb_upper_tail(ps, s["hits"])}
++
++
++def ungraded(PC, rows, arm, first_sealed):
++    """The draws of one pool size that have no grade: one entry per state and reason. `lost` is False where the draw lies
++    before the run's first sealed pool."""
++    mine = [r for r in PC.counted_view(rows) if r.get("arm_id") == arm]
++    key = lambda r: (x5._as_dict(r.get("target")).get("date"), x5._as_dict(r.get("target")).get("session"))  # noqa: E731
++    done, last, out = {key(r) for r in mine if r.get("state") in PC.IN_HIT_RATE}, {}, {}
++    for i, r in enumerate(mine):
++        if key(r) not in done:                      # the newest line of a draw; a line that names no draw stands alone
++            last[key(r) if None not in key(r) else i] = r
++    named = sorted((r for r in last.values() if None not in key(r)), key=lambda r: PC.time_order_key(key(r)))
++    for r in named + [r for r in last.values() if None in key(r)]:
++        early = None not in key(r) and first_sealed is not None and PC.time_order_key(key(r)) < PC.time_order_key(first_sealed)
++        what = (str(r.get("state")), str(r.get("reason") or "no reason recorded"), not early)
++        out.setdefault(what, []).append("%s %s" % key(r) if None not in key(r) else "a draw that its line does not name")
++    return [{"state": s, "reason": why, "lost": lost, "draws": d} for (s, why, lost), d in out.items()]
++
++
++def pools(src, ws, retrains):
++    """(pool figures, {draw: its number}). Pool sizes are never added together."""
++    found = src.there(ws, "data", "practice", "*", "predictions", "pool_grades.jsonl")
++    if len(found) != 1:
++        raise LeftOut("expected one pool_grades.jsonl below %s/data/practice, found %d" % (ws, len(found)))
++    rows = src.lines(found[0], growing=True)
++    if REPO not in sys.path:
++        sys.path.insert(0, REPO)
++    PC, E = importlib.import_module("pool_contract"), importlib.import_module("scripts.diagnostics.e2e_grader")
++    by_arm, order = PC.summarize_by_arm(rows), {}
++    for r in rows:
++        if r.get("state") in PC.IN_HIT_RATE:
++            order.setdefault(PC.time_order_key(PC.draw_key(r["target"])), "%s:%s" % PC.draw_key(r["target"]))
++    number = {order[key]: i for i, key in enumerate(sorted(order), 1)}
++    cuts = [(draw_order(PC, r["draw"]), n) for n, r in retrains if draw_order(PC, r["draw"])]
++    sealed = [PC.draw_key(r["target"]) for r in rows if r.get("ledger_line") is not None
++              and {"date", "session"} <= set(x5._as_dict(r.get("target")))]
++    first_sealed, out = min(sealed, key=PC.time_order_key) if sealed else None, []
++    for k in sorted(set(POOLS) | {int(a[7:]) for a in by_arm if re.fullmatch(r"step6_k\d+", str(a))}):
++        arm = "step6_k%d" % k
++        mine = [r for r in PC.counted_view(rows) if r.get("arm_id") == arm and r.get("state") in PC.IN_HIT_RATE]
++        if not mine:
++            out.append({"k": k, "arm": arm, "graded": 0, "reason": "this run has no graded pool of %d numbers" % k,
++                        "ungraded": ungraded(PC, rows, arm, first_sealed)})
++            continue
++        at = lambda r: PC.time_order_key(PC.draw_key(r["target"]))  # noqa: E731
++        mine.sort(key=at)
++        if any(abs(r["baseline_p"] - r["k_distinct"] / 1000.0) > 1e-12 for r in mine):
++            raise LeftOut("%s: a grade's chance is not its count of different numbers / 1000" % arm)
++        parts, edges = [pool_part(E, "all draws", mine)], [(None, None)] + cuts + [(None, None)]
++        if (parts[0]["graded"], parts[0]["hits"]) != (by_arm[arm]["graded"], by_arm[arm]["hits"]):
++            raise LeftOut("%s: the two counts of its grades differ" % arm)
++        for (low, a), (high, b) in zip(edges, edges[1:]) if cuts else ():
++            label = " ".join(x for x in ("after retrain %d" % a if a else "from the start",
++                                         "up to retrain %d" % b if b else "until now") if x)
++            parts.append(pool_part(E, label, [r for r in mine if (low is None or at(r) > low)
++                                              and (high is None or at(r) <= high)]))
++        out.append({"k": k, "arm": arm, "graded": len(mine), "parts": parts, "first_sealed": "%s %s" % first_sealed if first_sealed else None,
++                    "ungraded": ungraded(PC, rows, arm, first_sealed),
++            "entries": [{"draw_id": order[at(r)], "hit": r["state"] == PC.GRADED_HIT} for r in mine]})
++    return out, number
++
++
++# ------------------------------------------------------------------------------------------------- one experiment
++
++def experiment(exp, listed):
++    """Every record of one experiment: {file name: bytes}, and the lines for the terminal."""
++    src, eid, ws = Source(exp["root"]), exp["id"], exp.get("workspace")
++    files, left, lines = {}, [], []
++
++    def give(name, body):
++        """A new record, or the earlier one with the bytes it has."""
++        body = dict({"schema": SCHEMA, "experiment": eid, "class": "synthetic", "words": WORDS}, **body)
++        data, old = x5.canonical(body), listed.get("%s/%s" % (eid, name))
++        if old is not None and old != data:
++            lines.append("%s/%s: kept as first imported; its source reads differently now" % (eid, name))
++            data = old
++        files[name] = data
++
++    def leave(what, exc):
++        left.append({"what": what, "reason": str(exc)})
++        src.used = {}
++
++    first = exp.get("first")
++    try:
++        if not first:
++            raise LeftOut("the experiment's description names no first training")
++        t = training(src, eid, first, exp.get("archive"))
++        give("first.json", {"kind": "first", "training": t, "sources": src.take()})
++    except LeftOut as exc:
++        leave("first training", exc)
++    progress = {"kind": "progress", "label": exp["label"], "imported_at": x5.now_iso(), "root": src.root,
++                "planned_draws": exp.get("planned_draws"), "refused_requests": [], "waiting_requests": 0}
++    opened = []
++    store = "%s/%s/state.json" % (ws, STORE)
++    refused = {}
++    try:
++        if not ws:
++            raise LeftOut("the experiment's description names no workspace")
++        if src.there(store):
++            state = src.json(store)
++            if digest({k: v for k, v in state.items() if k != "payload_sha256"}) != state.get("payload_sha256"):
++                raise LeftOut("%s does not match its own fingerprint" % store)
++            src.take()
++            for row in x5._as_dict(state.get("decisions")).values():
++                if row.get("launch"):
++                    opened.append((row["approval_id"], row, approver_retrain))
++                elif row.get("outcome") == "refused":
++                    refused.setdefault(str(row.get("reason")), []).append(x5._as_dict(row.get("evidence")).get("draw_id"))
++                else:
++                    progress["waiting_requests"] += 1
++        else:
++            for path in src.there(ws, "loop_runs", "cyc_*", "approval.json"):
++                cycle = os.path.dirname(path)
++                opened.append((os.path.basename(cycle), cycle, cycle_retrain))
++    except LeftOut as exc:
++        leave("WATCHER's decisions", exc)
++    for rid, what, make in opened:
++        name = "retrain-%s.json" % rid
++        try:
++            if not o2v.NAME_RE.fullmatch(name[:-5]):
++                raise LeftOut("its name is not a plain name")
++            body = make(src, eid, ws, what)
++            give(name, dict(body, kind="retrain", id=rid, sources=src.take()))
++        except LeftOut as exc:
++            leave("retrain %s" % rid, exc)
++    for path, data in listed.items():               # an earlier record stays, also when its source is gone
++        if path.startswith(eid + "/") and not path.endswith("/progress.json"):
++            files.setdefault(path.split("/", 1)[1], data)
++    left = [x for x in left if "%s.json" % x["what"].replace("first training", "first").replace(" ", "-") not in files]
++    records = {n: json.loads(d) for n, d in files.items()}
++    done = sorted((r for r in records.values() if r["kind"] == "retrain"), key=lambda r: str(r["ended_at"]))
++    progress["pools"], number = [], {}
++    try:
++        if ws:
++            progress["pools"], number = pools(src, ws, [(i, r) for i, r in enumerate(done, 1)
++                                                        if r["compared"] or r["live"]])
++            progress["pool_source"] = src.take()
++    except (LeftOut, KeyError, TypeError, ValueError, AttributeError) as exc:
++        progress["pools_reason"] = str(exc) if isinstance(exc, LeftOut) else "%s: %s" % (type(exc).__name__, exc)
++        left.append({"what": "pool grades", "reason": progress["pools_reason"]})
++    progress["draws_graded"] = len(number) if progress["pools"] else None
++    progress["retrains"] = [{"id": r["id"], "number": i, "after_draw": number.get(r["draw"])} for i, r in enumerate(done, 1)]
++    progress["refused_requests"] = [{"reason": why, "count": len(at), "draws": sorted(
++        number[d] for d in at if d in number)} for why, at in sorted(refused.items())]
++    progress["left_out"] = left
++    progress["records"] = sorted(files)
++    lines.extend("%s: left out: %s: %s" % (eid, x["what"], x["reason"]) for x in left)
++    files["progress.json"] = x5.canonical(dict({"schema": SCHEMA, "experiment": eid, "class": "synthetic", "words": WORDS},
++                                               **progress))
++    return files, lines
++
++
++def described(path):
++    with open(path, "rb") as fh:
++        doc = json.loads(fh.read().decode("utf-8"))
++    exps = doc.get("experiments") if isinstance(doc, dict) else None
++    if not isinstance(exps, list) or not exps:
++        raise x5.ExtractError("%s holds no list 'experiments'" % path)
++    taken = {e[0] for e in x5.EXPERIMENTS}
++    for e in exps:
++        if not (isinstance(e, dict) and isinstance(e.get("id"), str) and o2v.NAME_RE.fullmatch(e["id"])
++                and isinstance(e.get("label"), str) and os.path.isabs(str(e.get("root", ""))) and e["id"] not in taken):
++            raise x5.ExtractError("%s: an experiment needs its own plain id, a label and a full root path" % path)
++        if e.get("class") != "synthetic":
++            raise x5.ExtractError("%s: %s is not of class 'synthetic'; this import takes practice runs only" % (path, e["id"]))
++        for key in ("first", "archive", "workspace"):
++            if e.get(key) is not None and (os.path.isabs(e[key]) or ".." in e[key].split("/")):
++                raise x5.ExtractError("%s: %s of %s must lie below its root" % (path, key, e["id"]))
++        taken.add(e["id"])
++    return exps
++
++
++def earlier(folder):
++    """{path: bytes} of the records an earlier import wrote and listed, each checked against its fingerprint."""
++    out = {}
++    try:
++        listed, _sha = x5.load_manifest(os.path.join(folder, "SHA256SUMS"))
++    except OSError:
++        return out
++    for rel, sha in listed.items():
++        try:
++            with open(os.path.join(folder, rel), "rb") as fh:
++                data = fh.read()
++        except OSError:
++            continue
++        if rel.count("/") == 1 and hashlib.sha256(data).hexdigest() == sha:
++            out[rel] = data
++    return out
++
++
++def put(path, data):
++    if os.path.exists(path + ".new"):    # left by an import that was cut off
++        os.remove(path + ".new")
++    try:
++        with open(path, "rb") as fh:
++            if fh.read() == data:
++                return
++    except OSError:
++        pass
++    os.makedirs(os.path.dirname(path), exist_ok=True)
++    with open(path + ".new", "wb") as fh:
++        fh.write(data)
++        fh.flush()
++        os.fsync(fh.fileno())
++    os.replace(path + ".new", path)
++
++
++def run(args):
++    out = os.path.realpath(x5.resolve_out_dir(args.out))
++    exps = described(args.experiments)
++    for e in exps:
++        root = os.path.realpath(e["root"])
++        if os.path.commonpath([out, root]) in (out, root):
++            raise x5.ExtractError("the build folder %s and the experiment's folder %s lie in one another" % (out, root))
++    folder = os.path.join(out, "practice")
++    listed = earlier(folder)
++    keep = {p: d for p, d in listed.items() if p.split("/")[0] not in {e["id"] for e in exps}}
++    for e in exps:
++        files, lines = experiment(e, listed)
++        keep.update(("%s/%s" % (e["id"], n), d) for n, d in files.items())
++        print("\n".join(["%s: %d records" % (e["id"], len(files) - 1)] + ["  " + x for x in lines]), flush=True)
++    sources = {}
++    for data in keep.values():
++        rec = json.loads(data)
++        for s in rec.get("sources", ()):
++            sources["%s/%s" % (rec["experiment"], s["path"])] = s["sha256"]
++    keep["SOURCES_SHA256SUMS.txt"] = "".join("%s  %s\n" % (s, p) for p, s in sorted(sources.items())).encode()
++    for data in keep.values():
++        if len(data) > o2v.RECORD_MAX_BYTES:
++            raise x5.ExtractError("a record is over the size limit of contract rule 7")
++    for rel, data in sorted(keep.items()):
++        put(os.path.join(folder, rel), data)
++    sums = "".join("%s  %s\n" % (hashlib.sha256(d).hexdigest(), p) for p, d in sorted(keep.items())).encode()
++    put(os.path.join(folder, "SHA256SUMS"), sums)
++    print("%d files in %s; fingerprint of the list: %s" % (len(keep) + 1, folder, hashlib.sha256(sums).hexdigest()))
++    return 0
++
++
++def main(argv=None):
++    ap = argparse.ArgumentParser(description="Import the finished records of a practice experiment (read-only)")
++    ap.add_argument("--experiments", default=os.path.join(HERE, "practice_experiments.json"),
++                    help="the JSON file that describes the experiments")
++    ap.add_argument("--out", default=None, help="build folder (default: as extract_step5.py)")
++    args = ap.parse_args(argv)
++    os.environ["CUDA_VISIBLE_DEVICES"] = ""
++    os.nice(19)                          # the run beside it goes first
++    try:
++        return run(args)
++    except (x5.ExtractError, OSError, ValueError) as exc:
++        print("ERROR: %s" % exc, file=sys.stderr, flush=True)
++        return 2
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git b/observation_console/ingest/practice_experiments.json b/observation_console/ingest/practice_experiments.json
+new file mode 100644
+index 0000000..45c1960
+--- /dev/null
++++ b/observation_console/ingest/practice_experiments.json
+@@ -0,0 +1,14 @@
++{
++  "experiments": [
++    {
++      "id": "practice_second",
++      "label": "The second practice run (300 made-up draws, 2026-12-25)",
++      "class": "synthetic",
++      "root": "/home/michael/practice_second",
++      "first": "learn/diagnostics_outputs",
++      "archive": "learn/models/reinforcement/compare_models",
++      "workspace": "ws",
++      "planned_draws": 300
++    }
++  ]
++}
+diff --git a/observation_console/serve.py b/observation_console/serve.py
+index c42a302..4f2aefb 100644
+--- a/observation_console/serve.py
++++ b/observation_console/serve.py
+@@ -641,6 +641,9 @@ O2_COPY_RECEIPT = "copy_receipt.json"    # written by copy_to_ser8.sh after the
+ O2_MANIFEST_MAX_BYTES = 2 * 1024 * 1024
+ O2_RECEIPT_MAX_BYTES = 64 * 1024
+ O2_MAX_FILES = 5000
++PRACTICE = "practice"                    # l191a: finished records of practice runs (ingest/import_practice.py)
++PRACTICE_SCHEMA = "o2.practice.v1"
++PRACTICE_KINDS = ("first", "retrain", "progress")
+ O2_HISTORICAL_FRESHNESS = "historical - an immutable completed record; freshness applies only to live channels"
+ 
+ 
+@@ -690,11 +693,12 @@ def _o2_strict_json(data, what):
+ 
+ def _o2_cache_size():
+     """Total bytes of the historical cache (bounded walk). Raises Unreadable over the limits. The folder live/ at the top
+-    belongs to the Proxmox metric receiver, which has its own limits; it is not part of the cache and is not counted."""
++    belongs to the Proxmox metric receiver, which has its own limits; it is not part of the cache and is not counted.
++    The folder practice/ has its own list and the same limit (practice_view)."""
+     total, n = 0, 0
+     for d, dirs, files in os.walk(O2_CACHE_DIR, followlinks=False):
+-        if d == O2_CACHE_DIR and "live" in dirs:
+-            dirs.remove("live")
++        if d == O2_CACHE_DIR:
++            dirs[:] = [x for x in dirs if x not in ("live", PRACTICE)]
+         for f in files:
+             n += 1
+             if n > O2_MAX_FILES:
+@@ -876,6 +880,84 @@ def o2_record(experiment_id, family):
+     return 404, {"error": "unknown record", "states": [NOT_AVAILABLE]}
+ 
+ 
++def _practice_read(rel, left):
++    """A file of practice/, read once; at most `left` bytes. Raises Unreadable."""
++    path = O2_CACHE_DIR
++    for part in [PRACTICE] + rel.split("/"):
++        path = os.path.join(path, part)
++        if not o2v.NAME_RE.fullmatch(part) or os.path.islink(path):
++            raise Unreadable("refused: %r is not a plain path" % rel)
++    try:
++        with open(path, "rb") as fh:
++            data = fh.read(left + 1)
++    except OSError as exc:
++        raise Unreadable("%s: %s" % (rel, exc.strerror or exc))
++    if len(data) > left:
++        raise Unreadable("%s is over the size limit (contract rule 7)" % rel)
++    return data
++
++
++def _practice_pools(progress):
++    """The pool figures through the existing display functions. Real grades hold no estimated chance."""
++    for pool in progress.get("pools", []):
++        k = pool.get("k")
++        pool["estimate"] = dict(probability_view(None, k, "no calibration exists for these pools"),
++                                pool_hit_probability_pct="Not yet calibrated")
++        entries = [{"draw_id": e.get("draw_id"), "said": None, "hit": e.get("hit")} for e in pool.pop("entries", [])]
++        for p in pool.get("parts", []):
++            p.update({n + "_pct": pct_text(_probability(p.get(n))) for n in ("hit_rate", "chance", "odds")})
++        whole = (pool.get("parts") or [{}])[0]       # "all draws": chance from the different numbers each pool holds
++        pool["history"] = dict(_summarise_q4_probability({"pool_size_k": k, "entries": entries}), real_grades=True,
++                               luck_probability=_probability(whole.get("chance")), luck_pct=whole.get("chance_pct"))
++
++
++def practice_view():
++    """Every practice record that matches the list made at its import; the others by name. Never raises for content."""
++    out = {"states": [OK], "class": "synthetic", "words": "synthetic practice draws", "experiments": [], "excluded": [],
++           "list": {}, "read_at": _iso(CLOCK())}
++    if not O2_CACHE_DIR or not os.path.isdir(os.path.join(O2_CACHE_DIR, PRACTICE)):
++        return dict(out, states=[NOT_AVAILABLE], error="no records imported")
++    try:
++        sums = _practice_read("SHA256SUMS", O2_MANIFEST_MAX_BYTES)
++        listed = [line.split("  ", 1) for line in sums.decode("utf-8").splitlines()]
++        if not listed or any(len(x) != 2 or not o2v.HEX64_RE.fullmatch(x[0]) for x in listed):
++            raise Unreadable("practice/SHA256SUMS is not a list of fingerprints")
++    except (Unreadable, UnicodeDecodeError) as exc:
++        return dict(out, states=[UNREADABLE], error=str(exc))
++    out["list"] = {"sha256": hashlib.sha256(sums).hexdigest(), "files": len(listed)}
++    left, by_exp = o2v.CACHE_MAX_BYTES, {}
++    for sha, rel in listed:
++        try:
++            data = _practice_read(rel, min(left, o2v.RECORD_MAX_BYTES))
++            left -= len(data)
++            if hashlib.sha256(data).hexdigest() != sha:
++                raise Unreadable("%s does not match its fingerprint" % rel)
++            if rel.count("/") != 1:
++                out["list"]["sources_sha256"] = sha
++                continue
++            rec = _o2_strict_json(data, rel)
++            if not (isinstance(rec, dict) and rec.get("schema") == PRACTICE_SCHEMA and rec.get("class") == "synthetic"
++                    and rec.get("kind") in PRACTICE_KINDS and rec.get("experiment") == rel.split("/")[0]):
++                raise Unreadable("%s is not a practice record of this experiment" % rel)
++            if rec["kind"] == "progress":
++                _practice_pools(rec)
++        except Unreadable as exc:
++            out["excluded"].append({"path": rel, "reason": str(exc)})
++            continue
++        except (KeyError, TypeError, AttributeError, ValueError) as exc:
++            out["excluded"].append({"path": rel, "reason": "damaged: %s: %s" % (type(exc).__name__, exc)})
++            continue
++        exp = by_exp.setdefault(rec["experiment"], {"id": rec["experiment"], "first": None, "progress": None, "retrains": []})
++        if rec["kind"] == "retrain":
++            exp["retrains"].append(rec)
++        else:
++            exp[rec["kind"]] = rec
++    for exp in by_exp.values():
++        exp["retrains"].sort(key=lambda r: str(r.get("ended_at")))
++    out["experiments"] = [by_exp[k] for k in sorted(by_exp)]
++    return out
++
++
+ class Handler(BaseHTTPRequestHandler):
+     server_version = "TFMObservationConsoleO1"
+ 
+@@ -928,6 +1010,12 @@ class Handler(BaseHTTPRequestHandler):
+             except Exception as exc:  # last guard: a bad cache never drops the O1 panels
+                 return self._json(200, {"states": [UNREADABLE], "error": "internal error: %s: %s" % (
+                     type(exc).__name__, exc), "records": [], "excluded": []})
++        if path == "/api/o2/practice":
++            try:
++                return self._json(200, practice_view())
++            except Exception as exc:  # last guard: bad practice records never drop the older ones
++                return self._json(200, {"states": [UNREADABLE], "experiments": [], "excluded": [],
++                                        "error": "internal error: %s: %s" % (type(exc).__name__, exc)})
+         if path.startswith("/api/o2/record/"):
+             bits = path[len("/api/o2/record/"):].split("/")
+             if len(bits) != 2:
+diff --git a/observation_console/static/app.js b/observation_console/static/app.js
+index f6d3213..7f1ffc2 100644
+--- a/observation_console/static/app.js
++++ b/observation_console/static/app.js
+@@ -172,12 +172,14 @@ function setQ1Headline(d) {
+ // and a mark per graded draw: filled = hit, open = miss.
+ function historyChart(h, w, ht) {
+   const box = el("div");
+-  box.appendChild(el("h3", null, "What the pool-hit percentage said vs whether the pool hit (pool of " + h.pool_size_k + ")"));
+-  box.appendChild(el("div", "prob-calib", h.calibration_label));
++  const real = h.real_grades === true;     // l191a: real grades hold no estimate; only the marks and chance are drawn
++  box.appendChild(el("h3", null, real ? "Each graded draw and chance (pool of " + h.pool_size_k + ", synthetic practice draws)" :
++    "What the pool-hit percentage said vs whether the pool hit (pool of " + h.pool_size_k + ")"));
++  if (!real) box.appendChild(el("div", "prob-calib", h.calibration_label));
+   const ent = h.entries || [];
+   // s150a (attack s148x A6): only values the server marked valid (0-1) are drawn.
+   const said = ent.filter(e => e.said_valid === true && typeof e.said === "number").map(e => e.said);
+-  if (!said.length) { box.appendChild(el("p", "note", "not available")); return box; }
++  if (!said.length && !(real && ent.length)) { box.appendChild(el("p", "note", "not available")); return box; }
+   const hi = Math.max(...said, h.luck_probability || 0) * 1.15, n = ent.length;
+   const x = i => (i / Math.max(1, n - 1)) * (w - 20) + 10, y = v => ht - 14 - (v / hi) * (ht - 24);
+   const svg = document.createElementNS(SVGNS, "svg");
+@@ -202,12 +204,13 @@ function historyChart(h, w, ht) {
+   });
+   box.appendChild(svg);
+   const legend = el("div", "note");
+-  [["series-1", "said (pool-hit percentage)"], ["series-base", "luck k/1000 = " + h.luck_pct + " (dashed)"],
+-   ["series-2", "graded draw: filled = hit, open = miss"]].forEach(([c, t]) => {
++  [["series-1", "said (pool-hit percentage)"], ["series-base", (real ? "chance = " : "luck k/1000 = ") + h.luck_pct + " (dashed)"],
++   ["series-2", "graded draw: filled = hit, open = miss"]].slice(real ? 1 : 0).forEach(([c, t]) => {
+     const sw = el("span", "swatch"); sw.style.background = "var(--" + c + ")";
+     legend.appendChild(sw); legend.appendChild(document.createTextNode(t + " (" + COLOUR_WORD[c] + ")"));
+   });
+   box.appendChild(legend);
++  if (real) return box;
+   const missing = ent.map((e, i) => e.said_valid === true ? null : na(e.draw_id === undefined ? "draw " + (i + 1) : e.draw_id)).filter(v => v !== null);
+   box.appendChild(el("div", "note hist-na", missing.length ? "not available (left out of the line): " + missing.join(", ") : "every draw has a valid estimate"));
+   box.appendChild(el("div", "note", "graded draws " + h.graded_draws + ", hits " + h.hits + " (" + h.observed_hit_rate_pct +
+@@ -3745,3 +3748,182 @@ async function initO2() {
+ }
+ 
+ initO2();
++
++// ------------------------------------------------------------ l191a: practice runs (/api/o2/practice)
++// Finished records of synthetic practice runs, on their own list. The older records above or below are not touched.
++const PRACTICE_NONE = "not recorded";
++const practiceNum = (v, d) => typeof v === "number" && Number.isFinite(v) ? (Number.isInteger(v) ? String(v) : v.toPrecision(d || 4)) : null;
++// A saved value as text, or "not recorded" with its reason; never 0 for something that is not there.
++function practiceText(b, d) {
++  if (!o2IsPlainObject(b)) return PRACTICE_NONE;
++  if (b.status === "recorded") return practiceNum(b.value, d) || String(b.value);
++  return PRACTICE_NONE + ": " + (b.reason || "no reason given");
++}
++function practiceCurveWords(c) {
++  if (!c || !c.saved) return "no rounds saved";
++  const step = c.stride > 1 ? ", one point for every " + c.stride + " rounds" : "";
++  if (c.saved === c.of) return "all " + c.of + " rounds saved" + step;
++  return "last " + c.saved + " rounds saved of " + (c.of === null ? "a number that is not recorded" : c.of) + step;
++}
++function practiceTraining(t) {
++  const box = el("div");
++  if (!t.families.length) {
++    box.appendChild(el("p", "note", "The four families: " + PRACTICE_NONE + ": " + t.reason));
++    return box;
++  }
++  const one = (f, name) => f.measurements.find(m => m.name === name);
++  const num = (f, name) => one(f, name) ? practiceText(one(f, name)) : f.report.status === "recorded" ? PRACTICE_NONE + ": not in its report" :
++    practiceText(f.report);
++  // The report's errors belong to the kept model where it says how many steps that has; otherwise to the last step.
++  const val = (f, name) => { const m = one(f, name); return m && m.status === "recorded" ? m.value : null; };
++  const err = (f, name) => num(f, name) + (val(f, name) !== null && val(f, "used_rounds") === null ? " (its last step)" : "");
++  const all = f => val(f, "rounds_run") || f.curve.of || "a number that is not recorded";
++  box.appendChild(el("h4", null, "The four families side by side"));
++  box.appendChild(table(["what"].concat(t.families.map(f => f.family + (f.family === t.winner ? " (best score)" : ""))), [
++    ["ended", ...t.families.map(f => f.returncode === 0 ? "yes" : "failed (exit code " + f.returncode + ")")],
++    ["score (Step 5)", ...t.families.map(f => practiceText(f.score))],
++    ["steps kept", ...t.families.map(f => val(f, "used_rounds") === null ? num(f, "used_rounds") : val(f, "used_rounds") + " of " + all(f))],
++    ["training error of the kept model", ...t.families.map(f => err(f, "final_train_loss"))],
++    ["validation error of the kept model", ...t.families.map(f => err(f, "final_val_loss"))],
++    ["overfit gap (validation minus training)", ...t.families.map(f => err(f, "overfit_gap"))],
++    ["fit score (R squared)", ...t.families.map(f => num(f, "sidecar.r2"))],
++    ["Chapter 14's verdict", ...t.families.map(f => {
++      const d = one(f, "chapter14_diagnosis");
++      if (!d || d.status !== "recorded") return num(f, "chapter14_diagnosis");
++      return d.value.severity + (d.value.issues.length ? ": " + d.value.issues.join("; ") : "");
++    })],
++    ["the family's own record", ...t.families.map(f => f.sidecar.status === "recorded" ? "recorded" : practiceText(f.sidecar))],
++    ["model file", ...t.families.map(f => f.checkpoint.status === "recorded" ? "recorded" : practiceText(f.checkpoint))],
++  ]));
++  box.appendChild(el("p", "note", "The neural net's errors are on a standardized target, the trees' on the raw one: compare errors and gaps within a family, " +
++    "scores across them. The verdict is the one the training wrote itself."));
++  if (t.families.some(f => val(f, "final_train_loss") !== null && val(f, "used_rounds") === null)) box.appendChild(el("p", "note",
++    "\"its last step\": the report gives the error of the last step and does not say which steps the model kept. " +
++    "The neural net keeps the step with the lowest validation error, which can be an earlier one."));
++  t.families.forEach(f => {
++    const d = el("details", "practice-family");
++    d.appendChild(el("summary", null, f.family + ": curves (" + practiceCurveWords(f.curve) + ") and inputs"));
++    if (f.report.status !== "recorded") d.appendChild(el("p", "note", practiceText(f.report)));
++    ["train_loss", "val_loss"].forEach(n => {
++      const m = one(f, n);
++      d.appendChild(el("h4", null, O2_MEASUREMENT_LABELS[n] + " (" + practiceCurveWords(f.curve) + ")"));
++      d.appendChild(m && m.status === "recorded" ? o2MeasurementSvg(m, 420, 110) : el("p", "note", num(f, n)));
++    });
++    const kept = val(f, "used_rounds"), steps = ((one(f, "train_loss") || {}).points || []).map(p => p.step);
++    const later = kept === null ? [] : steps.filter(s => s >= kept);
++    if (later.length) d.appendChild(el("p", "note", (later.length === steps.length ? "These later steps (" + later[0] + " to " +
++      later[later.length - 1] + ") are not in the model" : "The steps from " + later[0] + " on are not in the model") +
++      ": it keeps the first " + kept + " of " + all(f) + ", and steps are numbered from 0."));
++    const imp = one(f, "feature_importance_top_10") || one(f, "feature_attribution_top_10");
++    d.appendChild(el("h4", null, "Feature importance, ten largest"));
++    if (imp && imp.status === "recorded") {
++      d.appendChild(table(["input", imp.unit], imp.value.map(r => {
++        const v = r.importance === undefined ? r.magnitude : r.importance;
++        return [r.feature || r.name, practiceNum(v)];
++      })));
++    } else d.appendChild(el("p", "note", imp ? practiceText(imp) : PRACTICE_NONE + ": the report holds no feature importance"));
++    box.appendChild(d);
++  });
++  return box;
++}
++function practiceRetrains(x) {
++  const box = el("div"), p = x.progress || {};
++  box.appendChild(el("h3", null, "WATCHER's retrains"));
++  const at = id => (p.retrains || []).find(r => r.id === id) || {};
++  const pair = h => h.status ? practiceText(h) : "new " + h.new + ", live " + (h.live === null || h.live === undefined ? "none" : h.live) +
++    " of " + h.draws;
++  if (x.retrains.length) {
++    box.appendChild(table(["retrain", "after draw", "request", "WATCHER's decision", "hits, pool of 20", "hits, pool of 100", "hits, pool of 300",
++      "result", "reason"], x.retrains.map((r, i) => [i + 1, na(r.draw) + (at(r.id).after_draw ? " (draw " + at(r.id).after_draw + ")" : ""),
++      r.request || PRACTICE_NONE, r.decision + ", by " + r.decided_by, pair(r.hits["20"]), pair(r.hits["100"]), pair(r.hits["300"]), r.answer, r.reason])));
++    box.appendChild(el("p", "note", "Hits: the new model and the live one over the same judged draws. The pool sizes are never added together."));
++  } else box.appendChild(el("p", "note", "No finished retrain has been imported."));
++  (p.refused_requests || []).forEach(q => box.appendChild(el("p", "note", "Requests refused before any training: " + q.count + " (" +
++    (q.reason === "COOLDOWN" ? "the pause between two retrains, COOLDOWN" : q.reason) +
++    (q.draws.length ? "; draws " + q.draws[0] + " to " + q.draws[q.draws.length - 1] : "") + ").")));
++  return box;
++}
++// The draws of one pool size that have no grade, in plain words: which draw, why, and whether a pool is missing there.
++function practiceUngraded(q) {
++  return (q.ungraded || []).map(u => {
++    const what = u.state === "PENDING" ? "Not graded yet" : u.state === "ABSTAINED" ? "The run gave no pool" : "Without a grade";
++    const early = "This lies before the run's first sealed pool" + (q.first_sealed ? " (" + q.first_sealed + ")" : "") + ", so nothing was lost.";
++    return el("p", "note", what + ": " + u.draws.join(", ") + ". Reason: " + u.reason + "." +
++      (u.state !== "ERROR_MISSING" ? "" : u.lost ? " A pool is missing here." : " " + early));
++  });
++}
++function practicePools(x) {
++  const box = el("div"), p = x.progress || {};
++  box.appendChild(el("h3", null, "Pools of 20, 100 and 300: class practice (synthetic practice draws)"));
++  if (p.pools_reason || !(p.pools || []).length) {
++    box.appendChild(el("p", "note", PRACTICE_NONE + ": " + (p.pools_reason || "no pool grades were imported")));
++    return box;
++  }
++  box.appendChild(el("p", "note", "A pool can hold fewer different numbers than its name says; chance is counted from the different numbers."));
++  const pct = v => v || "not available";
++  p.pools.forEach(q => {
++    const card = el("div", "prob-tile");
++    card.appendChild(el("div", "prob-title", "pool of " + q.k));
++    card.appendChild(el("div", "prob-what", "Estimated chance"));
++    card.appendChild(probFigure("prob-main", q.estimate));
++    if (!q.graded) card.appendChild(el("p", "note", PRACTICE_NONE + ": " + q.reason));
++    else {
++      card.appendChild(table(["draws", "graded", "hits", "hit rate", "chance", "hits by chance", "lift", "lift, 95% interval", "odds of as many by chance alone"],
++        q.parts.map(r => r.graded ? [r.label, r.graded, r.hits, pct(r.hit_rate_pct), pct(r.chance_pct), r.expected_hits.toFixed(2), r.lift.toFixed(2),
++          r.lift_low.toFixed(2) + " to " + (r.lift_high === null ? "no upper limit" : r.lift_high.toFixed(2)), pct(r.odds_pct)] :
++          [r.label, "none yet", ...Array(7).fill(PRACTICE_NONE)])));
++      card.appendChild(historyChart(q.history, 520, 90));
++    }
++    practiceUngraded(q).forEach(n => card.appendChild(n));
++    box.appendChild(card);
++  });
++  box.appendChild(el("p", "note", "These are many looks at one run, so the odds only describe it; they prove nothing."));
++  return box;
++}
++async function initPractice() {
++  const host = document.getElementById("practice-root");
++  if (!host) return;
++  let d;
++  try {
++    const r = await fetch("/api/o2/practice", {cache: "no-store"});
++    if (!r.ok) throw new Error("reply " + r.status);
++    d = JSON.parse(await r.text());
++  } catch (e) {
++    host.appendChild(el("p", "note", "The practice records could not be loaded."));
++    return;
++  }
++  if (d.error) host.appendChild(el("p", "note", d.error));
++  const extra = [];
++  (d.experiments || []).forEach(x => {
++    const p = x.progress || {}, sec = el("section", "panel practice-run");
++    sec.appendChild(el("h2", null, (p.label || x.id) + ": synthetic practice draws"));
++    const live = x.retrains.filter(r => r.live).length, refused = x.retrains.filter(r => r.answer === "refused").length;
++    sec.appendChild(el("p", null, "So far: draws graded " + (typeof p.draws_graded === "number" ? p.draws_graded : PRACTICE_NONE) +
++      (p.planned_draws ? " (planned " + p.planned_draws + ")" : "") + "; finished retrains " + x.retrains.length + ": new model live " + live +
++      ", refused " + refused + ", other " + (x.retrains.length - live - refused) + ". Imported " + na(p.imported_at) + "."));
++    (p.left_out || []).forEach(l => sec.appendChild(el("p", "note", "Not shown: " + l.what + ". " + l.reason)));
++    part(sec, extra, "retrains", () => sec.appendChild(practiceRetrains(x)));
++    part(sec, extra, "pools", () => sec.appendChild(practicePools(x)));
++    sec.appendChild(el("h3", null, "First training"));
++    if (x.first) part(sec, extra, "first training", () => sec.appendChild(practiceTraining(x.first.training)));
++    else sec.appendChild(el("p", "note", PRACTICE_NONE + ": see the reason above"));
++    x.retrains.forEach((r, i) => {
++      const t = el("details");
++      t.appendChild(el("summary", null, "Training of retrain " + (i + 1) + " (" + r.answer + ")"));
++      part(t, extra, "retrain " + (i + 1), () => t.appendChild(practiceTraining(r.training)));
++      sec.appendChild(t);
++    });
++    const names = [x.first && "first training"].concat(x.retrains.map((r, i) => "retrain " + (i + 1))).filter(Boolean);
++    sec.appendChild(o2PlainTech("div", "note", (names.length ? names.join(", ") + ": each rests" : "The counts rest") + " on the practice list, " +
++      "which was made at the import. It shows that nothing changed since then; it is not fixed in the code.",
++      "practice/SHA256SUMS " + d.list.sha256 + "\nsource files: practice/SOURCES_SHA256SUMS.txt " + na(d.list.sources_sha256)));
++    host.appendChild(sec);
++  });
++  (d.excluded || []).forEach(e => host.appendChild(el("p", "note", "Left out: " + e.path + ". " + e.reason)));
++  ["historical", "live"].forEach(c => {
++    host.appendChild(el("h3", null, "Pools of 20, 100 and 300: class " + c));
++    host.appendChild(el("p", "note", "no records imported"));
++  });
++}
++
++initPractice();
+diff --git a/observation_console/static/training.html b/observation_console/static/training.html
+index 3b305b3..ffd058b 100644
+--- a/observation_console/static/training.html
++++ b/observation_console/static/training.html
+@@ -33,6 +33,13 @@
+       <div id="o2-q2-root" class="o2-root" aria-live="polite"></div>
+     </div>
+   </section>
++  <section id="practice-records" class="o2-host-section" aria-label="Practice runs">
++    <div class="o2-host-head">
++      <span class="o2-host-title">Practice runs (synthetic practice draws)</span>
++      <span class="o2-plain">Each record here rests on the practice list, made at its import. Each record under "Training records" rests on the older list, which is fixed in the code.</span>
++    </div>
++    <div class="o2-host-body"><div id="practice-root"></div></div>
++  </section>
+ </main>
+ <script src="/static/app.js"></script>
+ </body>
+diff --git b/tests/test_console_o2_practice.py b/tests/test_console_o2_practice.py
+new file mode 100644
+index 0000000..51811c0
+--- /dev/null
++++ b/tests/test_console_o2_practice.py
+@@ -0,0 +1,430 @@
++#!/usr/bin/env python3
++"""l191a: the practice import (observation_console/ingest/import_practice.py), its route, its page section and its copy.
++
++Every source tree here is made up, in a temporary folder. No network, no card, no training.
++Run: python3 -m pytest tests/test_console_o2_practice.py -q
++"""
++import contextlib
++import hashlib
++import io
++import json
++import os
++import re
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++TESTS = os.path.dirname(os.path.abspath(__file__))
++ROOT = os.path.dirname(TESTS)
++sys.path.insert(0, TESTS)
++import test_console_o2_serve as ts  # noqa: E402
++import test_console_o2_view as tv  # noqa: E402
++
++serve = ts.serve
++sys.path.insert(0, os.path.join(ROOT, "observation_console", "ingest"))
++import import_practice as ip  # noqa: E402
++
++FAMILIES = ip.o2v.FAMILIES
++RUNBOOK = os.path.join(ROOT, "docs/drafts/console_o2_20261211/RUNBOOK_SER8_CACHE_l191a.md")
++
++
++def report(family, rounds=20, saved=10, **more):
++    rows = [{"round": r, "train_loss": 1.0 / (r + 1), "val_loss": 1.0 / (r + 1) + 0.25} for r in range(rounds - saved, rounds)]
++    top = [{"feature": "col_%s" % c, "importance": 0.5} for c in "abc"]
++    return dict({"model_type": family, "diagnostics_run_id": "run", "round_data_sample": rows,
++                 "training_summary": {"rounds_captured": rounds, "final_train_loss": 0.05, "final_val_loss": 0.3,
++                                      "overfit_gap": 0.25},
++                 "diagnosis": {"severity": "critical", "issues": ["Severe overfitting"], "suggested_fixes": []},
++                 "model_specific": {"feature_importance": {"top_10": top, "importance_kind": "gain"}}}, **more)
++
++
++class Base(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.mkdtemp(prefix="l191a_")
++        self.addCleanup(self.clean)
++        self.root, self.out = os.path.join(self.tmp, "run"), os.path.join(self.tmp, "build")
++        self.decisions = {}
++        self.training("learn")
++        self.grades(1, 14)
++        self.addCleanup(setattr, serve, "O2_CACHE_DIR", serve.O2_CACHE_DIR)
++        serve.O2_CACHE_DIR = self.out
++
++    def clean(self):
++        for d, _dirs, _files in os.walk(self.tmp):
++            os.chmod(d, 0o755)
++        shutil.rmtree(self.tmp)
++
++    def put(self, rel, value):
++        path = os.path.join(self.root, rel)
++        os.makedirs(os.path.dirname(path), exist_ok=True)
++        with open(path, "w", encoding="utf-8") as fh:
++            fh.write(value if isinstance(value, str) else json.dumps(value))
++        return path
++
++    def training(self, folder, leave=()):
++        models = {f: {"returncode": 0, "score_best_effort": -0.01} for f in FAMILIES if f not in leave}
++        body = {"run_id": "S88_1", "models": models, "winner_best_effort": {"model_type": "catboost"}}
++        self.put(folder + "/compare_models_summary_S88_1.json", body)
++        self.put(folder + "/compare_models_summary_latest.json", dict(body, diagnostics_run_id="run"))
++        for f in FAMILIES:
++            self.put("%s/%s_diagnostics.json" % (folder, f), report(f))
++
++    @staticmethod
++    def draw(n):
++        return "2024-01-%02d" % ((n + 1) // 2), "midday" if n % 2 else "evening"
++
++    def grades(self, first, last, tail="", distinct=None):
++        text = ""
++        for n in range(first, last + 1):
++            date, session = self.draw(n)
++            for k in (20, 100, 300):
++                hit = k == 300 and n % 2 == 0
++                own = (distinct or {}).get(k, k)
++                text += json.dumps({"arm_id": "step6_k%d" % k, "baseline_p": own / 1000.0, "k_distinct": own,
++                                    "state": "GRADED_HIT" if hit else "GRADED_MISS", "ledger_line": n * 1000 + k,
++                                    "target": {"date": date, "session": session}}) + "\n"
++        self.put("ws/data/practice/made-up/predictions/pool_grades.jsonl", text + tail)
++
++    def retrain(self, rid, n, outcome="completed", new=88, **launch):
++        good = new >= 75
++        check = {"verdict": "not refused" if good else "refused: broken", "reason": "floor 75", "held_back_draws": 300,
++                 "totals": {str(k): {"challenger_hits": new, "incumbent_hits": 90, "denominator": 300} for k in (20, 100, 300)}}
++        body = {"outcome": outcome, "reason": None if good else "RETRAIN_REFUSED: broken", "time_utc": "2024-02-%02dT00:00:00+00:00" % n,
++                "check": check}
++        self.decisions[rid] = {"approval_id": rid, "outcome": "approved", "reason": "ELIGIBLE", "approver": "watcher",
++                               "request_id": "req_" + rid, "evidence": {"draw_id": "%s:%s" % self.draw(n)}, "launch": dict(body, **launch)}
++        self.training("ws/%s/training-%s" % (ip.STORE, rid))
++        self.journal(rid, "CLONE", "CHECK", *(("PROMOTING", "PROMOTED", "REMOVED", "STEP6") if good else ("REMOVED",)))
++
++    def journal(self, rid, *events):
++        self.put("ws/%s/swap-%s.jsonl" % (ip.STORE, rid), "".join(json.dumps({"event": e}) + "\n" for e in events))
++
++    def state(self, **spoil):
++        body = {"schema": 2, "decisions": self.decisions}
++        self.put("ws/%s/state.json" % ip.STORE, dict(body, payload_sha256=ip.digest(body), **spoil))
++
++    def run_import(self, code=0, **over):
++        exp = dict({"id": "made_up", "label": "Made up", "class": "synthetic", "root": self.root, "first": "learn",
++                    "workspace": "ws", "planned_draws": 300}, **over)
++        path = os.path.join(self.tmp, "experiments.json")
++        with open(path, "w") as fh:
++            json.dump({"experiments": [exp]}, fh)
++        said = io.StringIO()
++        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
++            self.assertEqual(ip.run(ip.argparse.Namespace(experiments=path, out=self.out)), code)
++        return said.getvalue()
++
++    def view(self):
++        view = serve.practice_view()
++        self.assertEqual(view["excluded"], [])
++        return view["experiments"][0]
++
++    def snapshot(self):
++        out = {}
++        for d, _dirs, files in os.walk(self.root):
++            for p in [d] + [os.path.join(d, f) for f in files]:
++                s = os.stat(p)
++                out[p] = (s.st_mtime_ns, s.st_ctime_ns, s.st_size, s.st_mode,
++                          hashlib.sha256(open(p, "rb").read()).hexdigest() if os.path.isfile(p) else sorted(os.listdir(p)))
++        return out
++
++
++class Import(Base):
++    def test_a_repeated_import_adds_the_new_retrain_and_leaves_the_earlier_bytes(self):
++        self.retrain("a1", 2)
++        self.state()
++        self.run_import()
++        folder = os.path.join(self.out, "practice", "made_up")
++        before = {n: open(os.path.join(folder, n), "rb").read() for n in ("first.json", "retrain-a1.json")}
++        self.retrain("b2", 9, outcome="failed", new=74)
++        self.state()
++        self.run_import()
++        for n, data in before.items():
++            self.assertEqual(open(os.path.join(folder, n), "rb").read(), data)
++        x = self.view()
++        self.assertEqual([(r["id"], r["answer"], r["hits"]["300"]["new"]) for r in x["retrains"]],
++                         [("a1", "accepted", 88), ("b2", "refused", 74)])
++        self.assertEqual([r["after_draw"] for r in x["progress"]["retrains"]], [2, 9])
++        shutil.rmtree(os.path.join(self.root, "learn"))           # an earlier record stays when its source is gone
++        self.run_import()
++        self.assertEqual(open(os.path.join(folder, "first.json"), "rb").read(), before["first.json"])
++
++    def test_the_source_is_untouched_writable_and_read_only(self):
++        self.retrain("a1", 2)
++        self.state()
++        for mode in (None, 0o555):
++            if mode:
++                for d, _dirs, files in os.walk(self.root, topdown=False):
++                    for f in files:
++                        os.chmod(os.path.join(d, f), 0o444)
++                    os.chmod(d, mode)
++            before = self.snapshot()
++            self.run_import()
++            self.assertEqual(self.snapshot(), before)
++
++    def test_an_unfinished_first_training_is_left_out_by_name(self):
++        path = "learn/compare_models_summary_S88_1.json"
++        whole = json.load(open(os.path.join(self.root, path)))
++        for spoil, words in ((json.dumps(whole)[:80], "half written"), (dict(whole, incomplete="after xgboost"), "not finished"),
++                             (dict(whole, models={f: whole["models"][f] for f in FAMILIES[:3]}), "no outcome of xgboost")):
++            self.put(path, spoil)
++            self.run_import()
++            x = self.view()
++            self.assertIsNone(x["first"])
++            self.assertEqual(x["progress"]["left_out"][0]["what"], "first training")
++            self.assertIn(words, x["progress"]["left_out"][0]["reason"])
++
++    def test_a_missing_or_foreign_report_costs_that_family_only(self):
++        os.remove(os.path.join(self.root, "learn/catboost_diagnostics.json"))
++        self.put("learn/lightgbm_diagnostics.json", report("lightgbm", diagnostics_run_id="another"))
++        stage = "learn/made_run/cmp-neural_net/"
++        self.put(stage + "neural_net_diagnostics.json", report("neural_net", rounds=10))
++        self.put(stage + "identity.json", {"report_sha256": "0" * 64})
++        self.run_import()
++        fam = {f["family"]: f for f in self.view()["first"]["training"]["families"]}
++        for name, words in (("catboost", "No such file"), ("lightgbm", "belongs to run another"), ("neural_net", "not the report")):
++            self.assertEqual(fam[name]["report"]["status"], "not_recorded")
++            self.assertIn(words, fam[name]["report"]["reason"])
++            self.assertEqual(fam[name]["score"]["value"], -0.01)
++        self.assertEqual(fam["xgboost"]["curve"], {"saved": 10, "stride": 1, "of": 20})
++        self.assertEqual(fam["xgboost"]["checkpoint"]["status"], "not_recorded")
++
++    def test_a_retrain_that_is_still_open_is_left_out(self):
++        for change, words in (({"outcome": "intent"}, "says intent"), ({"outcome": "interrupted", "reason": "CHILDREN_RECONCILED"}, "RECONCILED")):
++            self.retrain("a1", 2, **change)
++            self.state()
++            self.run_import()
++            self.assertIn(words, self.view()["progress"]["left_out"][0]["reason"])
++        for events in (("CLONE",), ("CLONE", "PROMOTING"), ("CLONE", "PROMOTED", "REMOVED")):
++            self.retrain("a1", 2)
++            self.state()
++            self.journal("a1", *events)
++            self.run_import()
++            self.assertIn("still open", self.view()["progress"]["left_out"][0]["reason"])
++            self.assertEqual(self.view()["retrains"], [])
++        self.put("ws/%s/training-a1/compare_models_summary_S88_1.json" % ip.STORE, "{")
++        self.journal("a1", "CLONE", "REMOVED")
++        self.run_import()
++        self.assertIn("half written", self.view()["progress"]["left_out"][0]["reason"])
++
++    def test_a_retrain_that_is_running_is_named_as_running(self):
++        self.retrain("a1", 2, outcome="intent", reason="HISTORIES_PREPARING")
++        self.state()
++        steps = "ws/%s/children-a1.jsonl" % ip.STORE
++        row = lambda e, key="step:5": json.dumps({"key": key, "event": e}) + "\n"  # noqa: E731
++        running = row("started", "step:3") + row("ended", "step:3") + row("intent") + row("started")
++        for text, words in ((running + '{"key', "being trained or checked now"), (running + row("ended"), "says intent")):
++            self.put(steps, text)
++            self.run_import()
++            self.assertIn(words, self.view()["progress"]["left_out"][0]["reason"])
++
++    def test_a_retrain_without_a_comparison_and_the_refused_requests(self):
++        self.retrain("a1", 2, outcome="failed", reason="RETRAIN_REFUSED: a training failed", check={})
++        shutil.rmtree(os.path.join(self.root, "ws", ip.STORE, "training-a1"))
++        for n in (3, 4):
++            self.decisions["r%d" % n] = {"approval_id": "r%d" % n, "outcome": "refused", "reason": "COOLDOWN",
++                                         "evidence": {"draw_id": "%s:%s" % self.draw(n)}}
++        self.state()
++        self.run_import()
++        x = self.view()
++        self.assertEqual(x["retrains"][0]["answer"], "ended without a comparison")
++        self.assertEqual(x["retrains"][0]["hits"]["20"]["status"], "not_recorded")
++        self.assertEqual(x["progress"]["refused_requests"], [{"reason": "COOLDOWN", "count": 2, "draws": [3, 4]}])
++        self.state(extra=1)
++        self.run_import()
++        self.assertIn("own fingerprint", json.dumps(self.view()["progress"]["left_out"]))
++
++    def test_the_pool_figures(self):
++        self.retrain("a1", 4)
++        self.state()
++        self.grades(1, 14, tail='{"arm_id": "step6_k20", "sta')
++        self.run_import()
++        pools = {p["k"]: p for p in self.view()["progress"]["pools"]}
++        self.assertEqual(sorted(pools), [20, 100, 300])
++        whole, one, two = pools[300]["parts"]
++        self.assertEqual([(p["graded"], p["hits"]) for p in (whole, one, two)], [(14, 7), (4, 2), (10, 5)])
++        self.assertAlmostEqual(whole["expected_hits"], 4.2)
++        self.assertAlmostEqual(whole["lift"], 7 / 4.2)
++        import math
++        self.assertAlmostEqual(whole["odds"], sum(math.comb(14, i) * .3 ** i * .7 ** (14 - i) for i in range(7, 15)))
++        self.assertLess(whole["lift_low"], whole["lift"])
++        self.assertEqual(pools[20]["estimate"]["pool_hit_probability_pct"], "Not yet calibrated")
++        self.put("ws/data/practice/made-up/predictions/pool_grades.jsonl", "")
++        self.run_import()
++        self.assertEqual({p["graded"] for p in self.view()["progress"]["pools"]}, {0})
++
++    def test_what_is_refused(self):
++        for over in ({"class": "historical"}, {"id": "POST_1"}, {"root": "relative"}, {"first": "../x"}, {"root": self.tmp}):
++            with self.assertRaises(ip.x5.ExtractError):
++                self.run_import(**over)
++
++    def test_a_file_that_changes_while_it_is_read(self):
++        src, real = ip.Source(self.root), os.stat
++        path = os.path.join(self.root, "learn/catboost_diagnostics.json")
++
++        def later(p, *a, **k):
++            if p == path:
++                with open(path, "a") as fh:
++                    fh.write(" ")
++            return real(p, *a, **k)
++        ip.os.stat = later
++        try:
++            with self.assertRaisesRegex(ip.LeftOut, "changed while"):
++                src.read("learn/catboost_diagnostics.json")
++        finally:
++            ip.os.stat = real
++
++
++class Shown(Base):
++    def setUp(self):
++        super().setUp()
++        self.retrain("a1", 4)
++        self.state()
++
++    def test_a_changed_record_is_left_out_by_name(self):
++        self.run_import()
++        with open(os.path.join(self.out, "practice/made_up/first.json"), "a") as fh:
++            fh.write(" ")
++        view = serve.practice_view()
++        self.assertEqual([e["path"] for e in view["excluded"]], ["made_up/first.json"])
++        self.assertEqual(len(view["experiments"][0]["retrains"]), 1)
++        serve.O2_CACHE_DIR = self.tmp
++        self.assertEqual(serve.practice_view()["error"], "no records imported")
++
++    def page(self):
++        """The practice section as the real page shows it: one line per table row, paragraph and heading."""
++        self.run_import()
++        self.assertEqual(serve.practice_view()["excluded"], [])
++        body = json.dumps(serve._non_finite_to_none(serve.practice_view(), "", set()))
++        html = tv._run_node_app("training.html", {"/api/o2/practice": {"status": 200, "body": body}})["fullHtml"]
++        html = re.sub(r"</t[dh]>", " | ", re.sub(r"</(tr|p|h\d|table|summary|div)>", "\n", html[html.index('id="practice-root"'):]))
++        return re.sub(r"<[^>]+>", "", html)
++
++    @unittest.skipUnless(tv.NODE, "node not available in this environment")
++    def test_the_chart_and_the_table_say_the_same_chance(self):
++        self.grades(1, 14, distinct={20: 18, 100: 95, 300: 260})
++        text = self.page()
++        for k, pct in ((20, "1.8%"), (100, "9.5%"), (300, "26.0%")):
++            card = text[text.index("pool of %d\n" % k):]
++            row = [c.strip() for c in re.search(r"all draws \|.*", card).group(0).split("|")]
++            self.assertEqual(row[4], pct)
++            self.assertEqual(re.search(r"chance = (\S+) \(dashed\)", card).group(1), pct)
++        self.assertNotIn("luck k/1000", text)
++        self.assertEqual(text.count("fewer different numbers than its name"), 1)
++        for pool in self.view()["progress"]["pools"]:
++            self.assertEqual(pool["history"]["luck_probability"], pool["parts"][0]["chance"])
++
++    @unittest.skipUnless(tv.NODE, "node not available in this environment")
++    def test_the_errors_are_named_for_the_steps_the_model_kept(self):
++        for f, kept in (("catboost", 1), ("lightgbm", 20), ("xgboost", 15)):
++            body = report(f)
++            body["training_summary"].update(used_rounds=kept, rounds_run=20)
++            self.put("learn/%s_diagnostics.json" % f, body)
++        text = self.page()
++        first = text[text.index("First training\n"):]
++        row = lambda name: [c.strip() for c in re.search(re.escape(name) + r" \|.*", first).group(0).split("|")][1:5]  # noqa: E731
++        self.assertEqual(ip.o2v.FAMILIES, FAMILIES)
++        at = dict(zip(FAMILIES, zip(row("steps kept"), row("training error of the kept model"),
++                                    row("validation error of the kept model"), row("overfit gap (validation minus training)"))))
++        self.assertEqual(at["catboost"], ("1 of 20", "0.05000", "0.3000", "0.2500"))
++        self.assertEqual(at["lightgbm"][0], "20 of 20")
++        self.assertEqual(at["neural_net"], ("not recorded: not in its report", "0.05000 (its last step)", "0.3000 (its last step)",
++                                            "0.2500 (its last step)"))
++        self.assertEqual(first.count("These later steps (10 to 19) are not in the model: it keeps the first 1 of 20"), 1)
++        self.assertEqual(first.count("The steps from 15 on are not in the model: it keeps the first 15 of 20"), 1)
++        self.assertEqual(first.count("not in the model"), 2)
++        cut = first.index("Validation error, step by step")        # the first family's two curves
++        self.assertIn("lowest 0.05", first[first.index("Training error, step by step"):cut])
++        self.assertIn("lowest 0.3", first[cut:cut + 200])
++
++    @unittest.skipUnless(tv.NODE, "node not available in this environment")
++    def test_a_draw_without_a_grade_is_named_under_its_pool(self):
++        def none(date, session, state="ERROR_MISSING", reason="no sealed record", k=20):
++            return json.dumps({"arm_id": "step6_k%d" % k, "state": state, "reason": reason, "ledger_line": None, "baseline_p": None,
++                               "k_distinct": None, "target": {"date": date, "session": session}}) + "\n"
++        rows = [none("2023-12-31", "evening"), none("2024-01-08", "midday"), none("2024-01-08", "evening", "PENDING", "not drawn", 100),
++                none("2024-01-03", "midday"),                       # graded as well: not named
++                json.dumps({"arm_id": "step6_k300", "state": "ERROR_MALFORMED", "reason": "bad JSON", "ledger_line": 9}) + "\n"]
++        self.grades(1, 14, tail="".join(rows))
++        text = self.page()
++        a, b, c = [text.index("pool of %d\n" % k) for k in (20, 100, 300)]
++        self.assertIn("Without a grade: 2023-12-31 evening. Reason: no sealed record. This lies before the run's first sealed pool "
++                      "(2024-01-01 midday), so nothing was lost.", text[a:b])
++        self.assertIn("Without a grade: 2024-01-08 midday. Reason: no sealed record. A pool is missing here.", text[a:b])
++        self.assertIn("Not graded yet: 2024-01-08 evening. Reason: not drawn.", text[b:c])
++        self.assertIn("Without a grade: a draw that its line does not name. Reason: bad JSON.", text[c:])
++        self.assertEqual(text.count("Without a grade"), 3)
++        self.assertNotIn("2024-01-03", text[a:])
++
++    @unittest.skipUnless(tv.NODE, "node not available in this environment")
++    def test_the_page(self):
++        os.remove(os.path.join(self.root, "learn/catboost_diagnostics.json"))
++        self.run_import()
++        body = json.dumps(serve._non_finite_to_none(serve.practice_view(), "", set()))
++        html = tv._run_node_app("training.html", {"/api/o2/practice": {"status": 200, "body": body}})["fullHtml"]
++        text = re.sub(r"<[^>]+>", " ", html[html.index('id="practice-root"'):])
++        for words in ("synthetic practice draws", "last 10 rounds saved of 20", "new 88, live 90 of 300", "accepted", "col_a",
++                      "Not yet calibrated", "class historical", "class live", "no records imported", "many looks at one run",
++                      "draws graded 14 (planned 300)", "Severe overfitting", "made at the import"):
++            self.assertIn(words, text)
++        self.assertNotIn("unreadable", text)
++        self.assertRegex(text, r"not recorded: learn/catboost_diagnostics.json: No such file")
++
++
++@unittest.skipIf(shutil.which("rsync") is None, "needs rsync")
++class Copied(Base):
++    def setUp(self):
++        import test_console_o2_cache_swap as cs
++        super().setUp()
++        self.helper = cs.Base("build")
++        self.helper.tmp, self.helper.src = self.tmp, self.out
++        self.helper.new_build(1)
++        self.run_import()
++
++    def copy(self, dest):
++        return subprocess.run(["bash", os.path.join(ROOT, "observation_console/ingest/copy_to_ser8.sh"), "--src", self.out,
++                               "--local-dest", dest], capture_output=True, text=True, timeout=60)
++
++    def test_the_copy_takes_the_practice_records_and_refuses_an_unlisted_one(self):
++        old = serve.o2_index()["cache_manifest"]
++        dest = os.path.join(self.tmp, "cache")
++        p = self.copy(dest)
++        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
++        serve.O2_CACHE_DIR = dest
++        self.assertEqual(self.view()["id"], "made_up")
++        self.assertEqual(serve.o2_index()["cache_manifest"]["records_listed"], old["records_listed"])
++        shutil.rmtree(os.path.join(self.out, "practice"))
++        serve.O2_CACHE_DIR = self.out
++        self.assertEqual(serve.o2_index()["cache_manifest"], old)     # practice/ changes nothing the older list says
++        self.run_import()
++        open(os.path.join(self.out, "practice/made_up/extra.json"), "w").close()
++        p = self.copy(dest)
++        self.assertNotEqual(p.returncode, 0)
++        self.assertIn("not on its list", p.stderr)
++
++    def test_the_runbook_block(self):
++        text = open(RUNBOOK, encoding="utf-8").read()
++        block = re.search(r"<!-- pull-block -->\n```\n(.*?)```", text, re.S).group(1)
++        home, bins = os.path.join(self.tmp, "home"), os.path.join(self.tmp, "bin")
++        far = os.path.join(self.tmp, "far")
++        for d in (home, bins, far):
++            os.makedirs(d)
++        shutil.copytree(self.out, os.path.join(far, "tfm_observation_build"))
++        os.makedirs(os.path.join(far, "distributed_prng_analysis"))
++        os.symlink(os.path.join(ROOT, "observation_console"), os.path.join(far, "distributed_prng_analysis/observation_console"))
++        with open(os.path.join(bins, "ssh"), "w") as fh:           # stand-in: runs the command in the made-up far home
++            fh.write('#!/bin/bash\nwhile [[ "$1" == -* ]]; do case "$1" in -o|-l) shift;; esac; shift; done\nshift\ncd "%s" && eval "$*"\n' % far)
++        os.chmod(os.path.join(bins, "ssh"), 0o755)
++        sha = lambda rel: hashlib.sha256(open(os.path.join(self.out, rel), "rb").read()).hexdigest()  # noqa: E731
++        block = block.replace("PASTE_THE_FIRST_FINGERPRINT", sha("cache_manifest.json"))
++        for second, words in (("0" * 64, "COPY FAILED"), (sha("practice/SHA256SUMS"), "COPY DONE")):
++            p = subprocess.run(["bash", "-c", block.replace("PASTE_THE_SECOND_FINGERPRINT", second)], capture_output=True, text=True,
++                               timeout=60, env=dict(os.environ, HOME=home, PATH=bins + ":" + os.environ["PATH"]))
++            self.assertIn(words, p.stdout, p.stdout + p.stderr)
++        self.assertTrue(os.path.isfile(os.path.join(home, "tfm_observation_cache/practice/made_up/first.json")))
++
++
++if __name__ == "__main__":
++    unittest.main()

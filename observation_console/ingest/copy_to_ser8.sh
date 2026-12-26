@@ -2,7 +2,7 @@
 # Observation Console O2, lane T, item T2 (s157c): copy the observation cache to SER8 and verify it there.
 #
 # Copies ONLY the extractor's output (records/**, cache_manifest.json, cache_manifest.json.sha256,
-# SHA256SUMS) into <dest>.incoming, verifies every sha256 on the destination, then swaps it into place with
+# SHA256SUMS) and the practice records (practice/**, import_practice.py) into <dest>.incoming, verifies every sha256 on the destination, then swaps it into place with
 # copy_receipt.json (copied_at) beside it. The previous cache is kept as <dest>.prev.
 # The console never sees a half-copied cache. Nothing is written into a record (its hash stays fixed).
 # <dest>/live belongs to the metric receiver: it stays in the cache in use and is never deleted. The steps at the
@@ -107,7 +107,8 @@ PY
 # What would be copied is put together here first and gets the destination's own checks, so a dry run and a copy
 # give the same verdict. The copy is then made from these checked bytes.
 RSYNC_FILTER=(--include='/records/' --include='/records/**' --include='/cache_manifest.json'
-              --include='/cache_manifest.json.sha256' --include='/SHA256SUMS' --exclude='*')
+              --include='/cache_manifest.json.sha256' --include='/SHA256SUMS'
+              --include='/practice/' --include='/practice/**' --exclude='*')
 STAGE="$(mktemp -d)"
 trap 'rm -rf -- "$STAGE"' EXIT
 rsync -a "${RSYNC_FILTER[@]}" "$SRC/" "$STAGE/cache/"

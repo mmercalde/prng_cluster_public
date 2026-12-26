@@ -172,12 +172,14 @@ function setQ1Headline(d) {
 // and a mark per graded draw: filled = hit, open = miss.
 function historyChart(h, w, ht) {
   const box = el("div");
-  box.appendChild(el("h3", null, "What the pool-hit percentage said vs whether the pool hit (pool of " + h.pool_size_k + ")"));
-  box.appendChild(el("div", "prob-calib", h.calibration_label));
+  const real = h.real_grades === true;     // l191a: real grades hold no estimate; only the marks and chance are drawn
+  box.appendChild(el("h3", null, real ? "Each graded draw and chance (pool of " + h.pool_size_k + ", synthetic practice draws)" :
+    "What the pool-hit percentage said vs whether the pool hit (pool of " + h.pool_size_k + ")"));
+  if (!real) box.appendChild(el("div", "prob-calib", h.calibration_label));
   const ent = h.entries || [];
   // s150a (attack s148x A6): only values the server marked valid (0-1) are drawn.
   const said = ent.filter(e => e.said_valid === true && typeof e.said === "number").map(e => e.said);
-  if (!said.length) { box.appendChild(el("p", "note", "not available")); return box; }
+  if (!said.length && !(real && ent.length)) { box.appendChild(el("p", "note", "not available")); return box; }
   const hi = Math.max(...said, h.luck_probability || 0) * 1.15, n = ent.length;
   const x = i => (i / Math.max(1, n - 1)) * (w - 20) + 10, y = v => ht - 14 - (v / hi) * (ht - 24);
   const svg = document.createElementNS(SVGNS, "svg");
@@ -202,12 +204,13 @@ function historyChart(h, w, ht) {
   });
   box.appendChild(svg);
   const legend = el("div", "note");
-  [["series-1", "said (pool-hit percentage)"], ["series-base", "luck k/1000 = " + h.luck_pct + " (dashed)"],
-   ["series-2", "graded draw: filled = hit, open = miss"]].forEach(([c, t]) => {
+  [["series-1", "said (pool-hit percentage)"], ["series-base", (real ? "chance = " : "luck k/1000 = ") + h.luck_pct + " (dashed)"],
+   ["series-2", "graded draw: filled = hit, open = miss"]].slice(real ? 1 : 0).forEach(([c, t]) => {
     const sw = el("span", "swatch"); sw.style.background = "var(--" + c + ")";
     legend.appendChild(sw); legend.appendChild(document.createTextNode(t + " (" + COLOUR_WORD[c] + ")"));
   });
   box.appendChild(legend);
+  if (real) return box;
   const missing = ent.map((e, i) => e.said_valid === true ? null : na(e.draw_id === undefined ? "draw " + (i + 1) : e.draw_id)).filter(v => v !== null);
   box.appendChild(el("div", "note hist-na", missing.length ? "not available (left out of the line): " + missing.join(", ") : "every draw has a valid estimate"));
   box.appendChild(el("div", "note", "graded draws " + h.graded_draws + ", hits " + h.hits + " (" + h.observed_hit_rate_pct +
@@ -3745,3 +3748,182 @@ async function initO2() {
 }
 
 initO2();
+
+// ------------------------------------------------------------ l191a: practice runs (/api/o2/practice)
+// Finished records of synthetic practice runs, on their own list. The older records above or below are not touched.
+const PRACTICE_NONE = "not recorded";
+const practiceNum = (v, d) => typeof v === "number" && Number.isFinite(v) ? (Number.isInteger(v) ? String(v) : v.toPrecision(d || 4)) : null;
+// A saved value as text, or "not recorded" with its reason; never 0 for something that is not there.
+function practiceText(b, d) {
+  if (!o2IsPlainObject(b)) return PRACTICE_NONE;
+  if (b.status === "recorded") return practiceNum(b.value, d) || String(b.value);
+  return PRACTICE_NONE + ": " + (b.reason || "no reason given");
+}
+function practiceCurveWords(c) {
+  if (!c || !c.saved) return "no rounds saved";
+  const step = c.stride > 1 ? ", one point for every " + c.stride + " rounds" : "";
+  if (c.saved === c.of) return "all " + c.of + " rounds saved" + step;
+  return "last " + c.saved + " rounds saved of " + (c.of === null ? "a number that is not recorded" : c.of) + step;
+}
+function practiceTraining(t) {
+  const box = el("div");
+  if (!t.families.length) {
+    box.appendChild(el("p", "note", "The four families: " + PRACTICE_NONE + ": " + t.reason));
+    return box;
+  }
+  const one = (f, name) => f.measurements.find(m => m.name === name);
+  const num = (f, name) => one(f, name) ? practiceText(one(f, name)) : f.report.status === "recorded" ? PRACTICE_NONE + ": not in its report" :
+    practiceText(f.report);
+  // The report's errors belong to the kept model where it says how many steps that has; otherwise to the last step.
+  const val = (f, name) => { const m = one(f, name); return m && m.status === "recorded" ? m.value : null; };
+  const err = (f, name) => num(f, name) + (val(f, name) !== null && val(f, "used_rounds") === null ? " (its last step)" : "");
+  const all = f => val(f, "rounds_run") || f.curve.of || "a number that is not recorded";
+  box.appendChild(el("h4", null, "The four families side by side"));
+  box.appendChild(table(["what"].concat(t.families.map(f => f.family + (f.family === t.winner ? " (best score)" : ""))), [
+    ["ended", ...t.families.map(f => f.returncode === 0 ? "yes" : "failed (exit code " + f.returncode + ")")],
+    ["score (Step 5)", ...t.families.map(f => practiceText(f.score))],
+    ["steps kept", ...t.families.map(f => val(f, "used_rounds") === null ? num(f, "used_rounds") : val(f, "used_rounds") + " of " + all(f))],
+    ["training error of the kept model", ...t.families.map(f => err(f, "final_train_loss"))],
+    ["validation error of the kept model", ...t.families.map(f => err(f, "final_val_loss"))],
+    ["overfit gap (validation minus training)", ...t.families.map(f => err(f, "overfit_gap"))],
+    ["fit score (R squared)", ...t.families.map(f => num(f, "sidecar.r2"))],
+    ["Chapter 14's verdict", ...t.families.map(f => {
+      const d = one(f, "chapter14_diagnosis");
+      if (!d || d.status !== "recorded") return num(f, "chapter14_diagnosis");
+      return d.value.severity + (d.value.issues.length ? ": " + d.value.issues.join("; ") : "");
+    })],
+    ["the family's own record", ...t.families.map(f => f.sidecar.status === "recorded" ? "recorded" : practiceText(f.sidecar))],
+    ["model file", ...t.families.map(f => f.checkpoint.status === "recorded" ? "recorded" : practiceText(f.checkpoint))],
+  ]));
+  box.appendChild(el("p", "note", "The neural net's errors are on a standardized target, the trees' on the raw one: compare errors and gaps within a family, " +
+    "scores across them. The verdict is the one the training wrote itself."));
+  if (t.families.some(f => val(f, "final_train_loss") !== null && val(f, "used_rounds") === null)) box.appendChild(el("p", "note",
+    "\"its last step\": the report gives the error of the last step and does not say which steps the model kept. " +
+    "The neural net keeps the step with the lowest validation error, which can be an earlier one."));
+  t.families.forEach(f => {
+    const d = el("details", "practice-family");
+    d.appendChild(el("summary", null, f.family + ": curves (" + practiceCurveWords(f.curve) + ") and inputs"));
+    if (f.report.status !== "recorded") d.appendChild(el("p", "note", practiceText(f.report)));
+    ["train_loss", "val_loss"].forEach(n => {
+      const m = one(f, n);
+      d.appendChild(el("h4", null, O2_MEASUREMENT_LABELS[n] + " (" + practiceCurveWords(f.curve) + ")"));
+      d.appendChild(m && m.status === "recorded" ? o2MeasurementSvg(m, 420, 110) : el("p", "note", num(f, n)));
+    });
+    const kept = val(f, "used_rounds"), steps = ((one(f, "train_loss") || {}).points || []).map(p => p.step);
+    const later = kept === null ? [] : steps.filter(s => s >= kept);
+    if (later.length) d.appendChild(el("p", "note", (later.length === steps.length ? "These later steps (" + later[0] + " to " +
+      later[later.length - 1] + ") are not in the model" : "The steps from " + later[0] + " on are not in the model") +
+      ": it keeps the first " + kept + " of " + all(f) + ", and steps are numbered from 0."));
+    const imp = one(f, "feature_importance_top_10") || one(f, "feature_attribution_top_10");
+    d.appendChild(el("h4", null, "Feature importance, ten largest"));
+    if (imp && imp.status === "recorded") {
+      d.appendChild(table(["input", imp.unit], imp.value.map(r => {
+        const v = r.importance === undefined ? r.magnitude : r.importance;
+        return [r.feature || r.name, practiceNum(v)];
+      })));
+    } else d.appendChild(el("p", "note", imp ? practiceText(imp) : PRACTICE_NONE + ": the report holds no feature importance"));
+    box.appendChild(d);
+  });
+  return box;
+}
+function practiceRetrains(x) {
+  const box = el("div"), p = x.progress || {};
+  box.appendChild(el("h3", null, "WATCHER's retrains"));
+  const at = id => (p.retrains || []).find(r => r.id === id) || {};
+  const pair = h => h.status ? practiceText(h) : "new " + h.new + ", live " + (h.live === null || h.live === undefined ? "none" : h.live) +
+    " of " + h.draws;
+  if (x.retrains.length) {
+    box.appendChild(table(["retrain", "after draw", "request", "WATCHER's decision", "hits, pool of 20", "hits, pool of 100", "hits, pool of 300",
+      "result", "reason"], x.retrains.map((r, i) => [i + 1, na(r.draw) + (at(r.id).after_draw ? " (draw " + at(r.id).after_draw + ")" : ""),
+      r.request || PRACTICE_NONE, r.decision + ", by " + r.decided_by, pair(r.hits["20"]), pair(r.hits["100"]), pair(r.hits["300"]), r.answer, r.reason])));
+    box.appendChild(el("p", "note", "Hits: the new model and the live one over the same judged draws. The pool sizes are never added together."));
+  } else box.appendChild(el("p", "note", "No finished retrain has been imported."));
+  (p.refused_requests || []).forEach(q => box.appendChild(el("p", "note", "Requests refused before any training: " + q.count + " (" +
+    (q.reason === "COOLDOWN" ? "the pause between two retrains, COOLDOWN" : q.reason) +
+    (q.draws.length ? "; draws " + q.draws[0] + " to " + q.draws[q.draws.length - 1] : "") + ").")));
+  return box;
+}
+// The draws of one pool size that have no grade, in plain words: which draw, why, and whether a pool is missing there.
+function practiceUngraded(q) {
+  return (q.ungraded || []).map(u => {
+    const what = u.state === "PENDING" ? "Not graded yet" : u.state === "ABSTAINED" ? "The run gave no pool" : "Without a grade";
+    const early = "This lies before the run's first sealed pool" + (q.first_sealed ? " (" + q.first_sealed + ")" : "") + ", so nothing was lost.";
+    return el("p", "note", what + ": " + u.draws.join(", ") + ". Reason: " + u.reason + "." +
+      (u.state !== "ERROR_MISSING" ? "" : u.lost ? " A pool is missing here." : " " + early));
+  });
+}
+function practicePools(x) {
+  const box = el("div"), p = x.progress || {};
+  box.appendChild(el("h3", null, "Pools of 20, 100 and 300: class practice (synthetic practice draws)"));
+  if (p.pools_reason || !(p.pools || []).length) {
+    box.appendChild(el("p", "note", PRACTICE_NONE + ": " + (p.pools_reason || "no pool grades were imported")));
+    return box;
+  }
+  box.appendChild(el("p", "note", "A pool can hold fewer different numbers than its name says; chance is counted from the different numbers."));
+  const pct = v => v || "not available";
+  p.pools.forEach(q => {
+    const card = el("div", "prob-tile");
+    card.appendChild(el("div", "prob-title", "pool of " + q.k));
+    card.appendChild(el("div", "prob-what", "Estimated chance"));
+    card.appendChild(probFigure("prob-main", q.estimate));
+    if (!q.graded) card.appendChild(el("p", "note", PRACTICE_NONE + ": " + q.reason));
+    else {
+      card.appendChild(table(["draws", "graded", "hits", "hit rate", "chance", "hits by chance", "lift", "lift, 95% interval", "odds of as many by chance alone"],
+        q.parts.map(r => r.graded ? [r.label, r.graded, r.hits, pct(r.hit_rate_pct), pct(r.chance_pct), r.expected_hits.toFixed(2), r.lift.toFixed(2),
+          r.lift_low.toFixed(2) + " to " + (r.lift_high === null ? "no upper limit" : r.lift_high.toFixed(2)), pct(r.odds_pct)] :
+          [r.label, "none yet", ...Array(7).fill(PRACTICE_NONE)])));
+      card.appendChild(historyChart(q.history, 520, 90));
+    }
+    practiceUngraded(q).forEach(n => card.appendChild(n));
+    box.appendChild(card);
+  });
+  box.appendChild(el("p", "note", "These are many looks at one run, so the odds only describe it; they prove nothing."));
+  return box;
+}
+async function initPractice() {
+  const host = document.getElementById("practice-root");
+  if (!host) return;
+  let d;
+  try {
+    const r = await fetch("/api/o2/practice", {cache: "no-store"});
+    if (!r.ok) throw new Error("reply " + r.status);
+    d = JSON.parse(await r.text());
+  } catch (e) {
+    host.appendChild(el("p", "note", "The practice records could not be loaded."));
+    return;
+  }
+  if (d.error) host.appendChild(el("p", "note", d.error));
+  const extra = [];
+  (d.experiments || []).forEach(x => {
+    const p = x.progress || {}, sec = el("section", "panel practice-run");
+    sec.appendChild(el("h2", null, (p.label || x.id) + ": synthetic practice draws"));
+    const live = x.retrains.filter(r => r.live).length, refused = x.retrains.filter(r => r.answer === "refused").length;
+    sec.appendChild(el("p", null, "So far: draws graded " + (typeof p.draws_graded === "number" ? p.draws_graded : PRACTICE_NONE) +
+      (p.planned_draws ? " (planned " + p.planned_draws + ")" : "") + "; finished retrains " + x.retrains.length + ": new model live " + live +
+      ", refused " + refused + ", other " + (x.retrains.length - live - refused) + ". Imported " + na(p.imported_at) + "."));
+    (p.left_out || []).forEach(l => sec.appendChild(el("p", "note", "Not shown: " + l.what + ". " + l.reason)));
+    part(sec, extra, "retrains", () => sec.appendChild(practiceRetrains(x)));
+    part(sec, extra, "pools", () => sec.appendChild(practicePools(x)));
+    sec.appendChild(el("h3", null, "First training"));
+    if (x.first) part(sec, extra, "first training", () => sec.appendChild(practiceTraining(x.first.training)));
+    else sec.appendChild(el("p", "note", PRACTICE_NONE + ": see the reason above"));
+    x.retrains.forEach((r, i) => {
+      const t = el("details");
+      t.appendChild(el("summary", null, "Training of retrain " + (i + 1) + " (" + r.answer + ")"));
+      part(t, extra, "retrain " + (i + 1), () => t.appendChild(practiceTraining(r.training)));
+      sec.appendChild(t);
+    });
+    const names = [x.first && "first training"].concat(x.retrains.map((r, i) => "retrain " + (i + 1))).filter(Boolean);
+    sec.appendChild(o2PlainTech("div", "note", (names.length ? names.join(", ") + ": each rests" : "The counts rest") + " on the practice list, " +
+      "which was made at the import. It shows that nothing changed since then; it is not fixed in the code.",
+      "practice/SHA256SUMS " + d.list.sha256 + "\nsource files: practice/SOURCES_SHA256SUMS.txt " + na(d.list.sources_sha256)));
+    host.appendChild(sec);
+  });
+  (d.excluded || []).forEach(e => host.appendChild(el("p", "note", "Left out: " + e.path + ". " + e.reason)));
+  ["historical", "live"].forEach(c => {
+    host.appendChild(el("h3", null, "Pools of 20, 100 and 300: class " + c));
+    host.appendChild(el("p", "note", "no records imported"));
+  });
+}
+
+initPractice();

@@ -641,6 +641,9 @@ O2_COPY_RECEIPT = "copy_receipt.json"    # written by copy_to_ser8.sh after the 
 O2_MANIFEST_MAX_BYTES = 2 * 1024 * 1024
 O2_RECEIPT_MAX_BYTES = 64 * 1024
 O2_MAX_FILES = 5000
+PRACTICE = "practice"                    # l191a: finished records of practice runs (ingest/import_practice.py)
+PRACTICE_SCHEMA = "o2.practice.v1"
+PRACTICE_KINDS = ("first", "retrain", "progress")
 O2_HISTORICAL_FRESHNESS = "historical - an immutable completed record; freshness applies only to live channels"
 
 
@@ -690,11 +693,12 @@ def _o2_strict_json(data, what):
 
 def _o2_cache_size():
     """Total bytes of the historical cache (bounded walk). Raises Unreadable over the limits. The folder live/ at the top
-    belongs to the Proxmox metric receiver, which has its own limits; it is not part of the cache and is not counted."""
+    belongs to the Proxmox metric receiver, which has its own limits; it is not part of the cache and is not counted.
+    The folder practice/ has its own list and the same limit (practice_view)."""
     total, n = 0, 0
     for d, dirs, files in os.walk(O2_CACHE_DIR, followlinks=False):
-        if d == O2_CACHE_DIR and "live" in dirs:
-            dirs.remove("live")
+        if d == O2_CACHE_DIR:
+            dirs[:] = [x for x in dirs if x not in ("live", PRACTICE)]
         for f in files:
             n += 1
             if n > O2_MAX_FILES:
@@ -876,6 +880,84 @@ def o2_record(experiment_id, family):
     return 404, {"error": "unknown record", "states": [NOT_AVAILABLE]}
 
 
+def _practice_read(rel, left):
+    """A file of practice/, read once; at most `left` bytes. Raises Unreadable."""
+    path = O2_CACHE_DIR
+    for part in [PRACTICE] + rel.split("/"):
+        path = os.path.join(path, part)
+        if not o2v.NAME_RE.fullmatch(part) or os.path.islink(path):
+            raise Unreadable("refused: %r is not a plain path" % rel)
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read(left + 1)
+    except OSError as exc:
+        raise Unreadable("%s: %s" % (rel, exc.strerror or exc))
+    if len(data) > left:
+        raise Unreadable("%s is over the size limit (contract rule 7)" % rel)
+    return data
+
+
+def _practice_pools(progress):
+    """The pool figures through the existing display functions. Real grades hold no estimated chance."""
+    for pool in progress.get("pools", []):
+        k = pool.get("k")
+        pool["estimate"] = dict(probability_view(None, k, "no calibration exists for these pools"),
+                                pool_hit_probability_pct="Not yet calibrated")
+        entries = [{"draw_id": e.get("draw_id"), "said": None, "hit": e.get("hit")} for e in pool.pop("entries", [])]
+        for p in pool.get("parts", []):
+            p.update({n + "_pct": pct_text(_probability(p.get(n))) for n in ("hit_rate", "chance", "odds")})
+        whole = (pool.get("parts") or [{}])[0]       # "all draws": chance from the different numbers each pool holds
+        pool["history"] = dict(_summarise_q4_probability({"pool_size_k": k, "entries": entries}), real_grades=True,
+                               luck_probability=_probability(whole.get("chance")), luck_pct=whole.get("chance_pct"))
+
+
+def practice_view():
+    """Every practice record that matches the list made at its import; the others by name. Never raises for content."""
+    out = {"states": [OK], "class": "synthetic", "words": "synthetic practice draws", "experiments": [], "excluded": [],
+           "list": {}, "read_at": _iso(CLOCK())}
+    if not O2_CACHE_DIR or not os.path.isdir(os.path.join(O2_CACHE_DIR, PRACTICE)):
+        return dict(out, states=[NOT_AVAILABLE], error="no records imported")
+    try:
+        sums = _practice_read("SHA256SUMS", O2_MANIFEST_MAX_BYTES)
+        listed = [line.split("  ", 1) for line in sums.decode("utf-8").splitlines()]
+        if not listed or any(len(x) != 2 or not o2v.HEX64_RE.fullmatch(x[0]) for x in listed):
+            raise Unreadable("practice/SHA256SUMS is not a list of fingerprints")
+    except (Unreadable, UnicodeDecodeError) as exc:
+        return dict(out, states=[UNREADABLE], error=str(exc))
+    out["list"] = {"sha256": hashlib.sha256(sums).hexdigest(), "files": len(listed)}
+    left, by_exp = o2v.CACHE_MAX_BYTES, {}
+    for sha, rel in listed:
+        try:
+            data = _practice_read(rel, min(left, o2v.RECORD_MAX_BYTES))
+            left -= len(data)
+            if hashlib.sha256(data).hexdigest() != sha:
+                raise Unreadable("%s does not match its fingerprint" % rel)
+            if rel.count("/") != 1:
+                out["list"]["sources_sha256"] = sha
+                continue
+            rec = _o2_strict_json(data, rel)
+            if not (isinstance(rec, dict) and rec.get("schema") == PRACTICE_SCHEMA and rec.get("class") == "synthetic"
+                    and rec.get("kind") in PRACTICE_KINDS and rec.get("experiment") == rel.split("/")[0]):
+                raise Unreadable("%s is not a practice record of this experiment" % rel)
+            if rec["kind"] == "progress":
+                _practice_pools(rec)
+        except Unreadable as exc:
+            out["excluded"].append({"path": rel, "reason": str(exc)})
+            continue
+        except (KeyError, TypeError, AttributeError, ValueError) as exc:
+            out["excluded"].append({"path": rel, "reason": "damaged: %s: %s" % (type(exc).__name__, exc)})
+            continue
+        exp = by_exp.setdefault(rec["experiment"], {"id": rec["experiment"], "first": None, "progress": None, "retrains": []})
+        if rec["kind"] == "retrain":
+            exp["retrains"].append(rec)
+        else:
+            exp[rec["kind"]] = rec
+    for exp in by_exp.values():
+        exp["retrains"].sort(key=lambda r: str(r.get("ended_at")))
+    out["experiments"] = [by_exp[k] for k in sorted(by_exp)]
+    return out
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "TFMObservationConsoleO1"
 
@@ -928,6 +1010,12 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:  # last guard: a bad cache never drops the O1 panels
                 return self._json(200, {"states": [UNREADABLE], "error": "internal error: %s: %s" % (
                     type(exc).__name__, exc), "records": [], "excluded": []})
+        if path == "/api/o2/practice":
+            try:
+                return self._json(200, practice_view())
+            except Exception as exc:  # last guard: bad practice records never drop the older ones
+                return self._json(200, {"states": [UNREADABLE], "experiments": [], "excluded": [],
+                                        "error": "internal error: %s: %s" % (type(exc).__name__, exc)})
         if path.startswith("/api/o2/record/"):
             bits = path[len("/api/o2/record/"):].split("/")
             if len(bits) != 2:

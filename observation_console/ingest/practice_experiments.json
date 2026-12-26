@@ -1,0 +1,14 @@
+{
+  "experiments": [
+    {
+      "id": "practice_second",
+      "label": "The second practice run (300 made-up draws, 2026-12-25)",
+      "class": "synthetic",
+      "root": "/home/michael/practice_second",
+      "first": "learn/diagnostics_outputs",
+      "archive": "learn/models/reinforcement/compare_models",
+      "workspace": "ws",
+      "planned_draws": 300
+    }
+  ]
+}

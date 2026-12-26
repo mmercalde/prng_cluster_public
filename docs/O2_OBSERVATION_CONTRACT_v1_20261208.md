@@ -101,3 +101,28 @@ A record is trusted only if both are true. The two results are shown separately;
 6. Checkpoints are opened only by the extractor, with `torch.load(weights_only=True)` or the family's
    native loader (CatBoost `.cbm`, LightGBM/XGBoost text/JSON); never in serve.py, never per request.
 7. Each record <= 2 MB; cache <= 100 MB; the server refuses larger files with a local error (O2-I).
+   The folder `live/` at the top of the cache root belongs to the metric receiver. It is not part of the cache and does
+   not count toward the 100 MB; the receiver has its own limits.
+
+## Practice records (`o2.practice.v1`, l191a, 2026-12-25)
+
+Finished records of synthetic practice runs, imported while the run goes on. They stand beside the records above, in
+the folder `practice/`; `schema_version`, contract version, pinned manifest and rules of `records/` do not change.
+`practice/` has the size limits of rule 7 for itself.
+
+- Written by `observation_console/ingest/import_practice.py`, which reads the run's files only and never writes there.
+  The experiments are described in `observation_console/ingest/practice_experiments.json`; class `synthetic` only.
+- `practice/<experiment>/first.json`, `retrain-<id>.json`: one finished training each, with its four families; a retrain
+  also holds WATCHER's decision and both models' hits. Once written, their bytes stay.
+- `practice/<experiment>/progress.json`: the counts so far, the pool figures, and what was left out, by name and reason.
+  New at every import.
+- `practice/SOURCES_SHA256SUMS.txt`: the sha256 of each source file of the finished records. **Made at the import, not
+  fixed in the code:** it shows that nothing changed since the import, not that the source was right before it.
+  `practice/SHA256SUMS`: the fingerprints of all files in `practice/`; the server leaves out a file that does not match.
+- Finished means: for the first training, a whole compare summary without `incomplete` that names an outcome of all four
+  families; for a retrain, a final outcome in the approver's record (`completed`, `failed`, `prevented`, `interrupted`),
+  no open step in its swap journal, and, if a comparison was made, a whole training folder.
+- A part that is not there is `not_recorded` with its reason, never 0, and does not remove the rest of the record.
+- Pool figures come from the run's own grades, per pool size, never added together. The estimated chance reads "Not
+  yet calibrated" (rule 5). Practice, historical and live figures never share a chart.
+- `GET /api/o2/practice` returns them all; the page is `/training`.

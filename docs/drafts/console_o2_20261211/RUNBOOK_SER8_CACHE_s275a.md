@@ -1,3 +1,5 @@
+**Replaced by `RUNBOOK_SER8_CACHE_l191a.md` (2026-12-25). Do not run the block below any more: it takes the practice records away from SER8.**
+
 # Runbook: rebuild the console cache on VM101 and copy it to SER8 (s275a, 2026-12-11)
 
 For the lead. Owner, 2026-12-11 07:43: "Rebuild the SER8 cache and copy it over. Touch only the console cache and its
