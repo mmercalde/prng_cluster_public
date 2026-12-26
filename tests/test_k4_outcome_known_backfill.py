@@ -553,3 +553,74 @@ print("done", flush=True)
         if child is not None and child.poll() is None:
             child.kill()
             child.communicate(timeout=10)
+
+
+@pytest.fixture
+def completed_setup(stream):
+    from utils.outcome_known_setup_state import publish_initial_files
+
+    for path in (stream.ledger, stream.receipts, stream.log, stream.lock):
+        path.unlink()
+    publish_initial_files(stream.root, "k4-synthetic", revision="a" * 40,
+                          owner_reference="synthetic operator", now=NOW)
+    return stream
+
+
+@pytest.mark.parametrize("members", ["ledger", "receipts", "log", "lock", "all"])
+@pytest.mark.parametrize("damage", ["missing", "empty", "short"])
+def test_setup_record_names_each_damaged_member(completed_setup, capsys, members, damage):
+    stream = completed_setup
+    names = ("ledger", "receipts", "log", "lock") if members == "all" else (members,)
+    paths = [getattr(stream, name) for name in names]
+    for path in paths:
+        if damage == "missing":
+            path.unlink()
+        else:
+            path.write_bytes(b"" if damage == "empty" else path.read_bytes()[:-1])
+    before = _hashes(stream.root)
+    assert _run(stream) == 2
+    err = capsys.readouterr().err
+    assert err.startswith(K4.ERROR_BACKLOG_STATE_UNKNOWN)
+    for path in paths:
+        assert f"{path.name} ({damage})" in err
+    assert _hashes(stream.root) == before
+
+
+def test_setup_record_accepts_later_rows(completed_setup, capsys):
+    stream = completed_setup
+    PC.append_records(stream.ledger, [_record(NEXT)])
+    PC.append_outcome_known(stream.log, [(FIRST, "midday")], f"{FIRST}T00:00:00Z",
+                            source="backfill_floor", run_id="synthetic")
+    assert _run(stream, write=False) == 0
+    assert "count=3" in capsys.readouterr().out
+    PC.append_sealed(stream.ledger, [_record(NEXT)])
+    _refuse(stream, capsys, K4.BACKLOG_CLOSED, "contains a seal receipt")
+
+
+@pytest.mark.parametrize("record_removed", [False, True])
+def test_setup_record_refuses_unfinished_publication(completed_setup, capsys, record_removed):
+    predictions = completed_setup.log.parent
+    record = predictions / "outcome_known_setup.json"
+    if record_removed:
+        record.unlink()
+    else:
+        (predictions / "outcome_known_setup.pending.json").hardlink_to(record)
+    _refuse(completed_setup, capsys, K4.ERROR_BACKLOG_STATE_UNKNOWN,
+            "outcome_known_setup")
+
+
+def test_item19_starts_without_site_packages(stream):
+    stream.log.write_bytes(SETUP_HEADER)
+    before = _hashes(stream.root)
+    for script, args in (
+        ("outcome_known_backfill.py", _args(stream)),
+        ("outcome_known_setup.py", [str(stream.root), "Synthetic Operator"]),
+    ):
+        command = [str(REPO / "scripts" / script), *args]
+        normal = subprocess.run([sys.executable, *command], capture_output=True, check=False)
+        plain = subprocess.run(["/usr/bin/python3", "-S", *command],
+                               capture_output=True, check=False)
+        assert normal.returncode == (0 if script == "outcome_known_backfill.py" else 2)
+        assert (plain.returncode, plain.stdout, plain.stderr) == (
+            normal.returncode, normal.stdout, normal.stderr)
+        assert _hashes(stream.root) == before

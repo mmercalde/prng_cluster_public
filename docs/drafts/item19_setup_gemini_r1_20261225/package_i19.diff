@@ -1,0 +1,1667 @@
+diff --git a/docs/drafts/m1_item19_setup_20261224/ACTIVATION.md b/docs/drafts/m1_item19_setup_20261224/ACTIVATION.md
+new file mode 100644
+index 000000000..20172fea9
+--- /dev/null
++++ b/docs/drafts/m1_item19_setup_20261224/ACTIVATION.md
+@@ -0,0 +1,9 @@
++## Before the first stage
++On VM101, open the real stream folder at `/home/michael/distributed_prng_analysis`.
++`cd /home/michael/distributed_prng_analysis`
++`source ~/venvs/torch/bin/activate`
++Set `OPERATOR` to your name.
++1. Look with `python3 scripts/outcome_known_setup.py /home/michael/distributed_prng_analysis "$OPERATOR"`.
++2. If the look says setup would create or resume the files, run `python3 scripts/outcome_known_setup.py /home/michael/distributed_prng_analysis "$OPERATOR" --write`.
++Read `predictions/outcome_known_setup.json` for the operator, UTC time, revision, and four initial file hashes.
++If setup refuses, leave the named files in place and show the refusal to the lead before staging.
+diff --git a/scripts/outcome_known_backfill.py b/scripts/outcome_known_backfill.py
+index 6580233bd..414ab409b 100644
+--- a/scripts/outcome_known_backfill.py
++++ b/scripts/outcome_known_backfill.py
+@@ -20,6 +20,7 @@ if str(_REPO) not in sys.path:
+ import pool_contract as PC
+ from miner.dataset_authority import DatasetAuthorityError, read_pointer_manifest
+ from scripts.stage_release import LEGACY_ALIAS_NAME, stream_paths
++from scripts.outcome_known_setup import SetupError, validate_recorded_headers
+ 
+ (
+     K4_END_NOT_PAST,
+@@ -306,6 +307,13 @@ def _check_seam(state, subject):
+         raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN, f"The backlog state from {subject} is unknown.")
+ 
+ 
++def _check_setup_record(root):
++    try:
++        validate_recorded_headers(root)
++    except SetupError as exc:
++        raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN, str(exc)) from None
++
++
+ def _run(args, paths, ledger, clock):
+     root, log = paths["root"], paths["known"]
+     _check_seam(_closing_line_state(root), f"the closing line for {str(root)!r}")
+@@ -375,8 +383,16 @@ def main(argv=None, *, clock=lambda: datetime.now(timezone.utc)):
+             raise Refusal(K4_INVALID_ARGUMENT,
+                           "--sealed-ledger must resolve to predictions/sealed_pools.jsonl under --root.")
+         single_link_paths = (log, ledger, PC.receipts_path(ledger), PC.lock_path(log))
+-        _check_paths((paths["current"], PC.lock_path(ledger), *single_link_paths), single_link_paths)
+-        with _existing_ledger_lock(ledger):
++        with ExitStack() as stack:
++            try:
++                _check_paths((paths["current"], PC.lock_path(ledger), *single_link_paths),
++                             single_link_paths)
++                stack.enter_context(_existing_ledger_lock(ledger))
++            except Refusal:
++                # A missing setup lock must be reported alongside other damaged members.
++                _check_setup_record(root)
++                raise
++            _check_setup_record(root)
+             result = _run(args, paths, ledger, clock)
+     except Refusal as exc:
+         notice = _owner_notice_preview() if exc.code == ERROR_BACKLOG_STATE_UNKNOWN else ""
+diff --git a/scripts/outcome_known_setup.py b/scripts/outcome_known_setup.py
+new file mode 100644
+index 000000000..b92c94b28
+--- /dev/null
++++ b/scripts/outcome_known_setup.py
+@@ -0,0 +1,310 @@
++#!/usr/bin/env python3
++"""Inspect or initialize the seal files for a stream before its first stage."""
++
++import argparse
++from contextlib import contextmanager
++from datetime import datetime, timezone
++import fcntl
++from importlib.util import module_from_spec, spec_from_file_location
++import json
++import os
++import re
++from pathlib import Path
++import stat
++import subprocess
++import sys
++import time
++
++
++_REPO = Path(__file__).resolve().parents[1]
++if str(_REPO) not in sys.path:
++    sys.path.insert(0, str(_REPO))
++
++import pool_contract as PC
++from scripts import stage_release as stage
++# Load the stdlib-only state reader without initializing the utils package.
++_state_spec = spec_from_file_location("outcome_known_setup_state",
++                                     _REPO / "utils/outcome_known_setup_state.py")
++setup = module_from_spec(_state_spec)
++_state_spec.loader.exec_module(setup)
++SetupError = setup.SetupError
++validate_recorded_headers = setup.validate_recorded_headers
++
++
++# On-disk workspace contract from agents/watcher_loop.py. Importing agents
++# initializes the watcher framework, which the setup command does not use.
++_WORKSPACE_MARKER = "loop_workspace.json"
++_WORKSPACE_SCHEMA = "tfm.loop.workspace.v1"
++_WORKSPACE_CLAIM = ".loop_workspace.claim"
++_CYCLE_SCHEMA = "tfm.loop.cycle.v1"
++_TERMINAL_STATES = {
++    "COMPLETE", "COMPLETE_ABSTAINED", "COMPLETE_RECOVERED",
++    "COMPLETE_ABSTAINED_RECOVERED", "APPROVAL_STALE", "STOPPED", "ABANDONED_BEFORE_GRADE",
++}
++
++def _stat(path):
++    try:
++        return path.lstat()
++    except FileNotFoundError:
++        return None
++
++
++def _directory(path):
++    info = _stat(path)
++    if info is None:
++        return None
++    if not stat.S_ISDIR(info.st_mode):
++        raise setup.SetupError(f"Setup cannot inspect the directory {path}.")
++    return info
++
++
++def _entries(path):
++    return [] if _directory(path) is None else sorted(path.iterdir())
++
++
++def _objects(path, *, lines=False):
++    if _stat(path) is None:
++        return []
++    try:
++        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
++            info = os.fstat(file.fileno())
++            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
++                raise ValueError
++            if lines:
++                rows = []
++                for line in file:
++                    if not line.endswith(b"\n"):
++                        raise ValueError
++                    rows.append(json.loads(line, object_pairs_hook=stage._unique_pointer_fields))
++            else:
++                rows = [json.load(file, object_pairs_hook=stage._unique_pointer_fields)]
++        if any(not isinstance(row, dict) for row in rows):
++            raise ValueError
++        return rows
++    except (OSError, ValueError, RecursionError):
++        raise setup.SetupError(f"Setup cannot read {path}.") from None
++
++
++def _mentions(obj, fields):
++    if isinstance(obj, dict):
++        return any((key in fields and value) or _mentions(value, fields)
++                   for key, value in obj.items())
++    if isinstance(obj, list):
++        return any(_mentions(value, fields) for value in obj)
++    return False
++
++
++_POOL_FIELDS = {"pool", "pool_id", "pool_sha256", "pool_refs", "sealed_pool",
++                "record_sha256", "ledger_line", "line_sha256", "seal_durable_utc"}
++_GRADE_FIELDS = {"grade_key", "grade_refs", "not_counted", "seal_damaged_not_counted"}
++
++
++def _first_stage(path):
++    raise setup.SetupError(f"The first stage has already run, as shown by {path}.")
++
++
++def _stream(root, paths):
++    if _stat(root / _WORKSPACE_CLAIM) is not None:
++        raise setup.SetupError(f"A loop claim exists at {root / _WORKSPACE_CLAIM}.")
++    for cycle in _entries(root / "loop_runs"):
++        if cycle.name.startswith("cyc_"):
++            rows = _objects(cycle / "cycle.json") if stat.S_ISDIR(cycle.lstat().st_mode) else []
++            if (not rows or rows[0].get("schema") != _CYCLE_SCHEMA
++                    or rows[0].get("state") not in _TERMINAL_STATES):
++                raise setup.SetupError(f"An open or unreadable loop cycle exists at {cycle}.")
++            if rows[0].get("reason") == "sealed" or _mentions(rows[0], _POOL_FIELDS):
++                raise setup.SetupError(f"A terminal loop cycle names a sealed pool at {cycle / 'cycle.json'}.")
++    rows = _objects(root / _WORKSPACE_MARKER)
++    if not rows:
++        return re.sub(r"[^a-z0-9_-]", "-", root.name.lower()).strip("-_")[:64] or "stream"
++    marker = rows[0]
++    declared = marker.get("stream")
++    if (marker.get("schema") != _WORKSPACE_SCHEMA
++            or marker.get("workspace") != str(root) or not isinstance(declared, dict)
++            or declared.get("watch_pointer") != str(paths["current"])
++            or declared.get("ledger_dir") != str(paths["known"].parent)):
++        raise setup.SetupError(f"The stream layout in {root / _WORKSPACE_MARKER} does not match this setup.")
++    return declared.get("stream_id")
++
++
++def _check_seal_marks(marks, ledger):
++    # Match scraper_guards.backlog_closed's retained-mark rules, including the
++    # ledger-only header exception, using the setup command's safe JSON reader.
++    for file, header in ((PC.receipts_path(ledger), 0), (ledger, PC.SETUP_HEADER_LEN + 1)):
++        path = marks / (file.name + ".mark.json")
++        for row in _objects(path):
++            mark = row.get("mark")
++            if mark is None:
++                empty = "mark" in row and "uncompared" in row and not row["uncompared"]
++            else:
++                fields = {"length": int, "lines": int, "sha256": str, "time_utc": str}
++                empty = (isinstance(mark, dict) and mark.keys() == fields.keys()
++                         and all(type(mark[key]) is kind for key, kind in fields.items())
++                         and PC.parse_utc(mark["time_utc"]) is not None
++                         and re.fullmatch(r"[0-9a-f]{64}", mark["sha256"]) is not None
++                         and mark["length"] in (0, header))
++            if not empty:
++                raise setup.SetupError(f"A scraper mark remembers a seal or cannot be verified at {path}.")
++
++
++def _evidence(root, paths):
++    directory = paths["known"].parent
++    entries = {path.name for path in _entries(directory)}
++    if _stat(paths["candidate"]) is not None:
++        _first_stage(paths["candidate"])
++    for current in _objects(paths["current"]):
++        notes = current.get("notes")
++        if isinstance(notes, dict) and notes.get("k3_stage_run_id"):
++            _first_stage(paths["current"])
++    for row in _objects(paths["release"], lines=True):
++        if row.get("phase") == "released":
++            _first_stage(paths["release"])
++        if _mentions(row, _POOL_FIELDS | _GRADE_FIELDS):
++            raise setup.SetupError(f"{paths['release']} names a pool or a grade.")
++    if _stat(root / "stage_report.json") is not None:
++        _first_stage(root / "stage_report.json")
++    if "stage_report.json" in entries:
++        _first_stage(directory / "stage_report.json")
++    staging = root
++    for part in ("data", "dataset_staging"):
++        staging = staging / part
++        if _directory(staging) is None:
++            break
++    else:
++        marks = staging / "marks"
++        if _directory(marks) is not None:
++            _check_seal_marks(marks, directory / "sealed_pools.jsonl")
++        for run in _entries(staging / "runs"):
++            if run.name.startswith("scraper-"):
++                for item in _entries(run):
++                    if item.name == "stage_report.json":
++                        _first_stage(item)
++    if paths["grades"].name in entries:
++        raise setup.SetupError(f"Prior stream activity exists at {paths['grades']}.")
++    old_predictions = []
++    # Step 6 writes plain prediction results first and seals separately via
++    # _seal_records and pool_contract.build_pool_record.
++    for prediction in [directory / "next_draw_prediction.json", *_entries(directory / "history")]:
++        for row in _objects(prediction):
++            if _mentions(row, _POOL_FIELDS):
++                raise setup.SetupError(f"Prediction output names a sealed pool at {prediction}.")
++            old_predictions.append(prediction)
++    for notice in _objects(paths["notices"], lines=True):
++        if (_mentions(notice, _POOL_FIELDS | _GRADE_FIELDS)
++                or str(notice.get("code", "")).startswith("SEAL_")):
++            raise setup.SetupError(f"{paths['notices']} contains a notice about a sealed pool.")
++    return old_predictions
++
++
++def _look(root, paths):
++    stream_id = _stream(root, paths)
++    if not isinstance(stream_id, str) or not stage.STREAM_ID_RE.fullmatch(stream_id):
++        raise setup.SetupError("Setup cannot use the stream identifier declared in the workspace marker.")
++    old_predictions = _evidence(root, paths)
++    state = "new" if _stat(paths["known"].parent) is None else setup.inspect_publication(root, stream_id)
++    return stream_id, state, old_predictions
++
++
++@contextmanager
++def _stage_lock(path, *, create):
++    flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
++    if create:
++        flags |= os.O_CREAT
++    with os.fdopen(os.open(path, flags, 0o644), "rb") as file:
++        info = os.fstat(file.fileno())
++        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
++            raise setup.SetupError(f"Setup cannot use the stage lock at {path}.")
++        deadline = time.monotonic() + 1.0
++        while True:
++            try:
++                fcntl.flock(file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
++                break
++            except BlockingIOError:
++                if time.monotonic() >= deadline:
++                    raise setup.SetupError(f"The stage lock at {path} is busy.") from None
++                time.sleep(0.01)
++        current = path.lstat()
++        if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
++            raise setup.SetupError(f"The stage lock at {path} changed during inspection.")
++        yield
++
++
++def main(argv=None):
++    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
++    parser.add_argument("root", help="canonical stream folder")
++    parser.add_argument("operator", help="name of the person running setup")
++    parser.add_argument("--write", action="store_true")
++    args = parser.parse_args(argv)
++    try:
++        if not args.root.strip():
++            raise setup.SetupError("Setup requires a canonical stream folder.")
++        root = Path(args.root).absolute()
++        print(f"Setup folder: {root}", flush=True)
++        if (root.resolve(strict=True) != root or not root.is_dir()
++                or root in _REPO.parents or not args.operator.strip()):
++            raise setup.SetupError("Setup requires a canonical stream folder and a named operator.")
++        paths = stage.stream_paths(root)
++        lock = PC.lock_path(paths["lock"])
++        directory = lock.parent
++        _directory(directory)
++        try:
++            _, state, old_predictions = _look(root, paths)
++        except setup.SetupError:
++            # Another setup may have published between the individual lookups.
++            # Recheck under its stage lock without creating anything on this path.
++            if not args.write or _stat(lock) is None:
++                raise
++            state = "recheck"
++
++        if state == "done" or not args.write:
++            for prediction in old_predictions:
++                print(f"{prediction}: old prediction output, names no sealed pool")
++        if state == "done":
++            print("Setup is already done and intact.")
++            return 0
++        if not args.write:
++            print(f"Setup would {'resume' if state == 'resume' else 'create'} the initial seal files in {paths['known'].parent}.")
++            return 0
++
++        if _directory(directory) is None:
++            directory.mkdir(exist_ok=True)
++        _directory(directory)
++        # Also sync on retry if an earlier mkdir was interrupted before its sync.
++        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
++        try:
++            os.fsync(root_fd)
++        finally:
++            os.close(root_fd)
++
++        with _stage_lock(lock, create=state != "recheck"):
++            stream_id, state, old_predictions = _look(root, paths)
++            for prediction in old_predictions:
++                print(f"{prediction}: old prediction output, names no sealed pool")
++            if state == "done":
++                print("Setup is already done and intact.")
++                return 0
++            revision = subprocess.check_output(
++                ["git", "rev-parse", "HEAD"], cwd=_REPO, text=True, timeout=5,
++                stderr=subprocess.DEVNULL,
++            ).strip()
++
++            def recheck():
++                if _stream(root, paths) != stream_id:
++                    raise setup.SetupError("The stream identifier changed during setup.")
++                _evidence(root, paths)
++
++            result = setup.publish_initial_files(
++                root, stream_id, revision=revision, owner_reference=args.operator.strip(),
++                now=datetime.now(timezone.utc), recheck=recheck,
++            )
++        print(f"Setup done, with the record at {result}.")
++        return 0
++    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, setup.SetupError) as exc:
++        detail = " ".join(str(exc).strip().rstrip(".").splitlines())
++        print(f"{detail} — leave the files in place and show this setup refusal to the lead.",
++              file=sys.stderr)
++        return 2
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tests/test_k4_outcome_known_backfill.py b/tests/test_k4_outcome_known_backfill.py
+index 9b4388121..4f0f626d1 100644
+--- a/tests/test_k4_outcome_known_backfill.py
++++ b/tests/test_k4_outcome_known_backfill.py
+@@ -553,3 +553,74 @@ print("done", flush=True)
+         if child is not None and child.poll() is None:
+             child.kill()
+             child.communicate(timeout=10)
++
++
++@pytest.fixture
++def completed_setup(stream):
++    from utils.outcome_known_setup_state import publish_initial_files
++
++    for path in (stream.ledger, stream.receipts, stream.log, stream.lock):
++        path.unlink()
++    publish_initial_files(stream.root, "k4-synthetic", revision="a" * 40,
++                          owner_reference="synthetic operator", now=NOW)
++    return stream
++
++
++@pytest.mark.parametrize("members", ["ledger", "receipts", "log", "lock", "all"])
++@pytest.mark.parametrize("damage", ["missing", "empty", "short"])
++def test_setup_record_names_each_damaged_member(completed_setup, capsys, members, damage):
++    stream = completed_setup
++    names = ("ledger", "receipts", "log", "lock") if members == "all" else (members,)
++    paths = [getattr(stream, name) for name in names]
++    for path in paths:
++        if damage == "missing":
++            path.unlink()
++        else:
++            path.write_bytes(b"" if damage == "empty" else path.read_bytes()[:-1])
++    before = _hashes(stream.root)
++    assert _run(stream) == 2
++    err = capsys.readouterr().err
++    assert err.startswith(K4.ERROR_BACKLOG_STATE_UNKNOWN)
++    for path in paths:
++        assert f"{path.name} ({damage})" in err
++    assert _hashes(stream.root) == before
++
++
++def test_setup_record_accepts_later_rows(completed_setup, capsys):
++    stream = completed_setup
++    PC.append_records(stream.ledger, [_record(NEXT)])
++    PC.append_outcome_known(stream.log, [(FIRST, "midday")], f"{FIRST}T00:00:00Z",
++                            source="backfill_floor", run_id="synthetic")
++    assert _run(stream, write=False) == 0
++    assert "count=3" in capsys.readouterr().out
++    PC.append_sealed(stream.ledger, [_record(NEXT)])
++    _refuse(stream, capsys, K4.BACKLOG_CLOSED, "contains a seal receipt")
++
++
++@pytest.mark.parametrize("record_removed", [False, True])
++def test_setup_record_refuses_unfinished_publication(completed_setup, capsys, record_removed):
++    predictions = completed_setup.log.parent
++    record = predictions / "outcome_known_setup.json"
++    if record_removed:
++        record.unlink()
++    else:
++        (predictions / "outcome_known_setup.pending.json").hardlink_to(record)
++    _refuse(completed_setup, capsys, K4.ERROR_BACKLOG_STATE_UNKNOWN,
++            "outcome_known_setup")
++
++
++def test_item19_starts_without_site_packages(stream):
++    stream.log.write_bytes(SETUP_HEADER)
++    before = _hashes(stream.root)
++    for script, args in (
++        ("outcome_known_backfill.py", _args(stream)),
++        ("outcome_known_setup.py", [str(stream.root), "Synthetic Operator"]),
++    ):
++        command = [str(REPO / "scripts" / script), *args]
++        normal = subprocess.run([sys.executable, *command], capture_output=True, check=False)
++        plain = subprocess.run(["/usr/bin/python3", "-S", *command],
++                               capture_output=True, check=False)
++        assert normal.returncode == (0 if script == "outcome_known_backfill.py" else 2)
++        assert (plain.returncode, plain.stdout, plain.stderr) == (
++            normal.returncode, normal.stdout, normal.stderr)
++        assert _hashes(stream.root) == before
+diff --git a/tests/test_outcome_known_setup.py b/tests/test_outcome_known_setup.py
+new file mode 100644
+index 000000000..e1695c309
+--- /dev/null
++++ b/tests/test_outcome_known_setup.py
+@@ -0,0 +1,352 @@
++"""Synthetic tests for the seal setup files and their durable record."""
++
++import hashlib
++import json
++import os
++import pwd
++import subprocess
++import sys
++from concurrent.futures import ThreadPoolExecutor
++from datetime import datetime, timedelta, timezone
++from pathlib import Path
++
++import pytest
++
++import pool_contract as PC
++from utils import outcome_known_setup_state as setup
++
++FILES = (
++    "sealed_pools.jsonl",
++    "sealed_pools.receipts.jsonl",
++    "outcome_known.jsonl",
++    "sealed_pools.jsonl.lock",
++)
++INTENT = "outcome_known_setup.intent.json"
++COMPLETE = "outcome_known_setup.json"
++PENDING = "outcome_known_setup.pending.json"
++NOW = datetime(2025, 6, 1, 12, 34, 56, tzinfo=timezone.utc)
++HEADER = (b'{"format_version":1,"created_by":"outcome-known-setup",'
++          b'"created_utc":"2025-06-01T12:34:56Z"}\n')
++
++
++@pytest.fixture
++def root(tmp_path):
++    root = tmp_path / "practice"
++    (root / "predictions").mkdir(parents=True)
++    return root
++
++
++def publish(root):
++    return setup.publish_initial_files(
++        root, "practice", revision="a" * 40, owner_reference="practice approval", now=NOW
++    )
++
++
++def test_four_headed_files_and_records(root):
++    assert publish(root) == root / "predictions" / COMPLETE
++    predictions = root / "predictions"
++    assert {p.name for p in predictions.iterdir()} == {*FILES, INTENT, COMPLETE}
++    assert PC.is_setup_header(HEADER[:-1])
++    for name in FILES:
++        assert (predictions / name).read_bytes() == HEADER
++    record = json.loads((predictions / COMPLETE).read_bytes())
++    assert record["stream_id"] == "practice"
++    assert record["root"] == str(root)
++    assert record["operator"] == pwd.getpwuid(os.geteuid()).pw_name
++    assert record["operator_uid"] == os.geteuid()
++    assert record["owner_reference"] == "practice approval"
++    assert record["created_utc"] == "2025-06-01T12:34:56Z"
++    assert record["revision"] == "a" * 40
++    assert record["files"] == {
++        f"predictions/{name}": hashlib.sha256(HEADER).hexdigest() for name in FILES
++    }
++    assert setup.validate_initial_headers(root, "practice", exact=True) == record
++    with pytest.raises(setup.SetupError, match="already exists"):
++        publish(root)
++
++
++@pytest.mark.parametrize("name", FILES + (INTENT, COMPLETE, PENDING))
++@pytest.mark.parametrize("kind", ["empty", "headed", "symlink", "directory", "hardlink"])
++def test_existing_entry_refuses_without_changes(root, name, kind):
++    predictions = root / "predictions"
++    target = predictions / name
++    if kind == "symlink":
++        target.symlink_to(root / "absent")
++    elif kind == "directory":
++        target.mkdir()
++    elif kind == "hardlink":
++        source = root / "other"
++        source.write_bytes(HEADER)
++        target.hardlink_to(source)
++    else:
++        target.write_bytes(HEADER if kind == "headed" else b"")
++    original = target.lstat()
++    with pytest.raises(setup.SetupError, match="already exists"):
++        publish(root)
++    assert list(predictions.iterdir()) == [target]
++    assert target.lstat() == original
++    if kind in {"empty", "headed", "hardlink"}:
++        assert target.read_bytes() == (b"" if kind == "empty" else HEADER)
++
++
++@pytest.mark.parametrize("name", FILES + (INTENT, COMPLETE))
++@pytest.mark.parametrize("kind", ["empty", "missing", "torn", "changed"])
++def test_required_initial_state_refuses_damage(root, name, kind):
++    publish(root)
++    path = root / "predictions" / name
++    if kind == "missing":
++        path.unlink()
++    elif kind == "torn":
++        path.write_bytes(path.read_bytes()[:-1])
++    else:
++        path.write_bytes(b"" if kind == "empty" else HEADER.replace(b"2025", b"2026"))
++    with pytest.raises(setup.SetupError):
++        setup.validate_initial_headers(root, "practice")
++
++
++def test_total_loss_and_crossed_stream_refuse(root):
++    publish(root)
++    with pytest.raises(setup.SetupError):
++        setup.validate_initial_headers(root, "other")
++    for entry in (root / "predictions").iterdir():
++        entry.unlink()
++    with pytest.raises(setup.SetupError):
++        setup.validate_initial_headers(root, "practice")
++
++
++@pytest.mark.parametrize("alias", ["root", "predictions"])
++def test_symlink_directory_refuses(root, alias):
++    if alias == "root":
++        link = root.with_name("alias")
++        link.symlink_to(root, target_is_directory=True)
++        root = link
++    else:
++        predictions = root / "predictions"
++        other = root / "other"
++        predictions.rename(other)
++        predictions.symlink_to(other, target_is_directory=True)
++    with pytest.raises(setup.SetupError):
++        publish(root)
++    assert not list((root / "predictions").iterdir())
++
++
++def test_competing_publishers(root):
++    def attempt():
++        try:
++            publish(root)
++        except setup.SetupError:
++            return False
++        return True
++
++    with ThreadPoolExecutor(max_workers=2) as workers:
++        results = list(workers.map(lambda _: attempt(), range(2)))
++    assert results.count(True) == 1
++    setup.validate_initial_headers(root, "practice", exact=True)
++
++
++@pytest.mark.parametrize("boundary", range(1, 14))
++def test_sync_failure_stops_publication_and_prevents_repeat(root, monkeypatch, boundary):
++    real_fsync = os.fsync
++    calls = 0
++
++    def fail_at_boundary(fd):
++        nonlocal calls
++        calls += 1
++        if calls == boundary:
++            raise OSError("injected sync failure")
++        real_fsync(fd)
++
++    with monkeypatch.context() as patch:
++        patch.setattr(os, "fsync", fail_at_boundary)
++        with pytest.raises(setup.SetupError, match="may be incomplete"):
++            publish(root)
++    predictions = root / "predictions"
++    assert (predictions / INTENT).is_file()
++    # At the final directory sync, the entire verified set can already be visible.
++    if boundary < 13:
++        with pytest.raises(setup.SetupError):
++            setup.validate_initial_headers(root, "practice")
++    existing = {p.name: p.read_bytes() for p in predictions.iterdir()}
++    with pytest.raises(setup.SetupError, match="already exists"):
++        publish(root)
++    assert {p.name: p.read_bytes() for p in predictions.iterdir()} == existing
++
++
++def test_k4_dry_run_and_write_use_published_headers(root, capsys):
++    from types import SimpleNamespace
++
++    from tests.test_k4_outcome_known_backfill import END, FIRST, FRONTIER, _pointer, _row, _run
++
++    publish(root)
++    predictions = root / "predictions"
++    pointer = root / "daily3_current.json"
++    _pointer(pointer, [_row(FRONTIER, "midday")])
++    ledger, receipts, known, lock = (predictions / name for name in FILES)
++    stream = SimpleNamespace(root=root, ledger=ledger)
++    paths = (pointer, ledger, receipts, known, lock, predictions / INTENT, predictions / COMPLETE)
++    before = [path.read_bytes() for path in paths]
++    assert _run(stream, END, write=False) == 0
++    assert "DRY RUN count=4" in capsys.readouterr().out
++    assert [path.read_bytes() for path in paths] == before
++    assert _run(stream, END) == 0
++    assert "WRITE count=4" in capsys.readouterr().out
++    assert known.read_bytes().startswith(HEADER)
++    assert PC.OutcomeKnown(known).known((FIRST, "midday")) is not None
++    setup.validate_initial_headers(root, "practice")
++
++
++def test_existing_binder_and_first_append_use_published_headers(root):
++    from types import SimpleNamespace
++
++    from agents.watcher_loop import bind_stream
++    from tests.test_k4_outcome_known_backfill import NEXT, _record
++
++    publish(root)
++    predictions = root / "predictions"
++    ledger, receipts, known, lock = (predictions / name for name in FILES)
++    ws = SimpleNamespace(
++        root=str(root), stream_id="practice", watch_pointer=str(root / "daily3_current.json"),
++        ledger_dir=str(predictions), ledger=str(ledger), receipts=str(receipts),
++        grades=str(predictions / "pool_grades.jsonl"), known_log=str(known),
++    )
++    binding, fresh = bind_stream(ws)
++    assert fresh and binding["sealed_ledger"] == str(ledger)
++    lock_inode = lock.stat().st_ino
++    result = PC.append_sealed(ledger, [_record(NEXT)], _now=lambda: "2025-06-13T02:00:00Z")
++    assert result[0]["ledger_line"] == 2
++    line_number, line_digest, *_ = PC.read_ledger(ledger)[0]
++    assert line_number == 2
++    assert (line_number, line_digest) in PC.read_receipts(receipts)
++    assert lock.read_bytes() == HEADER and lock.stat().st_ino == lock_inode
++    setup.validate_initial_headers(root, "practice")
++
++
++def test_competing_file_creation_preserves_writer_bytes(root, monkeypatch):
++    real_fsync = os.fsync
++    injected = False
++    ledger = root / "predictions" / FILES[0]
++
++    def create_after_intent(fd):
++        nonlocal injected
++        real_fsync(fd)
++        if not injected:
++            ledger.write_bytes(b"synthetic competing writer\n")
++            injected = True
++
++    with monkeypatch.context() as patch:
++        patch.setattr(os, "fsync", create_after_intent)
++        with pytest.raises(setup.SetupError, match="may be incomplete"):
++            publish(root)
++    assert ledger.read_bytes() == b"synthetic competing writer\n"
++    with pytest.raises(setup.SetupError):
++        setup.validate_initial_headers(root, "practice")
++
++
++def test_import_preserves_unset_cuda_visibility():
++    env = os.environ.copy()
++    env.pop("CUDA_VISIBLE_DEVICES", None)
++    result = subprocess.run(
++        [sys.executable, "-B", "-c",
++         "import os\n"
++         "before = dict(os.environ)\n"
++         "assert 'CUDA_VISIBLE_DEVICES' not in before\n"
++         "from utils import outcome_known_setup_state\n"
++         "assert 'CUDA_VISIBLE_DEVICES' not in os.environ\n"
++         "assert dict(os.environ) == before\n"],
++        cwd=Path(__file__).resolve().parents[1], env=env, capture_output=True, text=True, timeout=10,
++    )
++    assert result.returncode == 0, result.stderr
++
++
++def test_missing_predictions_reports_no_write(tmp_path):
++    with pytest.raises(setup.SetupError, match=r"predictions/.*Nothing was written"):
++        publish(tmp_path)
++    assert list(tmp_path.iterdir()) == []
++
++
++@pytest.mark.parametrize("field,value", [
++    ("root", None),
++    ("stream_id", None),
++    ("revision", None),
++    ("owner_reference", None),
++    ("now", None),
++    ("now", datetime(1, 1, 1, tzinfo=timezone(timedelta(hours=1)))),
++], ids=["root", "stream", "revision", "owner", "clock", "utc-underflow"])
++def test_invalid_setup_inputs_write_nothing(root, field, value):
++    arguments = dict(root=root, stream_id="practice", revision="a" * 40,
++                     owner_reference="practice approval", now=NOW)
++    arguments[field] = value
++    with pytest.raises(setup.SetupError) as error:
++        setup.publish_initial_files(**arguments)
++    assert "\n" not in str(error.value)
++    assert list((root / "predictions").iterdir()) == []
++
++
++@pytest.mark.parametrize("setup_first", [True, False], ids=["before-stage", "after-release"])
++def test_practice_order_against_stage_and_release(root, tmp_path, capsys, setup_first):
++    from types import SimpleNamespace
++
++    from agents.watcher_loop import bind_stream
++    from scripts import stage_release
++    from tests.test_k4_outcome_known_backfill import (
++        END, FRONTIER, NEXT, _publish, _record, _row, _run,
++    )
++
++    history = [_row(FRONTIER, "midday")]
++    identity = _publish(root, history, f"{FRONTIER}T23:30:00Z")
++    identity["dataset_lineage_id"] = "practice-practice-L001"
++    paths = stage_release.stream_paths(root)
++    paths["current"].write_text(json.dumps(identity), encoding="utf-8")
++    ledger, receipts, known, lock = (paths["known"].parent / name for name in FILES)
++    stream = SimpleNamespace(root=root, ledger=ledger)
++    vault = tmp_path / "synthetic_vault.json"
++    draw = _row(NEXT, "midday")
++    vault.write_text(json.dumps([draw]), encoding="utf-8")
++    delay = tmp_path / "synthetic_release_delay.json"
++    delay.write_text(json.dumps({"schema": stage_release.SCHEMA_DELAY,
++                                 "release_delay_seconds": 0}), encoding="utf-8")
++    args = ["--root", str(root), "--stream-id", "practice"]
++
++    if setup_first:
++        publish(root)
++        ws = SimpleNamespace(root=str(root), stream_id="practice",
++                             watch_pointer=str(paths["current"]), ledger_dir=str(ledger.parent),
++                             ledger=str(ledger), receipts=str(receipts),
++                             grades=str(paths["grades"]), known_log=str(known))
++        binding, fresh = bind_stream(ws)
++        assert fresh and binding["sealed_ledger"] == str(ledger)
++        assert _run(stream, END, write=False) == 0
++        assert "DRY RUN count=4" in capsys.readouterr().out
++        header = lock.read_bytes()
++        lock.write_bytes(b"")
++        assert _run(stream, END, write=False) == 2
++        assert f"{lock.name} (empty)" in capsys.readouterr().err
++        lock.write_bytes(header)
++        sealed_at = f"{NEXT}T02:00:00Z"
++        record = _record(NEXT, generated=sealed_at, rows=history, identity=identity)
++        receipt, = PC.append_sealed(ledger, [record], _now=lambda: sealed_at)
++        assert receipt["ledger_line"] == 2
++
++    assert stage_release.main(args + ["--stage", "--source", f"vault:{vault}"]) == 0
++    assert PC.OutcomeKnown(known).known((NEXT, "midday")) is not None
++    release_args = args + ["--release", "--primary-arm", "k4-synthetic",
++                           "--delay-config", str(delay)]
++    assert stage_release.main(release_args) == stage_release.EXIT_NOT_READY
++    candidate = stage_release.read_pointer(paths["candidate"], "practice")
++    grades = PC.grade_sealed_ledger(
++        ledger, paths["grades"], candidate, history + [draw],
++        search_dirs=[root], publications=PC.Publications([root]), outcome_known=known,
++        due_targets=[(NEXT, "midday")], arms=["k4-synthetic"],
++    )
++    expected = PC.GRADED_HIT if setup_first else PC.ERROR_MISSING
++    assert [grade["state"] for grade in grades["new"]] == [expected]
++    assert stage_release.main(release_args) == 0
++    assert stage_release.read_pointer(paths["current"], "practice").sha256 == candidate.sha256
++
++    if setup_first:
++        assert _run(stream, END, write=False) == 2
++        assert "contains a seal receipt" in capsys.readouterr().err
++    else:
++        assert known.is_file() and paths["grades"].is_file()
++        with pytest.raises(setup.SetupError, match="already exists: outcome_known.jsonl"):
++            publish(root)
+diff --git a/tests/test_outcome_known_setup_command.py b/tests/test_outcome_known_setup_command.py
+new file mode 100644
+index 000000000..e00008a38
+--- /dev/null
++++ b/tests/test_outcome_known_setup_command.py
+@@ -0,0 +1,436 @@
++"""Command acceptance using a temporary stream and synthetic records."""
++
++import json
++
++import pytest
++
++
++def invoke(root, write=False):
++    from scripts import outcome_known_setup
++
++    arguments = [str(root), "Synthetic Operator"]
++    return outcome_known_setup.main(arguments + (["--write"] if write else []))
++
++
++def snapshot(root):
++    return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
++
++
++def test_look_write_and_repeat(tmp_path, capsys):
++    root = tmp_path / "synthetic"
++    root.mkdir()
++    assert invoke(root) == 0
++    assert not list(root.iterdir())
++    assert "would" in capsys.readouterr().out
++    assert invoke(root, True) == 0
++    files = snapshot(root)
++    record = json.loads((root / "predictions/outcome_known_setup.json").read_bytes())
++    assert record["owner_reference"] == "Synthetic Operator"
++    assert record["created_utc"].endswith("Z")
++    assert invoke(root) == invoke(root, True) == 0
++    assert "already done" in capsys.readouterr().out
++    assert snapshot(root) == files
++
++
++FAULTS = [
++    ("predictions/sealed_pools.jsonl", "", "sealed_pools.jsonl"),
++    ("predictions/sealed_pools.receipts.jsonl", "", "sealed_pools.receipts.jsonl"),
++    ("predictions/sealed_pools.jsonl.lock", "", "sealed_pools.jsonl.lock"),
++    ("predictions/outcome_known.jsonl", "", "outcome_known.jsonl"),
++    ("predictions/next_draw_prediction.json", '{"pool_sha256":"synthetic"}', "next_draw_prediction.json"),
++    ("predictions/history/predictions_synthetic.json", "{", "predictions_synthetic.json"),
++    ("predictions/pool_grades.jsonl", "{}\n", "pool_grades.jsonl"),
++    ("predictions/owner_notices.jsonl", '{"pool_id":"fake"}\n', "owner_notices.jsonl"),
++    ("predictions/release_record.jsonl", '{"grade_refs":[{"grade_key":"fake"}]}\n', "grade"),
++    ("predictions/release_record.jsonl", '{"pool_id":"fake"}\n', "pool"),
++    ("predictions/release_record.jsonl", '{"phase":"released"}\n', "first stage"),
++    ("daily3_candidate.json", "{}", "first stage"),
++    ("predictions/stage_report.json", "{}", "first stage"),
++    (".loop_workspace.claim", "claim", ".loop_workspace.claim"),
++    ("loop_runs/cyc_synthetic/children.jsonl", "{}\n", "cyc_synthetic"),
++]
++
++
++@pytest.mark.parametrize("path,body,reason", FAULTS, ids=[
++    "ledger", "receipts", "ledger-lock", "floor-log", "prediction", "archive",
++    "grades", "pool-notice", "grade-release", "pool-release", "released-line",
++    "candidate", "stage-report", "workspace-claim", "open-cycle",
++])
++def test_evidence_refusal(tmp_path, capsys, path, body, reason):
++    root = tmp_path / "synthetic"
++    evidence = root / path
++    evidence.parent.mkdir(parents=True)
++    evidence.write_text(body)
++    before = snapshot(root)
++    for write in [False, True]:
++        assert invoke(root, write) == 2
++        assert reason in capsys.readouterr().err
++        assert snapshot(root) == before
++
++
++def test_unreadable_release_refuses(tmp_path, capsys):
++    root = tmp_path / "synthetic"
++    evidence = root / "predictions/release_record.jsonl"
++    evidence.parent.mkdir(parents=True)
++    evidence.write_bytes(b'{"phase":"released"')
++    assert invoke(root, True) == 2
++    assert "release_record.jsonl" in capsys.readouterr().err
++
++
++@pytest.mark.parametrize("operation,boundary", [
++    *(("write", n) for n in range(1, 7)),
++    *(("fsync", n) for n in range(1, 16)),
++    *(("link", n) for n in range(1, 8)),
++    ("unlink", 1),
++])
++def test_process_exit_at_publication_boundary(tmp_path, operation, boundary):
++    import multiprocessing
++    import os
++
++    from scripts import outcome_known_setup  # Load dependencies before intercepting system calls.
++
++    root = tmp_path / "synthetic"
++    root.mkdir()
++
++    def interrupted():
++        original = getattr(os, operation)
++        calls = 0
++
++        def halt(*args, **kwargs):
++            nonlocal calls
++            result = original(*args, **kwargs)
++            calls += 1
++            if calls == boundary:
++                os._exit(91)
++            return result
++
++        setattr(os, operation, halt)
++        os._exit(outcome_known_setup.main([str(root), "First Operator", "--write"]))
++
++    child = multiprocessing.get_context("fork").Process(target=interrupted)
++    child.start()
++    child.join(timeout=5)
++    if child.is_alive():
++        child.kill()
++        child.join()
++    assert child.exitcode == 91
++    intent = root / "predictions/outcome_known_setup.intent.json"
++    evidence = intent.read_bytes() if intent.exists() else None
++    assert invoke(root) == invoke(root, True) == 0
++    if evidence is not None:
++        assert intent.read_bytes() == evidence
++        assert json.loads(evidence)["owner_reference"] == "First Operator"
++    assert not (intent.parent / "outcome_known_setup.pending.json").exists()
++    assert invoke(root) == 0
++
++
++def test_interrupted_setup_refuses_later_activity(tmp_path, monkeypatch, capsys):
++    from scripts.outcome_known_setup import setup
++
++    root = tmp_path / "synthetic"
++    root.mkdir()
++    original = setup._publish_file
++
++    def interrupt(fd, name, content, mode=0o600):
++        original(fd, name, content, mode)
++        if name.endswith(".intent.json"):
++            raise OSError("interrupted after intent")
++
++    with monkeypatch.context() as patch:
++        patch.setattr(setup, "_publish_file", interrupt)
++        assert invoke(root, True) == 2
++    capsys.readouterr()
++    (root / "predictions/sealed_pools.jsonl.lock").write_bytes(b"")
++    before = snapshot(root)
++    assert invoke(root, True) == 2
++    assert "sealed_pools.jsonl.lock" in capsys.readouterr().err
++    assert snapshot(root) == before
++
++
++@pytest.fixture
++def stream(tmp_path):
++    from types import SimpleNamespace
++
++    from scripts import stage_release as stage
++    from tests.test_k4_outcome_known_backfill import FRONTIER, NEXT, _publish, _row
++
++    root = tmp_path / "synthetic"
++    root.mkdir()
++    history = [_row(FRONTIER, "midday")]
++    current = _publish(root, history, f"{FRONTIER}T23:30:00Z")
++    current["dataset_lineage_id"] = "practice-synthetic-L001"
++    paths = stage.stream_paths(root)
++    paths["current"].write_text(json.dumps(current))
++    draw = _row(NEXT, "midday")
++    vault = tmp_path / "synthetic_vault.json"
++    vault.write_text(json.dumps([draw]))
++    delay = tmp_path / "synthetic_delay.json"
++    delay.write_text(json.dumps({"schema": stage.SCHEMA_DELAY, "release_delay_seconds": 0}))
++    ledger = paths["known"].parent / "sealed_pools.jsonl"
++    args = ["--root", str(root), "--stream-id", "synthetic"]
++    return SimpleNamespace(root=root, ledger=ledger, history=history, current=current,
++                           paths=paths, draw=draw, vault=vault, delay=delay, args=args)
++
++
++def _stage(stream):
++    from scripts import stage_release
++
++    return stage_release.main(stream.args + ["--stage", "--source", f"vault:{stream.vault}"])
++
++
++def _seal(stream):
++    import pool_contract as PC
++    from tests.test_k4_outcome_known_backfill import NEXT, _record
++
++    at = f"{NEXT}T02:00:00Z"
++    return PC.append_sealed(
++        stream.ledger, [_record(NEXT, generated=at, rows=stream.history, identity=stream.current)],
++        _now=lambda: at,
++    )[0]["ledger_line"]
++
++
++@pytest.mark.parametrize("writer,setup_first", [
++    ("stage", False), ("stage", True), ("sealer", False), ("sealer", True),
++    ("k4", False), ("k4", True), ("setup", True),
++])
++def test_writer_races(stream, writer, setup_first, monkeypatch, capsys):
++    from concurrent.futures import ThreadPoolExecutor
++    from contextlib import contextmanager
++    from threading import Event
++
++    import pool_contract as PC
++    from scripts import outcome_known_backfill as k4, outcome_known_setup as cli
++    from tests.test_k4_outcome_known_backfill import _run
++    from scripts.outcome_known_setup import setup
++
++    run_writer = {"stage": lambda: _stage(stream), "sealer": lambda: _seal(stream),
++                  "k4": lambda: _run(stream), "setup": lambda: invoke(stream.root, True)}[writer]
++    paused = Event()
++    release = Event()
++    arrived = Event()
++    original_stage_lock = cli._stage_lock
++    original_link = setup._link_file
++    original_pc_lock = PC.file_lock
++    original_k4_lock = k4._existing_ledger_lock
++
++    @contextmanager
++    def stage_lock(*args, **kwargs):
++        if not setup_first:
++            paused.set()
++            assert release.wait(5)
++        elif writer == "setup" and paused.is_set():
++            arrived.set()
++        with original_stage_lock(*args, **kwargs):
++            yield
++
++    def link(fd, source, name):
++        original_link(fd, source, name)
++        if setup_first and name == stream.ledger.name + ".lock":
++            paused.set()
++            assert release.wait(5)
++
++    @contextmanager
++    def pc_lock(path):
++        arrived.set()
++        with original_pc_lock(path):
++            yield
++
++    @contextmanager
++    def k4_lock(path):
++        arrived.set()
++        with original_k4_lock(path):
++            yield
++
++    monkeypatch.setattr(cli, "_stage_lock", stage_lock)
++    monkeypatch.setattr(setup, "_link_file", link)
++    monkeypatch.setattr(PC, "file_lock", pc_lock)
++    monkeypatch.setattr(k4, "_existing_ledger_lock", k4_lock)
++    with ThreadPoolExecutor(max_workers=2) as workers:
++        command = workers.submit(invoke, stream.root, True)
++        try:
++            assert paused.wait(5)
++            other = workers.submit(run_writer)
++            assert arrived.wait(5)
++            if setup_first:
++                assert not other.done()
++            else:
++                assert other.result(timeout=5) == {"stage": 0, "sealer": 1, "k4": 2}[writer]
++        finally:
++            release.set()
++        assert command.result(timeout=5) == (0 if setup_first or writer == "k4" else 2)
++        if setup_first:
++            assert other.result(timeout=5) == {"stage": 0, "sealer": 2, "k4": 0, "setup": 0}[writer]
++        if writer == "setup":
++            assert "already done" in capsys.readouterr().out
++
++
++def test_first_use_practice_stream(stream, capsys):
++    import pool_contract as PC
++    from agents import watcher_loop as loop
++    from scripts import stage_release
++    from tests.test_k4_outcome_known_backfill import END, NEXT, UTC_TOMORROW, _row, _run
++
++    assert invoke(stream.root) == 0
++    assert invoke(stream.root, True) == 0
++    assert invoke(stream.root) == 0
++    ws = loop.Workspace(stream.root, {"stream": {
++        "stream_id": "synthetic", "watch_pointer": str(stream.paths["current"]),
++        "ledger_dir": str(stream.ledger.parent),
++    }})
++    binding, fresh = loop.bind_stream(ws)
++    assert fresh
++    loop.write_json_atomic(str(stream.ledger.parent / loop.BINDING_NAME), binding)
++    assert _run(stream, END, write=False) == 0
++
++    assert _stage(stream) == 0
++    candidate = stage_release.read_pointer(stream.paths["candidate"], "synthetic")
++    grades = PC.grade_sealed_ledger(
++        stream.ledger, stream.paths["grades"], candidate, stream.history + [stream.draw],
++        search_dirs=[stream.root], publications=PC.Publications([stream.root]),
++        outcome_known=stream.paths["known"], due_targets=[(NEXT, "midday")], arms=["k4-synthetic"],
++    )
++    assert [grade["state"] for grade in grades["new"]] == [PC.ERROR_MISSING]
++    args = stream.args + ["--release", "--primary-arm", "k4-synthetic", "--delay-config", str(stream.delay)]
++    assert stage_release.main(args) == 0
++    assert loop.bind_stream(ws) == (binding, False)
++
++    from tests.test_k4_outcome_known_backfill import _record
++
++    at = f"{UTC_TOMORROW}T02:00:00Z"
++    record = _record(UTC_TOMORROW, generated=at, rows=stream.history + [stream.draw],
++                     identity={"sha256": candidate.sha256})
++    receipt, = PC.append_sealed(stream.ledger, [record], _now=lambda: at)
++    assert receipt["ledger_line"] == 2
++    stream.vault.write_text(json.dumps([_row(UTC_TOMORROW, "midday")]))
++    assert _stage(stream) == 0
++    assert PC.OutcomeKnown(stream.paths["known"]).known((UTC_TOMORROW, "midday")) is not None
++    capsys.readouterr()
++    assert _run(stream, END, write=False) == 2
++    assert "contains a seal receipt" in capsys.readouterr().err
++
++
++
++def test_reports_from_actual_stage_directory(tmp_path, capsys):
++    root = tmp_path / "synthetic"
++    run = root / "data/dataset_staging/runs/scraper-synthetic"
++    run.mkdir(parents=True)
++    (run / "stage_report.json").write_text('{"mode":"stage"}')
++    assert invoke(root, True) == 2
++    assert "first stage" in capsys.readouterr().err
++
++
++def test_split_loop_workspace_refuses(tmp_path, capsys):
++    from agents import watcher_loop as loop
++
++    root = tmp_path / "synthetic"
++    root.mkdir()
++    marker = root / loop.MARKER_NAME
++    marker.write_text(json.dumps({
++        "schema": loop.SCHEMA_WORKSPACE, "workspace": str(root),
++        "stream": {"stream_id": "synthetic",
++                   "watch_pointer": str(root / "loop_pub/daily3_current.json"),
++                   "ledger_dir": str(root / "loop_ledger")},
++    }))
++    assert invoke(root, True) == 2
++    assert loop.MARKER_NAME in capsys.readouterr().err
++    assert list(root.iterdir()) == [marker]
++
++
++def test_predictions_symlink_refuses(tmp_path, capsys):
++    root = tmp_path / "synthetic"
++    root.mkdir()
++    other = tmp_path / "other"
++    other.mkdir()
++    (root / "predictions").symlink_to(other, target_is_directory=True)
++    assert invoke(root, True) == 2
++    assert "predictions" in capsys.readouterr().err
++    assert not list(other.iterdir())
++
++
++def test_completed_damage_refuses_without_repair(tmp_path, capsys):
++    root = tmp_path / "synthetic"
++    root.mkdir()
++    assert invoke(root, True) == 0
++    capsys.readouterr()
++    (root / "predictions/sealed_pools.jsonl").unlink()
++    before = snapshot(root)
++    assert invoke(root, True) == 2
++    assert "sealed_pools.jsonl" in capsys.readouterr().err
++    assert snapshot(root) == before
++
++
++@pytest.mark.parametrize("sign", [
++    {}, {"reason": "sealed"}, {"hand_on": {"ledger_line": 1}},
++    {"seal_refs": {"synthetic": {"record_sha256": "f" * 64}}},
++])
++def test_terminal_cycle_seal(tmp_path, capsys, sign):
++    cycle = tmp_path / "loop_runs/cyc_synthetic/cycle.json"
++    cycle.parent.mkdir(parents=True)
++    cycle.write_text(json.dumps({"schema": "tfm.loop.cycle.v1", "state": "COMPLETE", **sign}))
++    before = snapshot(tmp_path)
++    assert invoke(tmp_path) == (2 if sign else 0)
++    if sign:
++        assert str(cycle) in capsys.readouterr().err
++        assert invoke(tmp_path, True) == 2
++    assert snapshot(tmp_path) == before
++
++
++@pytest.mark.parametrize("name,length", [
++    ("sealed_pools.jsonl", None), ("sealed_pools.jsonl", 0),
++    ("sealed_pools.jsonl", 93), ("sealed_pools.jsonl", 200),
++    ("sealed_pools.receipts.jsonl", 93), ("sealed_pools.receipts.jsonl", "damaged"),
++])
++def test_scraper_seal_mark(tmp_path, capsys, name, length):
++    from utils.scraper_guards import backlog_closed
++
++    marks = tmp_path / "data/dataset_staging/marks"
++    marks.mkdir(parents=True)
++    mark = marks / (name + ".mark.json")
++    if length == "damaged":
++        mark.write_text("{")
++    elif length is not None:
++        mark.write_text(json.dumps({"mark": {"length": length, "lines": int(bool(length)),
++                                            "sha256": "a" * 64,
++                                            "time_utc": "2025-06-10T23:00:00Z"}}))
++    before = snapshot(tmp_path)
++    ledger = tmp_path / "predictions/sealed_pools.jsonl"
++    closed = backlog_closed(ledger, ledger.with_name("pool_grades.jsonl"), marks)
++    assert invoke(tmp_path) == (2 if closed else 0)
++    if closed:
++        assert str(mark) in capsys.readouterr().err
++        assert invoke(tmp_path, True) == 2
++    assert snapshot(tmp_path) == before
++
++
++def test_old_prediction_output(tmp_path, capsys):
++    predictions = [
++        tmp_path / "predictions/next_draw_prediction.json",
++        tmp_path / "predictions/history/predictions_synthetic.json",
++    ]
++    predictions[1].parent.mkdir(parents=True)
++    for path in predictions:
++        path.write_text('{"predictions": [123], "pool_size": 1}')
++    before = snapshot(tmp_path)
++    assert invoke(tmp_path) == 0
++    output = capsys.readouterr().out
++    for path in predictions:
++        assert f"{path}: old prediction output, names no sealed pool" in output
++    assert snapshot(tmp_path) == before
++    assert invoke(tmp_path, True) == 0
++    assert all(snapshot(tmp_path)[path] == body for path, body in before.items())
++
++
++def test_folder_is_first_and_required(tmp_path, monkeypatch, capsys):
++    from scripts import outcome_known_setup
++
++    monkeypatch.chdir(tmp_path)
++    for argv in ([], ["", "Synthetic Operator", "--write"]):
++        try:
++            result = outcome_known_setup.main(argv)
++        except SystemExit as exc:
++            result = exc.code
++        assert result == 2
++        assert not list(tmp_path.iterdir())
++    capsys.readouterr()
++    assert invoke(tmp_path, True) == 0
++    assert capsys.readouterr().out.splitlines()[0] == f"Setup folder: {tmp_path}"
+diff --git a/utils/outcome_known_setup_state.py b/utils/outcome_known_setup_state.py
+new file mode 100644
+index 000000000..b70911800
+--- /dev/null
++++ b/utils/outcome_known_setup_state.py
+@@ -0,0 +1,406 @@
++"""Initial seal files and records for the registered K3/K4 predictions layout.
++
++The setup command supplies the stream evidence check and stage exclusion.
++K4 checks the record locally while holding the ledger lock.
++"""
++
++import fcntl
++import hashlib
++import json
++import os
++import pwd
++import re
++import stat
++from contextlib import contextmanager
++from datetime import datetime, timezone
++from pathlib import Path
++
++import pool_contract as PC
++
++_INTENT = "outcome_known_setup.intent.json"
++_COMPLETE = "outcome_known_setup.json"
++_PENDING = "outcome_known_setup.pending.json"
++_BASE_SCHEMA = "tfm.outcome_known_setup"
++_STREAM_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
++_OUTCOME_KNOWN = Path("predictions/outcome_known.jsonl")
++_REVISION = re.compile(r"[0-9a-f]{40}")
++
++
++class SetupError(Exception):
++    """The local setup state was refused or could not be established."""
++
++
++@contextmanager
++def _predictions(root):
++    root = Path(root)
++    if not root.is_absolute() or root != root.resolve(strict=True):
++        raise SetupError("Setup requires the canonical stream root.")
++    known = root / _OUTCOME_KNOWN
++    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
++    root_fd = os.open(root, directory_flags)
++    try:
++        try:
++            fd = os.open(_OUTCOME_KNOWN.parent, directory_flags, dir_fd=root_fd)
++        except FileNotFoundError:
++            raise SetupError("The predictions/ folder is missing. Nothing was written.") from None
++        try:
++            ledger = known.with_name("sealed_pools.jsonl")
++            yield root, fd, (ledger, PC.receipts_path(ledger), known, PC.lock_path(ledger))
++        finally:
++            os.close(fd)
++    finally:
++        os.close(root_fd)
++
++
++def _exists(fd, name):
++    try:
++        os.stat(name, dir_fd=fd, follow_symlinks=False)
++    except FileNotFoundError:
++        return False
++    return True
++
++
++def _header(created_utc):
++    value = json.dumps(
++        {"format_version": 1, "created_by": "outcome-known-setup", "created_utc": created_utc},
++        separators=(",", ":"),
++    ).encode("ascii")
++    if not PC.is_setup_header(value):
++        raise SetupError("Setup requires an approved UTC header time.")
++    return value + b"\n"
++
++
++def _hashes(root, members, header):
++    digest = hashlib.sha256(header).hexdigest()
++    return {path.relative_to(root).as_posix(): digest for path in members}
++
++
++def _record_bytes(record, status):
++    return (json.dumps(dict(record, schema=f"{_BASE_SCHEMA}.{status}.v1"),
++                       sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
++
++
++def _create(fd, name, content, mode=0o600):
++    with os.fdopen(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
++                           mode, dir_fd=fd), "wb") as output:
++        output.write(content)
++        output.flush()
++        os.fsync(output.fileno())
++
++
++def _read(fd, name, size=-1, *, links=1):
++    with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd),
++                   "rb") as source:
++        info = os.fstat(source.fileno())
++        if not stat.S_ISREG(info.st_mode) or info.st_nlink != links:
++            raise SetupError(f"Setup entry is not a singly linked regular file: {name}.")
++        return source.read(size)
++
++
++def _record_matches(record, root, members, stream_id, header):
++    recorded_stream = record.get("stream_id")
++    return (
++        record.get("root") == str(root)
++        and isinstance(recorded_stream, str)
++        and _STREAM_ID.fullmatch(recorded_stream)
++        and (stream_id is None or recorded_stream == stream_id)
++        and isinstance(record.get("revision"), str)
++        and _REVISION.fullmatch(record["revision"])
++        and isinstance(record.get("owner_reference"), str)
++        and bool(record["owner_reference"].strip())
++        and isinstance(record.get("operator"), str)
++        and bool(record["operator"])
++        and type(record.get("operator_uid")) is int
++        and record["operator_uid"] >= 0
++        and record.get("files") == _hashes(root, members, header)
++    )
++
++
++def _validate(fd, root, members, stream_id, exact):
++    if _exists(fd, _PENDING):
++        raise SetupError(f"Setup completion publication is incomplete: {_PENDING}.")
++    if not _exists(fd, _COMPLETE):
++        raise SetupError(f"Setup completion record is missing: {_COMPLETE}.")
++    encoded = _read(fd, _COMPLETE)
++    record = json.loads(encoded)
++    if not isinstance(record, dict):
++        raise SetupError("Setup completion record is invalid.")
++    schema = record.pop("schema", None)
++    header = _header(record.get("created_utc"))
++    if (
++        schema != f"{_BASE_SCHEMA}.complete.v1"
++        or not _record_matches(record, root, members, stream_id, header)
++        or encoded != _record_bytes(record, "complete")
++        or _read(fd, _INTENT) != _record_bytes(record, "intent")
++    ):
++        raise SetupError("Setup intent and completion do not match the registered stream.")
++    lock = members[-1]
++    damage = []
++    for path in members:
++        size = len(header) + 1 if exact or path == lock else len(header)
++        try:
++            prefix = _read(fd, path.name, size)
++        except FileNotFoundError:
++            reason = "missing"
++        except (OSError, SetupError):
++            reason = "unreadable or unsafe"
++        else:
++            if prefix == header:
++                continue
++            if not prefix:
++                reason = "empty"
++            elif len(prefix) < len(header):
++                reason = "short"
++            else:
++                reason = "changed"
++        damage.append(f"{path.name} ({reason})")
++    if damage:
++        raise SetupError(f"Setup files are damaged: {', '.join(damage)}.")
++    return dict(record, schema=schema)
++
++
++def validate_recorded_headers(root):
++    """Check K4's local setup evidence when any publication record remains."""
++    directory = Path(root) / _OUTCOME_KNOWN.parent
++    try:
++        for name in (_INTENT, _PENDING, _COMPLETE):
++            try:
++                (directory / name).lstat()
++            except (FileNotFoundError, NotADirectoryError):
++                continue
++            break
++        else:
++            return
++        with _predictions(root) as (root, fd, members):
++            _validate(fd, root, members, stream_id=None, exact=False)
++    except (OSError, ValueError, TypeError, RuntimeError):
++        raise SetupError("The outcome_known_setup records could not be verified.") from None
++
++
++def validate_initial_headers(root, stream_id, *, exact=False):
++    """Require completion and intact first lines; the lock must be header-only.
++
++    The caller decides externally when setup is required and holds any exclusion
++    needed to use the validated files. Later records belong to the normal readers.
++    """
++    if not isinstance(stream_id, str) or not _STREAM_ID.fullmatch(stream_id):
++        raise SetupError("Setup requires a registered stream identifier.")
++    try:
++        with _predictions(root) as (root, fd, members):
++            return _validate(fd, root, members, stream_id, exact)
++    except (OSError, ValueError, TypeError, RuntimeError):
++        raise SetupError("Setup state could not be verified.") from None
++
++
++def _resume_state(fd, root, members, stream_id):
++    names = [path.name for path in members]
++    if not _exists(fd, _INTENT):
++        for name in (*names, _PENDING, _COMPLETE):
++            if _exists(fd, name):
++                raise SetupError(f"Setup entry already exists: {name}.")
++        return None, False
++
++    name = _INTENT
++    try:
++        data = _read(fd, name)
++        record = json.loads(data)
++        if not isinstance(record, dict):
++            raise ValueError
++        schema = record.pop("schema", None)
++        header = _header(record.get("created_utc"))
++        if (schema != f"{_BASE_SCHEMA}.intent.v1"
++                or not _record_matches(record, root, members, stream_id, header)
++                or data != _record_bytes(record, "intent")):
++            raise ValueError
++
++        missing = []
++        out_of_order = None
++        # The command publishes the ledger lock first, then the three data files.
++        for name in [names[-1], *names[:-1]]:
++            if not _exists(fd, name):
++                missing.append(name)
++            elif _read(fd, name, len(header) + 1) != header:
++                raise ValueError
++            elif missing and out_of_order is None:
++                out_of_order = name
++
++        pending = _exists(fd, _PENDING)
++        complete = _exists(fd, _COMPLETE)
++        if pending or complete:
++            name = _PENDING if pending else _COMPLETE
++            if missing:
++                name = missing[0]
++                raise ValueError
++            expected = _record_bytes(record, "complete")
++            if pending and complete:
++                a = os.stat(_PENDING, dir_fd=fd, follow_symlinks=False)
++                b = os.stat(_COMPLETE, dir_fd=fd, follow_symlinks=False)
++                if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino):
++                    raise ValueError
++            if _read(fd, name, len(expected) + 1, links=2 if pending and complete else 1) != expected:
++                raise ValueError
++        if out_of_order is not None:
++            raise SetupError(f"Setup found {out_of_order} after missing {missing[0]}.")
++        return record, complete and not pending
++    except SetupError as exc:
++        raise SetupError(f"Setup cannot verify {name} against its original intent ({exc}).") from None
++    except (OSError, ValueError, TypeError, RecursionError):
++        raise SetupError(f"Setup cannot verify {name} against its original intent.") from None
++
++
++def inspect_publication(root, stream_id):
++    """Read the four members and any retained records without creating a lock."""
++    with _predictions(root) as (root, fd, members):
++        record, complete = _resume_state(fd, root, members, stream_id)
++        return "done" if complete else "resume" if record else "new"
++
++
++@contextmanager
++def _atomic_file(fd, content, mode):
++    # An interrupted write or fsync leaves no named partial file.
++    file_fd = os.open(".", os.O_TMPFILE | os.O_RDWR, mode, dir_fd=fd)
++    try:
++        if os.write(file_fd, content) != len(content):
++            raise OSError("short setup write")
++        os.fsync(file_fd)
++        yield file_fd
++    finally:
++        os.close(file_fd)
++
++
++def _link_file(fd, source, name):
++    # With dir_fd this uses linkat and follows the procfs descriptor link.
++    # The destination is no-replace and retains the open inode's flock.
++    os.link(f"/proc/self/fd/{source}", name, src_dir_fd=fd, dst_dir_fd=fd,
++            follow_symlinks=True)
++
++
++def _publish_file(fd, name, content, mode=0o600):
++    with _atomic_file(fd, content, mode) as source:
++        _link_file(fd, source, name)
++    os.fsync(fd)
++
++
++@contextmanager
++def _publication_lock(fd, name, header):
++    if _exists(fd, name):
++        lock_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
++        try:
++            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++            held = os.fstat(lock_fd)
++            current = os.stat(name, dir_fd=fd, follow_symlinks=False)
++            if (held.st_dev, held.st_ino) != (current.st_dev, current.st_ino):
++                raise SetupError(f"The ledger lock changed: {name}.")
++            yield None
++        finally:
++            os.close(lock_fd)
++    else:
++        with _atomic_file(fd, header, 0o644) as lock_fd:
++            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++            yield lock_fd
++
++
++def _publish_locked(root, fd, members, proposed, recheck):
++    stream_id = proposed["stream_id"]
++    prior, complete = _resume_state(fd, root, members, stream_id)
++    record = prior or proposed
++    header = _header(record["created_utc"])
++    name = members[-1].name
++    try:
++        with _publication_lock(fd, name, header) as new_lock:
++            recheck()
++            if _resume_state(fd, root, members, stream_id) != (prior, complete):
++                raise SetupError("Another writer changed the setup files during inspection.")
++            if complete:
++                return None
++            if prior is None:
++                name = _INTENT
++                _publish_file(fd, name, _record_bytes(record, "intent"))
++            if new_lock is not None:
++                name = members[-1].name
++                _link_file(fd, new_lock, name)
++                os.fsync(fd)
++            for path in members[:-1]:
++                name = path.name
++                if not _exists(fd, name):
++                    _publish_file(fd, name, header, mode=0o644)
++            recheck()
++            for path in members:
++                name = path.name
++                if _read(fd, name, len(header) + 1) != header:
++                    raise SetupError(f"Setup cannot verify {name} before completion.")
++            name = _PENDING
++            if not _exists(fd, name):
++                _publish_file(fd, name, _record_bytes(record, "complete"))
++            if not _exists(fd, _COMPLETE):
++                os.link(_PENDING, _COMPLETE, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
++            os.fsync(fd)
++            # Check both names still refer to the verified setup-owned inode.
++            _resume_state(fd, root, members, stream_id)
++            os.unlink(_PENDING, dir_fd=fd)
++            os.fsync(fd)
++            _validate(fd, root, members, stream_id, exact=True)
++            return members[0].parent / _COMPLETE
++    except OSError as exc:
++        raise SetupError(f"Setup could not finish {name} ({exc.strerror or 'write interrupted'}).") from None
++
++
++def publish_initial_files(root, stream_id, *, revision, owner_reference, now, recheck=None):
++    """Publish after the caller's authorized preflight and locked recheck.
++
++    Local destinations are checked again and each create is no-replace. A failed
++    publication leaves its evidence in place. The command holds the stage lock
++    and supplies recheck to use the ledger lock and resume its own publication.
++    """
++    if (
++        not isinstance(stream_id, str) or not _STREAM_ID.fullmatch(stream_id)
++        or not isinstance(revision, str) or not _REVISION.fullmatch(revision)
++        or not isinstance(owner_reference, str) or not owner_reference.strip()
++        or not isinstance(now, datetime)
++    ):
++        raise SetupError("Setup requires stream, revision, owner reference and UTC time.")
++    try:
++        if now.utcoffset() is None:
++            raise SetupError("Setup requires a time with a UTC offset.")
++        created_utc = now.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
++    except (OverflowError, TypeError, ValueError):
++        raise SetupError("Setup time cannot be converted to UTC.") from None
++    header = _header(created_utc)
++    try:
++        operator = pwd.getpwuid(os.geteuid())
++        with _predictions(root) as (root, fd, members):
++            record = {
++                "stream_id": stream_id,
++                "root": str(root),
++                "created_utc": created_utc,
++                "operator": operator.pw_name,
++                "operator_uid": operator.pw_uid,
++                "owner_reference": owner_reference,
++                "revision": revision,
++                "files": _hashes(root, members, header),
++            }
++            if recheck is not None:
++                return _publish_locked(root, fd, members, record, recheck)
++            for name in (_INTENT, _COMPLETE, _PENDING, *(path.name for path in members)):
++                if _exists(fd, name):
++                    raise SetupError(f"Setup entry already exists: {name}.")
++            try:
++                _create(fd, _INTENT, _record_bytes(record, "intent"))
++            except FileExistsError:
++                raise SetupError(f"Setup entry already exists: {_INTENT}.") from None
++            os.fsync(fd)
++            for path in members:
++                _create(fd, path.name, header, mode=0o644)
++                os.fsync(fd)
++            for path in members:
++                if _read(fd, path.name, len(header) + 1) != header:
++                    raise SetupError(f"Initial setup bytes could not be verified: {path.name}.")
++            _create(fd, _PENDING, _record_bytes(record, "complete"))
++            os.link(_PENDING, _COMPLETE, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
++            os.fsync(fd)
++            os.unlink(_PENDING, dir_fd=fd)
++            os.fsync(fd)
++            _validate(fd, root, members, stream_id, exact=True)
++            return members[0].parent / _COMPLETE
++    except (OSError, KeyError, ValueError, TypeError, RuntimeError):
++        raise SetupError("Setup could not be verified or may be incomplete.") from None

@@ -20,6 +20,7 @@ if str(_REPO) not in sys.path:
 import pool_contract as PC
 from miner.dataset_authority import DatasetAuthorityError, read_pointer_manifest
 from scripts.stage_release import LEGACY_ALIAS_NAME, stream_paths
+from scripts.outcome_known_setup import SetupError, validate_recorded_headers
 
 (
     K4_END_NOT_PAST,
@@ -306,6 +307,13 @@ def _check_seam(state, subject):
         raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN, f"The backlog state from {subject} is unknown.")
 
 
+def _check_setup_record(root):
+    try:
+        validate_recorded_headers(root)
+    except SetupError as exc:
+        raise Refusal(ERROR_BACKLOG_STATE_UNKNOWN, str(exc)) from None
+
+
 def _run(args, paths, ledger, clock):
     root, log = paths["root"], paths["known"]
     _check_seam(_closing_line_state(root), f"the closing line for {str(root)!r}")
@@ -375,8 +383,16 @@ def main(argv=None, *, clock=lambda: datetime.now(timezone.utc)):
             raise Refusal(K4_INVALID_ARGUMENT,
                           "--sealed-ledger must resolve to predictions/sealed_pools.jsonl under --root.")
         single_link_paths = (log, ledger, PC.receipts_path(ledger), PC.lock_path(log))
-        _check_paths((paths["current"], PC.lock_path(ledger), *single_link_paths), single_link_paths)
-        with _existing_ledger_lock(ledger):
+        with ExitStack() as stack:
+            try:
+                _check_paths((paths["current"], PC.lock_path(ledger), *single_link_paths),
+                             single_link_paths)
+                stack.enter_context(_existing_ledger_lock(ledger))
+            except Refusal:
+                # A missing setup lock must be reported alongside other damaged members.
+                _check_setup_record(root)
+                raise
+            _check_setup_record(root)
             result = _run(args, paths, ledger, clock)
     except Refusal as exc:
         notice = _owner_notice_preview() if exc.code == ERROR_BACKLOG_STATE_UNKNOWN else ""

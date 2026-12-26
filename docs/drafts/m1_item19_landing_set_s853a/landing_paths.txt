@@ -1,0 +1,41 @@
+# M1 item 19 landing set, the set-up command (s853a, 2026-12-25). Base 56a15b1 (main).
+# 25 repository paths in ONE commit, the ordinary way (scripts/owner_land.py --worktree): none is in HAND_LANDED_FILES or
+#   HAND_LANDED_DIRS (scripts/owner_land.py:86-87) or GOVERNED_FILES (scripts/gate12_parity_gate.py:174-185).
+# sha256 and line count (newlines) = the file after the package on 56a15b1; "was" = its sha256 on 56a15b1 (first 8).
+# A PROOF_RECORD.md added by the finisher is one path more.
+#
+new     141c37d532a9f3d274c78fef16026cd1e969f0681bf533d37e78f0862a9cd55d      9  new  docs/drafts/m1_item19_setup_20261224/ACTIVATION.md
+modify  dd3373ff09c8256b31b35d3c2ee2ff0a12df449d4920bed3533b5ae2176c7c72    413  was cdb2a447  scripts/outcome_known_backfill.py
+new     288315f3d74d85f1967a78c065d87ae32b75c9929a91a6463ea30fcddb59cb1a    329  new  scripts/outcome_known_setup.py
+modify  571aa16c56086f4ee2bf9d0c808374699efe3ea7b8ced57e3e42751d431688c3    626  was 6c891689  tests/test_k4_outcome_known_backfill.py
+new     aa7c42665ce17867dbe06db5ae1cbd113e982d77a8ac47bc55d7da1538342747    352  new  tests/test_outcome_known_setup.py
+new     4fe873f7eaaf8bd8d2f982e401ed9e0437fb97b80b8beb53c9f441f12d9e2088    535  new  tests/test_outcome_known_setup_command.py
+new     710655ba3a5c0f6fb767a7c5c4db2ae9d94e0d1b65a69b4f722b758b5e407f20    406  new  utils/outcome_known_setup_state.py
+#
+# The to-do list: made at the landing by the script of this folder
+modify  at landing  docs/TODO_CONSOLIDATED.md
+#
+# The Gemini round X-M1-ITEM19B R1 (copies in exchange/) and the records its request names, at the places it names
+modify  at landing  docs/exchange/GEMINI_LEDGER.md  <- ledger_line_i19.txt, as the last line
+new     1193cc6e4007eb75dc0441a89ecc4b91ada2111b38e61dea70e27c4910162ba7  docs/exchange/to_gemini/X-M1-ITEM19B_R1_ALPHA_REVIEW_REQUEST_setup_command.md  <- exchange/to_gemini/
+new     a60eca02a925d8d00479ad976f419b7f8c3c968e0849d482e9f5eadcafc7af2a  docs/exchange/from_gemini/X-M1-ITEM19B_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/
+new     4aee2ce82e84d7a2ff369c06d1ff258e1f62a11a7db3496cc4e29b225422c62d  docs/drafts/item19_setup_gemini_r1_20261225/ATTACK_l132a.md  <- records/item19_setup_gemini_r1_20261225/
+new     c4d0aa4efe14b70ae322d8eeabc2b0b054dc36e32041818461d2107548908bd7  docs/drafts/item19_setup_gemini_r1_20261225/READY_ma19.md  <- records/item19_setup_gemini_r1_20261225/
+new     c0780faaf8ae1cd91e87c9fb8c85b285e3b4705459fd6744ffc61ba75838f21b  docs/drafts/item19_setup_gemini_r1_20261225/delta_since_lc19.diff  <- records/item19_setup_gemini_r1_20261225/
+new     60c21b84d4d585efb24e298d5ed8902845548437a0a2bfbc2d40dbcef8f362a9  docs/drafts/item19_setup_gemini_r1_20261225/package_i19.diff  <- records/item19_setup_gemini_r1_20261225/
+#
+# This folder (sums in SHA256SUMS)
+new     in SHA256SUMS  docs/drafts/m1_item19_landing_set_s853a/PROOF_LIST_i19.md
+new     in SHA256SUMS  docs/drafts/m1_item19_landing_set_s853a/READY_i19_land.md
+new     in SHA256SUMS  docs/drafts/m1_item19_landing_set_s853a/SHA256SUMS
+new     in SHA256SUMS  docs/drafts/m1_item19_landing_set_s853a/landing_list.txt
+new     in SHA256SUMS  docs/drafts/m1_item19_landing_set_s853a/landing_paths.txt
+new     in SHA256SUMS  docs/drafts/m1_item19_landing_set_s853a/ledger_line_i19.txt
+new     in SHA256SUMS  docs/drafts/m1_item19_landing_set_s853a/package_i19_land.diff
+new     in SHA256SUMS  docs/drafts/m1_item19_landing_set_s853a/records/READY_s849a.md
+new     in SHA256SUMS  docs/drafts/m1_item19_landing_set_s853a/records/delta_since_ma19.diff
+new     in SHA256SUMS  docs/drafts/m1_item19_landing_set_s853a/todo_edit_i19.py
+#
+# exchange/ and records/item19_setup_gemini_r1_20261225/ are copied to their places above, not landed inside this folder.
+#   SHA256SUMS lists them too, so check it in the delivered folder, before the copy.
+new FINISHER - docs/drafts/m1_item19_landing_set_s853a/PROOF_RECORD.md
