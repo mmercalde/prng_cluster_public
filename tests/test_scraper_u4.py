@@ -112,7 +112,7 @@ class Transport:
         self.clock, self.pages, self.step = clock, pages, step
         self.asked, self.opened, self.trace = [], [], trace
 
-    def open_run(self, limits, allowed):
+    def open_run(self, limits, allowed, waits=None):
         self.opened.append((limits, allowed))
         self.run_allowed = set(allowed)
         return self
@@ -209,7 +209,7 @@ class Base(unittest.TestCase):
         o = json.loads((ROOT / "configs/scraper_6p2.json").read_text())
         o["stage_image_look_seconds"] = 60
         o["limits"].update(run_request_cap=20, host_request_cap=10, timeout_seconds=10,
-                           max_page_bytes=10**6, request_deadline_seconds=30)
+                           max_page_bytes=10**6, request_deadline_seconds=30, user_agent="made-up")
         for s in D.SOURCES:
             o["sources"][s].update(host=HOSTS[s], pages=[{
                 "path": PATHS[s], "from": None if s == O else "2030-01-01",
@@ -293,7 +293,7 @@ class TestOldPathAndDryRun(Base):
         self.assertEqual(old.read_text(), "[1]")
 
     def test_plan_only_until_limits_are_set(self):      # G-NO-NETWORK-TRIPS; REV9 15.1
-        for k in C.UNSET_LIMITS:
+        for k in C.UNSET_LIMITS + ("user_agent",):
             with self.subTest(k):
                 cfg = self.config()
                 cfg["limits"][k] = None
@@ -355,16 +355,67 @@ class TestSettings(Base):                               # G-POLITE at the caller
             for v in (None, 0, -1, "86400", 86400.0, True):
                 with self.subTest(k, v=v):
                     self.bad(self.config(**{k: v}))
-        for k in C.UNSET_LIMITS + C.RULED_LIMITS:
+        for k in C.UNSET_LIMITS + C.RULED_LIMITS + tuple(C.RULED_WAITS):
             for v in ("1", 0.5, -1, True):
                 with self.subTest(k, v=v):
                     cfg = self.config()
                     cfg["limits"][k] = v
                     self.bad(cfg)
+        for v in ("", " ", 1, True, ["a"]):
+            with self.subTest("user_agent", v=v):
+                cfg = self.config()
+                cfg["limits"]["user_agent"] = v
+                self.bad(cfg)
+        for k in self.cfg["limits"]:
+            with self.subTest(missing=k):
+                cfg = self.config()
+                del cfg["limits"][k]
+                self.bad(cfg)
         self.bad(self.config(extra=1))
 
+    def test_every_bad_name_is_told(self):
+        def told(change):
+            cfg = self.config()
+            change(cfg)
+            self.bad(cfg)
+            line = self.out.getvalue().splitlines()[-1]
+            return line.removeprefix("[scraper] CONFIG_REFUSED: ").split(", ")
+
+        def older(c):                          # a file from before the transport, and one bad value
+            for k in (*C.RULED_WAITS, "user_agent"):
+                del c["limits"][k]
+            c["limits"]["min_gap_seconds"] = 1
+
+        def misspelt(c):
+            c["limits"]["user_agnet"] = c["limits"].pop("user_agent")
+            c["limits"]["max_page_bytes"] = "1"
+
+        def unknown(c):
+            c["limits"]["extra"] = c["limits"]["731 x"] = 1
+
+        def everywhere(c):
+            del c["stall_notice_seconds"], c["sources"][NET]["host"], c["sources"][O]["pages"][0]["to"]
+            c["more"] = c["sources"][COR]["pages"][0]["x"] = 1
+            c["limits"]["max_retries"] = 3
+
+        self.assertEqual(told(older), sorted(
+            ["limits.min_gap_seconds", "missing:limits.user_agent", *("missing:limits." + k for k in C.RULED_WAITS)]))
+        self.assertEqual(told(misspelt), ["limits.max_page_bytes", "missing:limits.user_agent", "unknown:limits.user_agnet"])
+        self.assertEqual(told(unknown), ["unknown:limits.?", "unknown:limits.extra"])
+        self.assertEqual(told(everywhere), [
+            "STALL_NOTICE_SECONDS_MISSING", "limits.max_retries", f"missing:sources.{NET}.host",
+            f"missing:sources.{O}.pages[0].to", "missing:stall_notice_seconds", "unknown:more",
+            f"unknown:sources.{COR}.pages[0].x"])
+        self.assertEqual(told(lambda c: c.pop("limits")), ["missing:limits"])
+        self.assertEqual(told(lambda c: c.update(limits=[])), ["limits"])
+
     def test_ruled_limits_cannot_be_loosened(self):
-        for k, v in (("min_gap_seconds", 4), ("max_retries", 3), ("requests_at_once_per_host", 2)):
+        for k, v in (("min_gap_seconds", 4), ("max_retries", 3), ("requests_at_once_per_host", 2),
+                     ("backoff_start_seconds", 4), ("backoff_start_seconds", 61),
+                     ("backoff_ceiling_seconds", 61), ("backoff_ceiling_seconds", 4),
+                     ("backoff_ceiling_seconds", 9), ("backoff_start_seconds", 31),
+                     ("retry_after_limit_seconds", 121), ("crawl_delay_limit_seconds", 61),
+                     ("crawl_delay_limit_seconds", None)):
             cfg = self.config()
             cfg["limits"][k] = v
             self.bad(cfg)
@@ -387,7 +438,8 @@ class TestSettings(Base):                               # G-POLITE at the caller
         limits, allowed = self.tr.opened[0]
         self.assertEqual(limits, self.cfg["limits"])
         self.assertEqual(set(allowed), set(self.pages))
-        self.assertEqual(len(self.tr.opened), 1)
+        # and again behind the plan, with the pages of this run
+        self.assertEqual(self.tr.opened[1:], [(limits, tuple(self.tr.asked))])
 
     def test_step_record_names_every_file(self):
         self.stage()
@@ -2539,8 +2591,9 @@ class TestCommandGetsTheRealStage(RealStage):
 
         def defaults(**given):
             self.given = given
-            self.envs.append(real_env(**{"now": self.clock, "sleep": self.clock.sleep, "out": self.out,
-                                         "transport": self.tr if transport else None, **given}))
+            # main() gives the real transport (M1 item 4): the stand-in takes its place, always
+            self.envs.append(real_env(**{"now": self.clock, "sleep": self.clock.sleep, "out": self.out, **given,
+                                         "transport": self.tr if transport else None}))
             return self.envs[-1]
         with mock.patch.object(X, "Env", defaults), mock.patch.object(X, "REPO", self.repo), \
                 contextlib.redirect_stdout(self.text), contextlib.redirect_stderr(self.text):

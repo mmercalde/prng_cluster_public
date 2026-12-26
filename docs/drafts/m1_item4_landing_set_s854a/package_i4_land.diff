@@ -1,0 +1,1900 @@
+diff --git a/configs/scraper_6p2.json b/configs/scraper_6p2.json
+index d684f21..b021344 100644
+--- a/configs/scraper_6p2.json
++++ b/configs/scraper_6p2.json
+@@ -7,12 +7,17 @@
+   "stall_notice_seconds": 172800,
+   "never_drawn_wait_seconds": 604800,
+   "stage_image_wait_notice_seconds": 1800,
+-  "stage_image_look_seconds": null,
++  "stage_image_look_seconds": 900,
+   "floor_log_changes_handled": [],
+   "limits": {
+     "requests_at_once_per_host": 1,
+     "min_gap_seconds": 5,
+     "max_retries": 2,
++    "backoff_start_seconds": 5,
++    "backoff_ceiling_seconds": 60,
++    "retry_after_limit_seconds": 120,
++    "crawl_delay_limit_seconds": 60,
++    "user_agent": null,
+     "run_request_cap": null,
+     "host_request_cap": null,
+     "timeout_seconds": null,
+diff --git a/daily3_scraper.py b/daily3_scraper.py
+index 8448a27..4589c38 100644
+--- a/daily3_scraper.py
++++ b/daily3_scraper.py
+@@ -13,9 +13,9 @@ utils/draw_source_decide.py; this program never repeats them.
+                      later passed as never drawn (U4_CHECKLIST_LINES, U4-1).
+ 
+ It never releases, never moves a pointer, never changes a stored draw, starts no pipeline run.
+-The fetch transport is passed in; the command itself has none yet. The real stage
+-(scripts/stage_release.py) is used only while configs/real_stream.json is there. Without a
+-transport, and for --stage without the real stage, a run is refused before any request.
++main() passes in the fetch transport (utils/scraper_transport_adapter.py). The real stage
++(scripts/stage_release.py) is used only while configs/real_stream.json is there. For --stage
++without the real stage a run is refused before any request.
+ 
+ Every fetch happens inside pool_contract.outcome_known_intake: the time and the intent line come
+ first, the pages stay in memory, the known lines are durable before any page byte reaches disk.
+@@ -105,9 +105,10 @@ class StageResult:
+ class Env:
+     """What a run takes from outside. Tests pass their own clock, transport and stager.
+ 
+-    transport.open_run(limits, allowed) gives a run with
++    transport.open_run(limits, allowed[, waits]) gives a run with
+         fetch(host, path) -> scraper_sources.FetchOutcome   (gap, caps, retries, robots inside)
+         records() -> [{"host","path","status","time","bytes"}]
++    `waits`: the file that keeps, from run to run, until when each host is left alone.
+     A page failure is an outcome. An exception from the transport aborts the intake."""
+     now: object = time.time
+     sleep: object = time.sleep
+@@ -445,7 +446,7 @@ class Run:
+                     raise IntakeAborted(e.code) from None
+                 self.closed_late = True
+                 return nothing_seen([])
+-            self.link = self.env.transport.open_run(dict(self.cfg.limits), self.cfg.allowed)
++            self.link = self.opened            # opened behind the plan, nothing sent yet
+             got = []
+             for pl in plan:
+                 sch = self.cfg.settings.schedule
+@@ -547,6 +548,10 @@ class Run:
+                 self.put(f"{f.unit.unit_id}_{EV.UNSEEN}.raw", f.body)
+ 
+     # .. the whole run ..
++    def open_link(self, allowed, **more):
++        cfg = self.cfg
++        self.opened = self.env.transport.open_run(dict(cfg.limits), allowed, **more)
++
+     def go(self):
+         cfg = self.cfg
+         if self.stage:
+@@ -560,6 +565,8 @@ class Run:
+             raise Stop("TRANSPORT_NOT_LANDED")
+         if self.stage and self.env.stager is None:
+             raise Stop("STAGER_NOT_LANDED")
++        # before the intake: a setting the transport refuses leaves no intent line and no file
++        self.open_link(cfg.allowed)
+         EV.private_dir(self.staging)
+         EV.private_dir(self.marks)
+         while True:
+@@ -585,6 +592,14 @@ class Run:
+                      f"Not set: {', '.join(self.cfg.unset)}")
+         for pl in plan:
+             self.env.say(f"[dry-run]   {pl.unit_id} {pl.page.host}{pl.page.path}")
++        lim = self.cfg.limits
++        for k in sorted(lim):                  # the text a site sees is not printed, only that it is set
++            v = "NOT SET" if lim[k] is None else "set" if k == "user_agent" else lim[k]
++            self.env.say(f"[dry-run]   limits.{k}: {v}")
++        waits = [min(lim["backoff_start_seconds"] * 2 ** i, lim["backoff_ceiling_seconds"])
++                 for i in range(lim["max_retries"])]
++        self.env.say("[dry-run]   waits before a retry, in seconds: "
++                     + (", then ".join(map(str, waits)) or "no retry"))
+         return EXIT_OK
+ 
+     def locked(self):
+@@ -604,6 +619,10 @@ class Run:
+             env.say("[scraper] NOTHING_DUE: no page can hold a new draw; no request")
+             self.leave_report("NOTHING_DUE")
+             return self._exit()
++        # only the pages of this run that are not withheld: no redirect reaches another one. The
++        # waits lie beside the run lock, one file for dry runs and stages
++        self.open_link(tuple((p.page.host, p.page.path) for p in plan if not p.withheld),
++                       waits=self.staging / "marks" / "host_waits.json")
+         self.open_folder()
+         info, fetched = self.intake(plan, base)
+         # only from here on may a byte of a page reach disk
+@@ -770,7 +789,10 @@ def real_stager(root):
+ 
+ 
+ def main(argv=None, env=None):
+-    own, env = env is None, env or Env()
++    own = env is None
++    if own:
++        from utils.scraper_transport_adapter import TransportAdapter
++        env = Env(transport=TransportAdapter())
+     run = None
+     try:
+         a = parse_args(argv)
+diff --git a/scripts/scraper_mask_saved_pages.py b/scripts/scraper_mask_saved_pages.py
+new file mode 100644
+index 0000000..fb3cce4
+--- /dev/null
++++ b/scripts/scraper_mask_saved_pages.py
+@@ -0,0 +1,310 @@
++#!/usr/bin/env python3
++"""scripts/scraper_mask_saved_pages.py - one-time masking of saved web pages (M1 item 4, part B).
++
++    python3 -I scripts/scraper_mask_saved_pages.py SOURCE_DIR NEW_TARGET_DIR NAME [NAME ...]
++    python3 -I scripts/scraper_mask_saved_pages.py --addresses FETCH_LOG
++
++For each named file: every digit of any script becomes `0`, also one written as an HTML entity or
++as a \\u, \\x, octal or % escape, and every number word becomes `zero`: zero to nineteen,
++twenty to ninety, hundred (`ten` only by itself or as a camelCase part, not in `often`). Invisible
++characters are taken out and full-width letters made plain before the words are looked for. Text
++packed as base64 becomes `base00,0`. A file is NOT WRITTEN when the word base64 (or atob) stands
++where the packed text cannot be placed, when a long run of packed letters is left, when 8 or more
++letters unpack as base64 to readable text with a number in it, or when a second look finds a number.
++Packed text that can still pass, and is then called masked: base64 of under 8 letters; base64 of text
++that is not plain ASCII (8 to 11 letters; as UTF-16 up to 30), of digits as raw bytes, of text with a
++control character (to 16), with a letter glued in front (to 17), of only zeros, or packed twice (8);
++base32 (up to 24 letters) and base85; a number word in hex (its digits become 0, its letters stay).
++Prints the sha256 of this script once, then for each file name, sizes, `masked` or the reason, and
++how many digits, number words and packed pieces were replaced (a 0 that stays 0 is not counted);
++never a line of content. A file name with other characters than letters, digits, blank and . _ -
++becomes page_NN, NN its place in the command, and is not printed. The target folder must not exist
++yet; it also gets MADE_UP_PAGES.txt, which says that the copies are made up. Sources are only read;
++no link is followed. --addresses prints the address column of a fetch log, without what follows a
++`?`; a line of another form is only counted."""
++import base64
++import hashlib
++import html
++import os
++import re
++import stat
++import sys
++import unicodedata
++
++PACKED = (b"\x1f\x8b", b"PK\x03\x04", b"BZh", b"\xfd7zXZ", b"\x28\xb5\x2f\xfd")
++WORDS = "zero|one|two|three|four|five|six|seven|eight|nine"
++MORE = ("eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
++        "forty|fifty|sixty|seventy|(?<!w)eighty|ninety|hundred")                # not `weighty`
++# `ten` stands in many ordinary words: only by itself, behind an escape, or as a camelCase part
++TEN = (r"(?:(?<![A-Za-z])|(?<=\\[bfnrtv])|(?<=%[0-9A-Fa-f]{2})|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4}))"
++       r"(?:[Tt]en(?=s?(?![a-z]))|TEN(?=S?(?![A-Za-z])))|(?<=[a-z])Ten(?=s?(?![a-z]))")
++# ordinary words that hold a number word; kept only as a whole word or a camelCase part
++SAFE = ("height|weight|freight|none|phone|telephone|smartphone|done|gone|zone|timezone|money|honey|"
++        "clone|alone|tone|stone|milestone|anyone|everyone|someone|onerror|component|components|"
++        "network|networks").split("|")
++# (not after a backslash or a digit: `\none` and `\x0done` are a line end and "one")
++KEEP = "|".join([rf"(?<![A-Za-z0-9\\])(?:{'|'.join(SAFE)})(?![a-z])",
++                 rf"(?<![A-Z0-9\\])(?:{'|'.join(w.title() for w in SAFE)})(?![a-z])",
++                 rf"(?<![A-Za-z0-9\\])(?:{'|'.join(w.upper() for w in SAFE)})(?![A-Za-z])"])
++WORD_RE = re.compile(rf"({KEEP})|{TEN}|(?i:{MORE}|{WORDS})")
++ESCAPE_RE = re.compile(r"&(?:amp;)*#(?:[xX](?P<hex>[0-9a-fA-F]{1,8})|(?P<dec>[0-9]{1,10}));?"
++                       r"|(?P<u>\\u[dD][89abAB]..\\u[dD][c-fC-F]..|\\u[0-9a-fA-F]{4})"
++                       r"|\\u\{(?P<brace>[0-9a-fA-F]{1,8})\}|\\x(?P<x>[0-9a-fA-F]{2})"
++                       r"|(?P<pct>%[c-dC-D].(?:%[89abAB].)|%[eE].(?:%[89abAB].){2}|%[fF].(?:%[89abAB].){3}"
++                       r"|%[0-9a-fA-F]{2})|\\(?P<oct>[0-3][0-7]{2}|[0-7]{1,2})")
++NAMED_RE = re.compile(r"&(?:amp;)*([A-Za-z][A-Za-z0-9]{1,31};?)")
++# Packed text. A digit may be a 0 here: masking can uncover the mark only in a second round. The
++# text runs to the next quote, bracket or MIME boundary, whatever stands in it; rather too much
++_END = r"[\"'`<>)]|\\+[\"'`]|&(?:amp;)*(?:quot|apos);|\r?\n--"
++_COMMA = (r"(?:,|%(?:[20][50])*[20][cC]|&(?:amp;)*(?:\#0*(?:44|00)|\#[xX]0*[20][cC]|comma);?"
++          r"|\\+u00[20][cC]|\\+x[20][cC])")
++BASE64_RE = re.compile(rf"(?i:base)(?:64|00)\s*{_COMMA}\s*(?!{_END})[^\s\"'`<>)\\]"
++                       rf"(?:[^\"'`<>)&\\\r\n]|(?!{_END})[&\\\r\n])*")
++MIME_RE = re.compile(r"(?i)(content-transfer-encoding:[ \t]*)base(?:64|00)\s.*?(?=\r?\n--|\Z)", re.S)
++HASH_RE = re.compile(r"sha(?:256|384|512|000)-[A-Za-z0-9+/_-]{20,}=*")      # integrity="sha384-..."
++UNPLACED_RE = re.compile(r"(?i:base)(?:64|00)(?!,0)|atob")
++RUN_RE = re.compile(r"[A-Za-z0-9+/_-]{12,}")
++RUN8_RE = re.compile(r"[A-Za-z0-9+/_-]{6,}={0,2}")
++PIECE_RE = re.compile(r"[A-Za-z0-9]{6,}={0,2}")
++PART_RE = re.compile(r"[A-Z]?[a-z]+|[A-Z]+|[0-9]+")
++# characters that are drawn as nothing, besides the whole class Cf
++UNSEEN_RE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u3164\ufe00-\ufe0f\uffa0"
++                       "\U000e0000-\U000e0fff]")
++URL_RE = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]+)?(?:/[A-Za-z0-9._~/?=&%+:@-]*)?")
++
++
++NOTE = "MADE_UP_PAGES.txt"
++
++
++class Refused(Exception):
++    """A fixed reason, never content."""
++
++
++def is_number(c):
++    """A digit or number sign; also a private or unknown character, which can be drawn as one."""
++    return unicodedata.numeric(c, None) is not None or unicodedata.category(c) in ("Co", "Cn")
++
++
++def plain(c):
++    """What a character counts as: 0 for a number, nothing for an invisible one, the plain letters
++    for another form of them (full-width, mathematical, a ligature); else the character."""
++    if c.isascii():
++        return "0" if c.isdigit() else c
++    if unicodedata.category(c) == "Cf" or UNSEEN_RE.match(c):
++        return ""
++    if is_number(c):
++        return "0"
++    flat = unicodedata.normalize("NFKC", c)
++    return flat if flat.isascii() and flat.isalpha() else c
++
++
++def _named(m):
++    """`&shy;` or `&sopf;`: replaced only when it is a number, an invisible character or a letter."""
++    text = html.unescape("&" + m[1])
++    c = plain(text[0])
++    return m[0] if c == text[0] else c + text[1:]
++
++
++def packed(run):
++    """Large and small letters mixed as in base64, not as in words: under three characters for each
++    part. A run of mostly digits is a drawn line (`l-10-10h38v-4H2`). Not a proof; a run that only
++    looks packed costs a page, not a draw."""
++    return len(run) < 3 * len(PART_RE.findall(run)) and run != run.lower() and run != run.upper() \
++        and 2 * run.count("0") < len(run)
++
++
++def _char(m):
++    """The text an escape stands for, or None."""
++    try:
++        if m["u"]:
++            text = bytes.fromhex(m["u"].replace("\\u", "")).decode("utf-16-be", "replace")
++        elif m["pct"]:
++            b = bytes.fromhex(m["pct"].replace("%", ""))
++            text = b.decode("latin-1" if len(b) == 1 else "utf-8")
++        else:
++            h = m["hex"] or m["brace"] or m["x"]
++            text = chr(int(h, 16) if h else int(m["oct"], 8) if m["oct"] else int(m["dec"]))
++    except (ValueError, OverflowError):
++        return None
++    return text
++
++
++def _unescape(m):
++    """A number becomes 0 and a plain letter itself (so that a word is seen); the rest stays."""
++    text = _char(m)
++    if text is None:
++        return m[0]
++    c = plain(text) if len(text) == 1 else "?"
++    return c if not c or c == "0" or c.isascii() and c.isalpha() else m[0]
++
++
++def _marked(text, told=lambda new: new):
++    text = HASH_RE.sub("sha000-0", text)
++    text = MIME_RE.sub(told(lambda m: m[1] + "base00,0"), text)
++    return BASE64_RE.sub(told(lambda m: "base00,0"), text)
++
++
++def _once(text, done=None):
++    done = [] if done is None else done        # one entry for each number replaced
++
++    def told(new):
++        def put(m):
++            out = new(m)
++            if out != m[0] and ("0" in out or out == "zero"):
++                done.append(1)
++            return out
++        return put
++    text = _marked(text, told)
++    text = NAMED_RE.sub(told(_named), ESCAPE_RE.sub(told(_unescape), text))
++    flat = [plain(c) for c in text]
++    done += [1 for c, p in zip(text, flat) if p == "0" != c]
++    return WORD_RE.sub(told(lambda m: m[1] or "zero"), "".join(flat))
++
++
++def unpacks(run):
++    """Base64 of 8 letters or more (the = signs count) that is plain readable text (ASCII) with a number in it. Other
++    letters are not looked for: `difficult` would unpack to one."""
++    if len(run) < 8:
++        return False
++    run = run.rstrip("=").replace("-", "+").replace("_", "/")
++    run = run[:-1] if len(run) % 4 == 1 else run
++    try:
++        text = base64.b64decode(run + "=" * (-len(run) % 4)).decode("ascii")
++    except ValueError:
++        return False
++    return all(c.isprintable() or c in "\t\r\n" for c in text) and _once(text) != text
++
++
++def hides_a_number(text):
++    """Looks at the page as it was, its escapes undone: masking a digit spoils the packed text."""
++    for _ in range(20):
++        before = text
++        text = ESCAPE_RE.sub(lambda m: m[0] if _char(m) is None else _char(m), text)
++        text = NAMED_RE.sub(lambda m: html.unescape("&" + m[1]), text)
++        if text == before:
++            break
++    text = _marked("".join(c if c.isascii() else plain(c) for c in text))
++    return any(unpacks(r) for m in RUN8_RE.finditer(text)
++               for r in {m[0], *PIECE_RE.findall(m[0])})
++
++
++def mask(raw):
++    if raw.startswith(PACKED):
++        raise Refused("compressed")
++    try:
++        text = raw.decode("utf-8")
++    except UnicodeDecodeError:
++        text = None
++    if text is None or any(ord(c) < 32 and c not in "\t\n\r\f" for c in text):
++        raise Refused("not decodable")
++    page, done = text, []
++    for _ in range(20):                        # masking can uncover another escape
++        text, before = _once(text, done), text
++        if text == before:
++            break
++    if _once(text) != text or any(is_number(c) and c != "0" for c in text) \
++            or any(m[1] is None and m[0] != "zero" for m in WORD_RE.finditer(text)):
++        raise Refused("a digit or number word is left")
++    if UNPLACED_RE.search(text):
++        raise Refused("base64 or atob, and the packed text cannot be placed")
++    if any(packed(m[0]) for m in RUN_RE.finditer(text)):
++        raise Refused("a long run of packed letters is left")
++    if hides_a_number(page):
++        raise Refused("packed text with a number in it")
++    return text.encode("utf-8"), len(done)
++
++
++def read_plain(path, dir_fd=None):
++    try:
++        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
++    except OSError:
++        raise Refused("cannot be read, or is a link") from None
++    if not stat.S_ISREG(os.fstat(fd).st_mode):
++        os.close(fd)
++        raise Refused("not a plain file")
++    with open(fd, "rb") as f:
++        return f.read()
++
++
++def folder(path):
++    path = path.rstrip("/") or path[:1]        # the Tab key writes a last /
++    if not os.path.isabs(path) or os.path.realpath(path) != path \
++            or path in ("/", os.path.expanduser("~")):
++        raise Refused("a folder must be a full path without links, not / and not the home folder")
++    return path
++
++
++def mask_files(source, target, names):
++    source, target = folder(source), folder(target)
++    if (target + "/").startswith(source + "/") or not os.path.isdir(source):
++        raise Refused("the source is no folder, or the target lies inside it")
++    try:
++        os.mkdir(target, 0o700)
++    except OSError:
++        raise Refused("the target folder exists or cannot be made") from None
++    src, dst = (os.open(p, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW) for p in (source, target))
++
++    def write(name, data):
++        with open(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
++                          dir_fd=dst), "wb") as f:
++            f.write(data)
++    with open(__file__, "rb") as f:
++        own = hashlib.sha256(f.read()).hexdigest()
++    write(NOTE, ("MADE-UP PAGES for tests. Every number in the pages of this folder was replaced; "
++                 "they show no draw.\nWritten by scripts/scraper_mask_saved_pages.py, sha256 "
++                 f"{own}\n").encode())
++    print(f"script sha256 {own}")
++    bad = 0
++    for i, name in enumerate(names, 1):
++        raw = out = b""
++        safe = name
++        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9 ._-]*", name):
++            # its place in the command, and the ending; a query in a name can hold a number
++            end = re.search(r"\.(?:html?|json|js|xml|txt|mhtml?)\Z", name)
++            safe = f"page_{i:02d}{end[0] if end else ''}"
++        try:
++            if "/" in name or name in ("", ".", ".."):
++                raise Refused("not a file name")
++            raw = read_plain(name, src)
++            out, n = mask(raw)
++            word = f"masked, {n} replaced"
++            write(safe, out)
++        except (Refused, OSError) as e:
++            bad, out = bad + 1, b""
++            word = f"NOT WRITTEN: {e}" if isinstance(e, Refused) else "WRITE FAILED"
++        print(f"{safe}\t{len(raw)}\t{len(out)}\t{word}")
++    os.close(src), os.close(dst)
++    return 2 if bad else 0
++
++
++def addresses(log):
++    if os.path.realpath(os.path.dirname(log)) != os.path.abspath(os.path.dirname(log)):
++        raise Refused("a folder above the log is a link")
++    left_out = 0
++    for line in read_plain(log).decode("utf-8", "replace").splitlines():
++        urls = [x for x in line.split() if URL_RE.fullmatch(x)]
++        if len(urls) == 1 and line.count("://") == 1:
++            page, query, _ = urls[0].partition("?")    # a query can hold a number
++            print(page + ("?..." if query else ""))
++        elif line.strip():
++            left_out += 1
++    print(f"lines of another form, left out: {left_out}", file=sys.stderr)
++    return 0
++
++
++def main(argv):
++    try:
++        if len(argv) == 2 and argv[0] == "--addresses":
++            return addresses(argv[1])
++        if len(argv) < 3 or argv[0].startswith("-"):
++            raise Refused("usage: SOURCE_DIR NEW_TARGET_DIR NAME [NAME ...] | --addresses FETCH_LOG")
++        return mask_files(argv[0], argv[1], argv[2:])
++    except Refused as e:
++        print(f"REFUSED: {e}", file=sys.stderr)
++    except Exception as e:                     # the type only: a message can hold content
++        print(f"FAILED: {type(e).__name__}", file=sys.stderr)
++    return 2
++
++
++if __name__ == "__main__":
++    sys.exit(main(sys.argv[1:]))
+diff --git a/tests/scraper_u4_mutants.py b/tests/scraper_u4_mutants.py
+index de96825..ac56b4a 100644
+--- a/tests/scraper_u4_mutants.py
++++ b/tests/scraper_u4_mutants.py
+@@ -93,8 +93,8 @@ MUTANTS = {
+             [(X, SETTINGS, wait(1))], "TestPages"),
+     "132": ("hold a draw past the wait", [(X, SETTINGS, wait(10**8))], "TestPages"),
+     "133": ("give the wait a default in code",
+-            [(C, "    bad = [f\"missing:{k}\"",
+-              "    o.setdefault('official_late_notice_seconds', 86400)\n    bad = [f\"missing:{k}\"")],
++            [(C, "    gone = _names(o, _TOP",
++              "    o.setdefault('official_late_notice_seconds', 86400)\n    gone = _names(o, _TOP")],
+             "TestSettings"),
+     "139": ("put the run's own value into a report the owner reads",
+             [(EV, "\"code\": d.code, \"sources\": dict(d.sources)}",
+@@ -258,12 +258,30 @@ MUTANTS = {
+               "            if self.image.look() == G.RUNNING:\n"
+               "                self.image.waiting(self.env.now())\n")], "TestImage"),
+     "N-limits": ("open the transport without the limits",
+-                 [(X, "open_run(dict(self.cfg.limits),", "open_run({},")], "TestSettings"),
++                 [(X, "open_run(dict(cfg.limits),", "open_run({},")], "TestSettings"),
+     "N-gap": ("allow a gap under 5 seconds",
+               [(C, "lim[\"min_gap_seconds\"] >= 5", "lim[\"min_gap_seconds\"] >= 1")], "TestSettings"),
+     "N-retries": ("allow more than 2 retries",
+                   [(C, "0 <= lim[\"max_retries\"] <= 2", "0 <= lim[\"max_retries\"]")],
+                   "TestSettings"),
++    "N-waits": ("allow any wait before a retry, Retry-After or crawl delay",
++                [(C, " and low <= lim[k] <= high)", ")")], "TestSettings"),
++    "N-waits-int": ("take a wait that is no plain int",
++                    [(C, "(_pos_int(lim[k]) and low <= lim[k] <= high)",
++                      "(isinstance(lim[k], (int, float)) and low - 5 <= lim[k] <= high)")],
++                    "TestSettings"),
++    "N-agent-unset": ("do not say that the user agent is not set",
++                      [(C, "        unset.append(\"limits.user_agent\")\n", "        pass\n")],
++                      "TestOldPathAndDryRun"),
++    "N-agent": ("take an empty user agent",
++                [(C, " is str and lim[\"user_agent\"].strip())", " is str)")], "TestSettings"),
++    "N-limits-unknown": ("take an unknown limit",
++                         [(C, "*RULED_WAITS}, \"limits.\", bad)", "*RULED_WAITS, *lim}, \"limits.\", bad)")],
++                         "TestSettings"),
++    "N-names-stop": ("name the missing settings only and stop there",
++                     [(C, "    o = {**dict.fromkeys(gone), **o}",
++                       "    if bad:\n        raise ConfigError(bad)\n    o = {**dict.fromkeys(gone), **o}")],
++                     "TestSettings"),
+     "N-plan-only": ("fetch in a dry run while a limit is not set",
+                     [(X, "        elif any(x != \"stage_image_look_seconds\" for x in cfg.unset):",
+                       "        elif False:")], "TestOldPathAndDryRun"),
+diff --git a/tests/test_scraper_mask_saved_pages.py b/tests/test_scraper_mask_saved_pages.py
+new file mode 100644
+index 0000000..43df0b9
+--- /dev/null
++++ b/tests/test_scraper_mask_saved_pages.py
+@@ -0,0 +1,408 @@
++#!/usr/bin/env python3
++"""Tests of scripts/scraper_mask_saved_pages.py. Every page is made up and lies in a temporary
++folder of the test; no saved page and no fetch log of the project is read."""
++import base64
++import contextlib
++import gzip
++import hashlib
++import html
++import importlib.util
++import io
++import json
++import os
++import re
++import shutil
++import signal
++import socket
++import subprocess
++import sys
++import tempfile
++import unicodedata
++import unittest
++from pathlib import Path
++from unittest import mock
++
++sys.dont_write_bytecode = True
++SCRIPT = Path(__file__).resolve().parents[1] / "scripts/scraper_mask_saved_pages.py"
++OWN_SHA = hashlib.sha256(SCRIPT.read_bytes()).hexdigest()
++_spec = importlib.util.spec_from_file_location("scraper_mask_saved_pages", SCRIPT)
++K = importlib.util.module_from_spec(_spec)
++_spec.loader.exec_module(K)
++
++TABLE = """<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
++<table class="draws" data-rows="2" title="Draw 731"><tr><th>Date</th><th>Result</th></tr>
++<tr><td>March 4, 2030</td><td data-n="7-3-1">7 3 1</td></tr>
++<tr><td>March 3, 2030</td><td>&#50;&#x39;&#0056</td></tr></table></body></html>"""
++SCRIPTED = r"""<html><body><div id="app" style="height:40px;display:none"></div><script>
++window.__STATE__ = {"draws":[{"d":"2030-03-04","n":"\u0037\u0033\x31","html":"\u003cb\u003e5"}]};
++fetch("/api/v2/draw?number=4821&d=%32%30");</script></body></html>"""
++FEED = json.dumps({"count": 2, "draws": [
++    {"date": "2030-03-04", "session": "midday", "digits": [7, 3, 1], "say": "seven three one"},
++    {"date": "2030-03-03", "session": "evening", "digits": ["2", "9", "8"], "say": "TWO Nine eight"}]})
++WORDY = """<html><body><p class="ball-seven" aria-label="seven, three, one">Monday, the fourth of
++March: Seven&nbsp;Three One</p><img alt="ballFive"><p>NINE two s&#101;ven</p></body></html>"""
++PAGES = {"table.html": TABLE, "scripted.html": SCRIPTED, "feed.json": FEED, "wordy.html": WORDY}
++
++
++def numbers_left(text):
++    """An own look, not the script's: decode what a reader would decode, then search."""
++    for _ in range(3):
++        text = html.unescape(text)
++        text = re.sub(r"\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})|%([0-9a-fA-F]{2})",
++                      lambda m: chr(int(m[1] or m[2] or m[3], 16)), text)
++    words = re.findall(r"(?i)\b(?:one|two|three|four|five|six|seven|eight|nine)\b", text)
++    return [c for c in text if c != "0" and unicodedata.numeric(c, None) is not None] + words
++
++
++class Base(unittest.TestCase):
++    def setUp(self):
++        def trip(*a, **k):
++            raise AssertionError("socket call")
++        for name in ("socket", "create_connection", "getaddrinfo"):
++            p = mock.patch.object(socket, name, trip)
++            p.start()
++            self.addCleanup(p.stop)
++        self.top = Path(os.path.realpath(tempfile.mkdtemp(prefix="mask_test_")))
++        self.addCleanup(shutil.rmtree, self.top)
++        self.src, self.dst = self.top / "saved", self.top / "masked"
++        self.src.mkdir()
++
++    def put(self, name, data):
++        (self.src / name).write_bytes(data if isinstance(data, bytes) else data.encode())
++
++    def run_it(self, *args):
++        out, err = io.StringIO(), io.StringIO()
++        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
++            rc = K.main([str(a) for a in args])
++        self.err = err.getvalue()
++        first, _, rest = out.getvalue().partition("\n")
++        if first == f"script sha256 {OWN_SHA}":                 # once, before the files
++            return rc, rest
++        self.assertNotIn("sha256", first)
++        return rc, out.getvalue()
++
++    def copies(self):
++        """The copies; the file that says they are made up must be there too."""
++        got = sorted(os.listdir(self.dst))
++        got.remove("MADE_UP_PAGES.txt")
++        return got
++
++    def masked(self, text):
++        return K.mask(text.encode())[0].decode()
++
++
++class TestPages(Base):
++    def test_the_four_kinds(self):
++        for n, t in PAGES.items():
++            self.put(n, t)
++        before = {n: (self.src / n).read_bytes() for n in PAGES}
++        rc, out = self.run_it(self.src, self.dst, *PAGES)
++        self.assertEqual(rc, 0)
++        self.assertEqual(self.copies(), sorted(PAGES))
++        for n, t in PAGES.items():
++            got = (self.dst / n).read_bytes()
++            self.assertNotEqual(numbers_left(t), [], n)
++            self.assertEqual(numbers_left(got.decode()), [], n)
++            self.assertRegex(out, rf"(?m)^{re.escape(n)}\t{len(before[n])}\t{len(got)}\tmasked, [1-9][0-9]* replaced$")
++            self.assertEqual((self.src / n).read_bytes(), before[n])
++        self.assertEqual(len(out.splitlines()), 4)
++        self.assertEqual(stat_mode(self.dst), 0o700)
++        self.assertEqual({stat_mode(self.dst / n) for n in PAGES}, {0o600})
++
++    def test_the_layout_stays(self):
++        got = self.masked(TABLE)
++        self.assertEqual(re.findall(r"<[^ >]+", got), re.findall(r"<[^ >]+", TABLE))
++        self.assertIn('<table class="draws" data-rows="0" title="Draw 000">', got)
++        self.assertIn("<td>March 0, 0000</td>", got)
++        self.assertIn("<td>000</td>", got)              # the three entities
++        got = self.masked(SCRIPTED)
++        self.assertIn("height:00px;display:none", got)
++        self.assertIn('"n":"000"', got)
++        self.assertIn(r"\u000cb\u000e0", got)
++        got = self.masked(FEED)
++        self.assertIn('"digits": [0, 0, 0], "say": "zero zero zero"', got)
++        self.assertIn('class="ball-zero" aria-label="zero, zero, zero"', self.masked(WORDY))
++
++
++class TestNumbers(Base):
++    def test_every_digit_of_every_script(self):
++        every = [chr(i) for i in range(0x110000) if not 0xD800 <= i < 0xE000
++                 and unicodedata.numeric(chr(i), None) is not None]
++        self.assertGreater(len(every), 1700)
++        self.assertEqual(self.masked("".join(every)), "0" * len(every))
++        for c in every:                                 # and each escaped form of each of them
++            n = ord(c)
++            u16 = c.encode("utf-16-be").hex()
++            js = "".join("\\u" + u16[i:i + 4] for i in range(0, len(u16), 4))
++            pct = "".join(f"%{b:02X}" for b in c.encode())
++            forms = [f"&#{n};", f"&#x{n:x};", f"&#X{n:06X};", f"&amp;#{n};", js, js.upper().replace("U", "u"),
++                     f"\\u{{{n:x}}}", pct, pct.lower()] + ([f"\\x{n:02x}"] if n < 256 else [])
++            for f in forms:
++                self.assertEqual(self.masked(f"<{f}>"), "<0>", f)
++
++    def test_unknown_and_private_characters(self):
++        self.assertEqual(self.masked("a\ue001b\U000e1000c &#xe001; \\ue002"), "a0b0c 0 0")
++        self.assertEqual(self.masked("%Bd-%b2-%C3%A9%BD"), "0-0-%C0%A00")   # one byte, old form
++
++    def test_masking_that_makes_a_new_number(self):     # 1bc is a letter, 0bc a quarter
++        self.assertEqual(self.masked("&#x1bc;"), "0")
++
++    def test_words(self):
++        for w in K.WORDS.split("|"):
++            for t in (w, w.upper(), w.title(), f"ball{w}", f"ball_{w}s", f"is{w.title()}",
++                      "".join(f"&#{ord(c)};" for c in w), "".join(f"\\u{ord(c):04x}" for c in w),
++                      "".join(f"%{ord(c):02x}" for c in w), w[0] + f"&#x{ord(w[1]):x};" + w[2:]):
++                got = self.masked(f'<a b="{t}">')
++                self.assertIn("zero", got, t)
++                self.assertNotRegex(got.lower(), "one|two|three|four|five|six|seven|eight|nine", t)
++        self.assertEqual(self.masked("sevenone nineOneTWO"), "zerozero zerozerozero")
++
++    def test_words_from_ten_up(self):
++        """Read s852a, GAP 2: `thirty-one` came out as `thirty-zero`, eleven and twenty whole."""
++        tens = "twenty thirty forty fifty sixty seventy eighty ninety".split()
++        teens = ("ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen").split()
++        for w in teens + tens + ["hundred"]:
++            for t in (w, w.upper(), w.title(), f"ball_{w}", f"is{w.title()}", rf"\n{w}", f"%0a{w}", rf"\x0a{w}", rf"\u000a{w}",
++                      f"&nbsp;{w}", "".join(f"&#{ord(c)};" for c in w), w[0] + "&shy;" + w[1:]):
++                with self.subTest(t):
++                    self.assertRegex(self.masked(f'<a b="{t}">'), r'\A<a b="[^"]*zero">\Z')
++        for w in tens:
++            self.assertEqual(self.masked(f"{w}-one {w}one {w.title()} Seven {w}s"), "zero-zero zerozero zero zero zeros")
++        self.assertEqual(self.masked("<p>seven thirty-one</p>, seven hundred ten, tens"),
++                         "<p>zero zero-zero</p>, zero zero zero, zeros")
++        t = ("often tension Tennessee content CONTENT listen Attention written WRITTEN tent tenth Tenant extends "
++             "contentEnd antenna hundertmark")
++        self.assertEqual(self.masked(t), t)
++        self.assertEqual(self.masked("weighty Weighty"), "wzeroy Wzeroy")      # as before
++
++    def test_ordinary_words_stay(self):
++        t = "height line-height maxHeight font-weight:none NONE iphone timeZone bonusComponent"
++        self.assertEqual(self.masked(t), t.replace("iphone", "iphzero"))
++
++    def test_an_ordinary_word_hides_no_number(self):
++        for t in (r"\none", r"\tone", r"\x0done", r"\u000done", "%0done", r"\u00ADone", "redone",
++                  "phoneone", "secondone"):
++            with self.subTest(t):
++                self.assertIn("zero", self.masked(t))
++
++    def test_packed_data_in_a_page(self):
++        self.assertEqual(self.masked('src="data:image/png;base64,MTIz+/AB\\/cd=" alt="x"'),
++                         'src="data:image/png;base00,0" alt="x"')
++
++    def test_each_marked_form_of_packed_text(self):
++        """Attack l150a, B2: the mark in each form it was found in; nothing of the text is left."""
++        b = base64.b64encode(b'{"draw":"7-3-1","date":"2030-03-04"}').decode()
++        lines = "\n".join(re.findall(".{1,20}", b))
++        for name, t in {
++                "one piece": f";base64,{b}", "lines": f";base64,{lines}", "\\r\\n": f";base64,{lines}".replace("\n", "\r\n"),
++                "first a line end": f";base64,\n{lines}", "blank": f";base64, {b}", "blanks inside": f";base64, {b[:9]} {b[9:]}",
++                "large": f";BASE64,{b}", "mixed": f"; Base64 ,{b}", "%2C": f";base64%2C{b}", "%2c": f";base64%2c{b}",
++                "&#10;": f";base64,{b[:20]}&#10;{b[20:]}", "&#10; first": f";base64,&#10;{b}", "&#43;": f";base64,AAAA&#43;{b}",
++                "%2B": f";base64,AAAA%2B{b}", "comma as an entity": f";base64&#44;{b}", "&comma;": f";base64&comma;{b}",
++                "hidden mark": f";b&#97;se&#54;4,{b}", "hidden mark, \\u": f";base\\u0036\\u0034\\u002c{b}",
++                "invisible": f";base&shy;64,{b}", "slash": f";base64,AB\\/{b}"}.items():
++            with self.subTest(name):
++                got = self.masked(f'<img src="data:x/y{t}" alt="Result">')
++                self.assertRegex(got, r'\A<img src="data:x/y; ?base00,0" alt="Result">\Z')
++        got = self.masked(f"{{&quot;p&quot;:&quot;data:x;base64,{b}&quot;,&quot;name&quot;:1}}")
++        self.assertEqual(got, "{&quot;p&quot;:&quot;data:x;base00,0&quot;,&quot;name&quot;:0}")
++        got = self.masked(f"--b\r\nContent-Transfer-Encoding: base64\r\nX: y\r\n\r\n{lines}\r\n--b\r\nSubject: z\r\n")
++        self.assertEqual(got, "--b\r\nContent-Transfer-Encoding: base00,0\r\n--b\r\nSubject: z\r\n")
++
++    def test_packed_text_without_a_place_is_not_written(self):
++        b = base64.b64encode(b'{"draw":"7-3-1"}').decode()
++        word, run = "base64 or atob, and the packed text cannot be placed", "a long run of packed letters is left"
++        for t, why in ((f'{{"encoding":"base64","body":"{b[:8]}"}}', word), ("x = atob('NzMx')", word),
++                       ('"data:x;base64," + "NzMx"', word), ("Buffer.from(x, 'BASE64')", word),
++                       ("fromBa&#115;e64(x)", word), (f'{{&quot;e&quot;:&quot;base64&quot;,&quot;b&quot;:&quot;{b[:8]}&quot;}}', word),
++                       (f'{{"state":"{b}"}}', run), (f"<p>{b}</p>", run), (f'"{b[:12]}"', run)):
++            with self.subTest(t):
++                self.put("a.html", t)
++                shutil.rmtree(self.dst, ignore_errors=True)
++                rc, out = self.run_it(self.src, self.dst, "a.html")
++                self.assertEqual((rc, out), (2, f"a.html\t{len(t)}\t0\tNOT WRITTEN: {why}\n"))
++                self.assertEqual(self.copies(), [])
++
++    def test_short_packed_text_with_a_number_is_not_written(self):
++        """Beta R1, Q3: `ZHJhdzogNzMx` is "draw: 731"; it came out unchanged, called masked."""
++        def b(t):
++            return base64.b64encode(t.encode()).decode()
++        self.assertEqual(b("draw: 731"), "ZHJhdzogNzMx")
++        for t in ('{"data": "ZHJhdzogNzMx"}', f'"{b("7-3-1")}"', f'"{b("no 731")}"', f'"{b("73 1ab").rstrip("=")}"',
++                  f"<p>{b('731 x 4')}</p>", f'"/page/{b("7, 3, 1 ")}/x"', f'"id-{b("n=731&")}"', f"x={b('day 4 731')}=y",
++                  '"&#90;HJhdzogNzMx"', r'"\x5aHJhdzogNzMx"', '"%5AHJhdzogNzMx"', '"Ny0zLTE&#61;"', '"Ny0zLTE%3D"',
++                  "ZHJh&shy;dzogNzMx", f'"{b("say seven")}"'):
++            with self.subTest(t):
++                with self.assertRaises(K.Refused):
++                    K.mask(t.encode())
++        self.put("page.json", '{"data": "ZHJhdzogNzMx"}')
++        self.assertEqual(self.run_it(self.src, self.dst, "page.json"),
++                         (2, "page.json\t24\t0\tNOT WRITTEN: packed text with a number in it\n"))
++        for t in ("container content-type winning-numbers description Tuesday Wednesday September November "
++                  "stylesheet javascript viewport bootstrap navigation", "20300304", "12345678", "getElementById"):
++            self.masked(t)                                      # ordinary words and plain numbers pass
++
++    def test_the_count_and_the_note(self):
++        """Beta R1, Q3: how many were replaced, which script did it, and that the copies are made up."""
++        t = '<p id="x">731 seven &#52; 0 zero <img src="data:x;base64,AAAA">'
++        self.put("a.html", t)
++        self.put("b.html", "<p>none</p>")
++        out = io.StringIO()
++        with contextlib.redirect_stdout(out):
++            self.assertEqual(K.main([str(self.src), str(self.dst), "a.html", "b.html"]), 0)
++        n = len(self.masked(t))
++        self.assertEqual(out.getvalue(), f"script sha256 {OWN_SHA}\na.html\t{len(t)}\t{n}\tmasked, 6 replaced\n"
++                                         "b.html\t11\t11\tmasked, 0 replaced\n")
++        note = (self.dst / "MADE_UP_PAGES.txt").read_text()
++        self.assertTrue(note.startswith("MADE-UP PAGES"))
++        self.assertIn(OWN_SHA, note)
++        self.assertEqual((self.dst / "b.html").read_text(), "<p>none</p>")
++
++    def test_ordinary_long_names_do_not_cost_a_page(self):
++        for t in ("/static/images/lottery/numbers/current/index.html", "getElementsByClassName", "winning-numbers_table-Row",
++                  '<path d="M12 2l-10-10h38.5v-40H21.8c3-3 1-7z"/>', "window.__INITIAL_STATE__", 'd="l-10-10h399v-40H218c328"', "XMLHttpRequestUpload",
++                  "0f8fad5b-d9cb-469f-a165-70867728950e"):
++            with self.subTest(t):
++                self.assertEqual(re.sub("[0-9]", "0", t), self.masked(t))
++        h = base64.b64encode(bytes(range(48))).decode()
++        self.assertEqual(self.masked(f'integrity="sha384-{h}" x="y"'), 'integrity="sha000-0" x="y"')
++
++    def test_words_with_invisible_or_other_letters(self):
++        for t in ("se&shy;ven", "se&shyven", "se\u00adven", "se\u200bven", "se&#8203;ven", "se&ZeroWidthSpace;ven", "se&zwnj;ven",
++                  r"se\u200bven", "s&#x200b;even", "se\u034fven", "se\ufe0fven", "se\ufeffven", "\uff53\uff45\uff56\uff45\uff4e",
++                  "&sopf;&eopf;&vopf;&eopf;&nopf;", r"s\145ven", "\U0001d42c\U0001d41e\U0001d42f\U0001d41e\U0001d427", "se&amp;shy;ven"):
++            with self.subTest(ascii(t)):
++                self.assertEqual(self.masked(f"<p>{t}</p>"), "<p>zero</p>")
++        self.assertEqual(self.masked("&half; &frac12; &nbsp;&eacute;&lt;&amp;&quot; \xe9"), "0 0 &nbsp;&eacute;&lt;&amp;&quot; \xe9")
++
++    def test_a_second_look_guards_the_file(self):
++        self.put("a.html", TABLE)
++        with mock.patch.object(K, "_once", lambda t, done=None: t):
++            rc, out = self.run_it(self.src, self.dst, "a.html")
++        self.assertEqual((rc, self.copies()), (2, []))
++        self.assertEqual(out, f"a.html\t{len(TABLE)}\t0\tNOT WRITTEN: a digit or number word is left\n")
++
++
++class TestFiles(Base):
++    def test_refused_by_name(self):
++        self.put("p.gz", gzip.compress(TABLE.encode()))
++        self.put("z.html", b"\x28\xb5\x2f\xfd123")
++        self.put("latin.html", "caf\xe9 731".encode("latin-1"))
++        self.put("wide.html", TABLE.encode("utf-16"))
++        self.put("wide2.html", "a731".encode("utf-16-le"))
++        self.put("good.html", TABLE)
++        os.symlink(self.src / "good.html", self.src / "link.html")
++        os.mkfifo(self.src / "pipe")
++        (self.src / "dir").mkdir()
++        names = {"p.gz": "compressed", "z.html": "compressed", "latin.html": "not decodable",
++                 "wide.html": "not decodable", "wide2.html": "not decodable",
++                 "link.html": "cannot be read, or is a link", "absent": "cannot be read, or is a link",
++                 "pipe": "not a plain file", "dir": "not a plain file",
++                 "../saved/good.html": "not a file name", "..": "not a file name", "": "not a file name",
++                 "good.html": None}
++        old = signal.signal(signal.SIGALRM, lambda *a: self.fail("the pipe is waited for"))
++        signal.alarm(5)
++        try:
++            rc, out = self.run_it(self.src, self.dst, *names)
++        finally:
++            signal.alarm(0)
++            signal.signal(signal.SIGALRM, old)
++        self.assertEqual(rc, 2)
++        shown = {"../saved/good.html": "page_10.html", "..": "page_11", "": "page_12"}
++        for line, (n, why) in zip(out.splitlines(), names.items(), strict=True):
++            self.assertTrue(line.startswith(shown.get(n, n) + "\t"), line)
++            self.assertRegex(line, r"\tmasked, \d+ replaced\Z" if why is None else rf"\t0\tNOT WRITTEN: {why}\Z")
++        self.assertEqual(self.copies(), ["good.html"])
++        self.assertNotIn("731", out + self.err)
++
++    def test_a_name_that_is_not_plain_gets_a_safe_one(self):
++        """The old name is not printed (Beta R1, Q3: it can hold a value)."""
++        names = ["a.html", "p.php?date=2030-03-04&draw=731", ".hidden.html", "x=7,3,1.JSON", "-n.json", "a%20b.html", "caf\xe9.html"]
++        for n in names:
++            self.put(n, TABLE)
++        rc, out = self.run_it(self.src, self.dst, *names)
++        self.assertEqual(rc, 0)
++        safe = ["a.html", "page_02", "page_03.html", "page_04", "page_05.json", "page_06.html", "page_07.html"]
++        self.assertEqual(self.copies(), safe)
++        for line, s in zip(out.splitlines(), safe, strict=True):
++            self.assertRegex(line, rf"\A{re.escape(s)}\t\d+\t\d+\tmasked, \d+ replaced\Z")
++        for n in names[1:]:
++            self.assertNotIn(ascii(n)[1:-1], out + self.err)
++        self.assertEqual(sorted(os.listdir(self.src)), sorted(names))
++
++    def test_a_last_slash_is_taken(self):
++        self.put("a.html", TABLE)
++        self.assertEqual(self.run_it(f"{self.src}/", f"{self.dst}/", "a.html")[0], 0)
++        self.assertEqual(self.copies(), ["a.html"])
++        self.assertEqual(self.run_it(f"{self.src}/", f"{self.src}/in/", "a.html"), (2, ""))
++        self.assertEqual(self.run_it(f"{os.path.expanduser('~')}/", self.top / "n", "a.html"), (2, ""))
++
++    def test_folders(self):
++        self.put("a.html", TABLE)
++        made = self.top / "made"
++        made.mkdir()
++        link = self.top / "link"
++        os.symlink(self.src, link)
++        for s, d in ((self.src, made), (self.src, self.src / "in"), (self.src, self.src), ("saved", self.dst),
++                     (self.src, "masked"), (link, self.dst), (self.src, link / "x"), ("/", self.dst),
++                     ("", self.dst), (self.src, ""), (self.top / "no", self.dst), (self.src, "/"),
++                     (os.path.expanduser("~"), self.dst), (f"{self.src}/../saved", self.dst)):
++            with self.subTest(s=str(s), d=str(d)):
++                rc, out = self.run_it(s, d, "a.html")
++                self.assertEqual((rc, out), (2, ""))
++                self.assertIn("REFUSED", self.err)
++        self.assertEqual(sorted(os.listdir(self.top)), ["link", "made", "saved"])
++        self.assertEqual((os.listdir(made), os.listdir(self.src)), ([], ["a.html"]))
++
++    def test_a_copy_is_never_written_over(self):
++        self.put("a.html", TABLE)
++        rc, out = self.run_it(self.src, self.dst, "a.html", "a.html")
++        self.assertEqual(rc, 2)
++        self.assertTrue(out.splitlines()[1].endswith("\t0\tWRITE FAILED"))
++        self.assertEqual(numbers_left((self.dst / "a.html").read_text()), [])
++
++    def test_a_fault_shows_no_content(self):
++        self.put("a.html", TABLE)
++        with mock.patch.object(K, "mask", side_effect=ValueError("731")):
++            rc, out = self.run_it(self.src, self.dst, "a.html")
++        self.assertEqual((rc, out, self.err), (2, "", "FAILED: ValueError\n"))
++
++    def test_as_a_command(self):
++        self.put("a.html", TABLE)
++        p = subprocess.run([sys.executable, "-I", str(SCRIPT), str(self.src), str(self.dst), "a.html"],
++                           capture_output=True, text=True, cwd=self.top)
++        self.assertEqual((p.returncode, p.stderr), (0, ""))
++        self.assertRegex(p.stdout, r"\Ascript sha256 [0-9a-f]{64}\na\.html\t\d+\t\d+\tmasked, \d+ replaced\n\Z")
++        p = subprocess.run([sys.executable, "-I", str(SCRIPT), str(self.src)], capture_output=True, text=True)
++        self.assertEqual((p.returncode, p.stdout), (2, ""))
++
++
++class TestAddresses(Base):
++    def test_only_the_address_column(self):
++        log = self.top / "log.txt"
++        log.write_text("2030-03-04T10:00:00Z 200 https://a.example/x/2030?y=1 48211 seven\n"
++                       "https://b.example/\t200\n\n"
++                       "200,https://c.example/p,731\n"                       # one glued column
++                       "https://d.example/1 -> https://d.example/2\n"        # two addresses
++                       "result 731 seven\n"
++                       "url=https://e.example/ 731\n")
++        rc, out = self.run_it("--addresses", log)
++        # the path is needed for the settings; what follows the `?` can hold a value (N4)
++        self.assertEqual((rc, out), (0, "https://a.example/x/2030?...\nhttps://b.example/\n"))
++        self.assertEqual(self.err, "lines of another form, left out: 4\n")
++
++    def test_a_link_is_not_followed(self):
++        (self.top / "log.txt").write_text("https://a.example/ 200\n")
++        os.symlink(self.top / "log.txt", self.top / "l")
++        rc, out = self.run_it("--addresses", self.top / "l")
++        self.assertEqual((rc, out), (2, ""))
++        os.symlink(self.top, self.src / "above")                # nor one in a folder above it
++        self.assertEqual(self.run_it("--addresses", self.src / "above/log.txt"), (2, ""))
++
++
++def stat_mode(p):
++    return os.stat(p).st_mode & 0o777
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=1)
+diff --git a/tests/test_scraper_transport_adapter.py b/tests/test_scraper_transport_adapter.py
+new file mode 100644
+index 0000000..46b4ed1
+--- /dev/null
++++ b/tests/test_scraper_transport_adapter.py
+@@ -0,0 +1,573 @@
++#!/usr/bin/env python3
++"""Tests of utils/scraper_transport_adapter.py and of its place in daily3_scraper.py: the scraper
++against the real FetchRun. Everything is made up and lies in a temporary folder (the Base of
++tests/test_scraper_u4.py); the sender is a stand-in, and the real one ends the test if called."""
++import contextlib
++import io
++import json
++import sys
++import unittest
++from datetime import datetime, timezone
++from pathlib import Path
++from unittest import mock
++
++sys.dont_write_bytecode = True
++sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
++
++import daily3_scraper as X                                      # noqa: E402
++import test_scraper_u4 as U                                     # noqa: E402
++from test_scraper_u4 import COR, D, E, EXT, HOSTS, M, NET, O, PATHS, at  # noqa: E402
++from utils import scraper_config as C                           # noqa: E402
++from utils import scraper_fetch_transport as T                  # noqa: E402
++from utils import scraper_sources as S                          # noqa: E402
++from utils import scraper_transport_adapter as A                # noqa: E402
++
++ROBOTS = "/robots.txt"
++LIMITS = {"user_agent": "made-up", "min_gap_seconds": 7, "run_request_cap": 21, "host_request_cap": 11,
++          "timeout_seconds": 12, "max_retries": 2, "backoff_start_seconds": 6,
++          "backoff_ceiling_seconds": 50, "retry_after_limit_seconds": 110, "max_page_bytes": 1000,
++          "request_deadline_seconds": 31, "crawl_delay_limit_seconds": 55,
++          "requests_at_once_per_host": 1}
++NAMES = {"user_agent": "user_agent", "min_gap_seconds": "per_host_gap_seconds",
++         "run_request_cap": "run_request_cap", "host_request_cap": "host_request_cap",
++         "timeout_seconds": "timeout_seconds", "max_retries": "max_retries",
++         "backoff_start_seconds": "backoff_start_seconds",
++         "backoff_ceiling_seconds": "backoff_ceiling_seconds",
++         "retry_after_limit_seconds": "retry_after_limit_seconds",
++         "max_page_bytes": "max_body_bytes", "request_deadline_seconds": "request_deadline_seconds",
++         "crawl_delay_limit_seconds": "crawl_delay_limit_seconds"}
++
++
++class FakeClock:
++    """The transport's clock over the clock of the scraper's tests."""
++
++    def __init__(self, clock):
++        self.clock = clock
++
++    def monotonic(self):
++        return float(self.clock.t)
++
++    def utc_now(self):
++        return datetime.fromtimestamp(self.clock.t, timezone.utc)
++
++
++class Site:
++    """The stand-in sender. An answer is bytes (200), a status, (status, headers, body), an
++    exception, or a list of these, one for each request to that address."""
++
++    def __init__(self, clock, pages):
++        self.clock, self.pages, self.sent = clock, dict(pages), []
++
++    def __call__(self, host, path, agent, timeout, max_bytes, deadline):
++        self.sent.append((host, path, self.clock.t))
++        self.args = (agent, timeout, max_bytes, deadline)
++        x = self.pages.get((host, path), 404)
++        if isinstance(x, list):
++            x = x.pop(0) if len(x) > 1 else x[0]
++        self.clock.t += 1
++        if isinstance(x, BaseException):
++            raise x
++        status, head, body = x if isinstance(x, tuple) else (x, (), b"") if isinstance(x, int) \
++            else (200, (), x)
++        return T.SendResponse(status, tuple(head), body)
++
++    def asked(self, host=None):
++        return [(h, p) for h, p, _ in self.sent if host in (None, h)]
++
++
++class Base(U.Base):
++    def setUp(self):
++        super().setUp()
++        p = mock.patch.object(T.HttpsSender, "__call__", side_effect=U.NoNet("the real sender"))
++        self.real = p.start()
++        self.addCleanup(p.stop)
++
++    def tearDown(self):
++        self.assertEqual(self.real.call_count, 0)
++
++    def go(self, *args, pages=None, cfg=None):
++        self.site = Site(self.clock, {**self.pages, **(pages or {})})
++        ad = A.TransportAdapter(send=self.site, clock=FakeClock(self.clock), sleep=self.clock.sleep)
++        return self.run_it(*args, transport=ad, cfg=cfg)
++
++    def log(self, dry=False):
++        text = (self.runs(dry)[-1] / "request_log.jsonl").read_text()
++        return [json.loads(x) for x in text.splitlines()]
++
++    def outcomes(self):
++        return {(p["source"], i): p["outcome"] for i, p in enumerate(self.report()["pages"])}
++
++    def details(self):
++        return [p["detail"] for p in self.report()["pages"]]
++
++
++class TestMappings(Base):
++    def run_of(self, answers, **limits):
++        self.site = Site(self.clock, answers)
++        ad = A.TransportAdapter(self.site, FakeClock(self.clock), self.clock.sleep)
++        return ad.open_run({**LIMITS, **limits}, tuple(k for k in answers if k[1] != ROBOTS))
++
++    def test_each_setting_by_name_and_value(self):
++        got = A.fetch_settings(LIMITS, (("a.example", "/x"), ("b.example", "/y")))
++        for k, name in NAMES.items():
++            self.assertEqual(getattr(got, name), LIMITS[k], k)
++        self.assertEqual(got.allowed_pages, (T.AllowedPage("a.example", "/x"), T.AllowedPage("b.example", "/y")))
++        self.assertEqual(len(NAMES) + 1, len(T.FetchSettings.__dataclass_fields__))
++        cfg = self.config()
++        self.assertEqual(set(cfg["limits"]), set(LIMITS))        # no setting is left behind
++
++    def test_the_sender_gets_the_settings(self):
++        self.run_of({("a.example", "/x"): b"p"}).fetch("a.example", "/x")
++        self.assertEqual(self.site.args, ("made-up", 12.0, 1000, 31.0))
++
++    def test_a_page(self):
++        run = self.run_of({("a.example", "/x"): b"body"})
++        t0 = self.clock.t
++        got = run.fetch("a.example", "/x")
++        # robots at t0 (1 s), 7 s gap, the page at t0 + 8: that request's time, not the end
++        self.assertEqual((got.ok, got.request_time, got.body, got.code), (True, t0 + 8, b"body", None))
++        self.assertTrue(S.good_time(got.request_time, t0, self.clock.t))
++        self.assertEqual(run.records(), [
++            {"host": "a.example", "path": ROBOTS, "status": 404, "time": t0, "bytes": 0},
++            {"host": "a.example", "path": "/x", "status": 200, "time": t0 + 8, "bytes": 4}])
++
++    def test_each_failure_is_an_outcome(self):
++        at_page = ("a.example", "/x")
++        for answer, code in ((404, T.BAD_STATUS), (T.SendTLSError(), T.TLS_ERROR),
++                             (T.SendBodyTooLarge(bytes_received=1001), T.BODY_TOO_LARGE),
++                             (b"x" * 1001, T.BODY_TOO_LARGE), (RuntimeError("731"), T.SEND_FAILED),
++                             (T.SendDeadlineExceeded(), T.REQUEST_TOO_LONG),
++                             ((302, (("Location", "/z"),), b""), T.REDIRECT_NOT_LISTED)):
++            with self.subTest(code, a=str(type(answer))):
++                run, t0 = self.run_of({at_page: answer}), self.clock.t
++                got = run.fetch(*at_page)
++                self.assertEqual((got.ok, got.body, got.code), (False, None, code))
++                self.assertEqual(got.request_time, t0 + 8)       # of the request that failed
++                self.assertRegex(got.code, S._CODE_RE)
++        self.assertEqual([r["bytes"] for r in run.records()], [0, 0])
++
++    def test_the_same_path_on_another_host_is_another_page(self):
++        run = self.run_of({("a.example", "/x"): (302, (("Location", "https://b.example/x"),), b""),
++                           ("b.example", "/x"): b"p"})
++        got = run.fetch("a.example", "/x")
++        self.assertEqual((got.ok, got.body, got.code), (False, None, A.REDIRECTED))
++        self.assertEqual(got.request_time, run.records()[-1]["time"])
++        self.assertTrue(run.fetch("b.example", "/x").ok)
++
++    def test_a_failure_without_a_request_has_the_time_of_now(self):
++        run = self.run_of({("a.example", "/x"): b"p", ("a.example", "/y"): b"p"}, host_request_cap=2)
++        run.fetch("a.example", "/x")
++        self.clock.t += 100
++        got = run.fetch("a.example", "/y")
++        self.assertEqual((got.code, got.request_time), (T.HOST_CAP_REACHED, self.clock.t))
++        self.assertEqual(run.fetch("c.example", "/x").code, T.NOT_LISTED)
++        self.assertEqual(len(run.records()), 2)
++
++    def test_a_refused_setting_is_a_config_error_without_a_chain(self):
++        with self.assertRaises(C.ConfigError) as cm:
++            self.run_of({("a.example", "/x"): b"p"}, user_agent="a#b")
++        self.assertEqual(cm.exception.problems, ("transport.INVALID_USER_AGENT",))
++        self.assertIsNone(cm.exception.__context__)
++
++    def test_the_defaults_are_the_real_parts(self):
++        with mock.patch.object(T, "open_fetch_run") as m:
++            A.TransportAdapter().open_run(LIMITS, (("a.example", "/x"),))
++        kw = m.call_args.kwargs
++        with self.assertRaises(U.NoNet):                        # the real sender, stopped by setUp
++            kw["send"]("a.example", "/x")
++        self.real.reset_mock()
++        self.assertIs(type(kw["clock"]), T.SystemClock)
++        self.assertIs(A.TransportAdapter()._sleep, A.time.sleep)
++
++
++class TestNothingSent(Base):
++    def command(self, *args):
++        out = io.StringIO()
++        with contextlib.redirect_stdout(out), mock.patch.object(X, "REPO", self.root):
++            rc = X.main(["--root", str(self.root), *args])       # no env: as on the command line
++        return rc, out.getvalue()
++
++    def test_every_command_with_the_committed_settings(self):
++        cfg = U.ROOT / X.CONFIG_REL
++        before = self.files()
++        for args, want, text in (
++                ([], 0, "[dry-run] PLAN_ONLY: 0 page(s); nothing is fetched. Not set: "),
++                (["--withhold", NET], 0, "[dry-run] PLAN_ONLY"),
++                (["--stage"], 2, "[scraper] SETTINGS_NOT_SET: "),
++                (["--json"], 2, "[scraper] OLD_OPTION_REFUSED"), (["--nope"], 2, "[scraper] BAD_OPTION"),
++                (["--compare", str(self.root)], 2, "[scraper] REPORT_NOT_READ")):
++            with self.subTest(args):
++                rc, out = self.command("--config", str(cfg), *args)
++                self.assertEqual(rc, want)
++                self.assertTrue(out.startswith(text), out)
++                if "Not set" in text or "SETTINGS" in text:
++                    self.assertIn("limits.user_agent", out)
++        self.assertEqual(self.files(), before)
++
++    def test_committed_values(self):
++        o = json.loads((U.ROOT / X.CONFIG_REL).read_text())
++        lim = o["limits"]
++        self.assertEqual([lim[k] for k in C.RULED_WAITS], [5, 60, 120, 60])
++        self.assertEqual([lim[k] for k in (*C.UNSET_LIMITS, "user_agent")], [None] * 6)
++        self.assertEqual({(v["host"], len(v["pages"])) for v in o["sources"].values()}, {(None, 0)})
++        self.assertEqual(o["stage_image_look_seconds"], 900)
++
++    def test_main_hands_the_adapter_over(self):
++        """The run gets the real adapter and no stager; its go() is not called here."""
++        (self.root / "c.json").write_text(json.dumps(self.config()))
++        seen = []
++
++        class Run(X.Run):
++            def go(self):
++                seen.append(self.env)
++                return 0
++        with mock.patch.object(X, "Run", Run):
++            self.assertEqual(self.command("--config", str(self.root / "c.json"))[0], 0)
++        self.assertIs(type(seen[0].transport), A.TransportAdapter)
++        self.assertIsNone(seen[0].stager)
++        # so --stage still stops there
++        rc, out = self.command("--config", str(self.root / "c.json"), "--stage")
++        self.assertEqual((rc, out), (2, "[scraper] STAGER_NOT_LANDED\n"))
++
++    def test_a_setting_the_transport_refuses_leaves_no_intent_line(self):
++        def path(c):
++            c["sources"][NET]["pages"][0]["path"] = "//x/y"
++
++        def agent(c):
++            c["limits"]["user_agent"] = "caf\xe9"
++
++        def backoff(c):
++            c["limits"].update(max_retries=1, backoff_start_seconds=20, backoff_ceiling_seconds=10)
++
++        def host(c):
++            c["sources"][NET]["host"] = "1.2.3.4"
++        for change, code in ((path, T.INVALID_PATH), (agent, T.INVALID_USER_AGENT),
++                             (backoff, T.INVALID_BACKOFF), (host, T.INVALID_HOST)):
++            for args in ([], ["--stage"]):
++                with self.subTest(code, args=args):
++                    cfg = self.config()
++                    change(cfg)
++                    self.assertEqual(self.go(*args, cfg=cfg), 2)
++                    self.assertEqual(self.out.getvalue().splitlines()[-1],
++                                     f"[scraper] CONFIG_REFUSED: transport.{code}")
++                    self.assertEqual(self.site.sent, [])
++                    self.assertFalse((self.root / "predictions").exists())
++                    self.assertFalse((self.root / "data").exists())
++
++
++    def test_the_second_retry_cannot_be_shortened(self):
++        """Beta R1, Q4: with a ceiling of 5 the second retry waited 5 s, not 10."""
++        for start, ceiling, retries, ok in ((5, 9, 2, False), (30, 59, 2, False), (5, 10, 2, True),
++                                            (5, 5, 1, True)):
++            with self.subTest(start=start, ceiling=ceiling, retries=retries):
++                cfg = self.config()
++                cfg["limits"].update(backoff_start_seconds=start, backoff_ceiling_seconds=ceiling, max_retries=retries)
++                if ok:
++                    C.parse_config(json.dumps(cfg).encode())
++                    continue
++                with self.assertRaises(C.ConfigError) as cm:
++                    C.parse_config(json.dumps(cfg).encode())
++                self.assertEqual(cm.exception.problems, ("limits.backoff_ceiling_seconds",))
++
++    def test_the_preview_shows_the_limits(self):
++        """Beta R1, Q4: what is asked for, how often and how fast, before the first real read."""
++        cfg = self.config()
++        cfg["limits"].update(user_agent=None, host_request_cap=None, backoff_start_seconds=7)
++        self.assertEqual(self.go(cfg=cfg), 0)
++        lines = self.out.getvalue().splitlines()
++        for want in ("run_request_cap: 20", "host_request_cap: NOT SET", "timeout_seconds: 10",
++                     "request_deadline_seconds: 30", "min_gap_seconds: 5", "max_retries: 2",
++                     "retry_after_limit_seconds: 120", "crawl_delay_limit_seconds: 60", "user_agent: NOT SET"):
++            self.assertIn("[dry-run]   limits." + want, lines)
++        self.assertEqual(len([x for x in lines if "limits." in x[:20]]), len(cfg["limits"]))
++        self.assertEqual(lines[-1], "[dry-run]   waits before a retry, in seconds: 7, then 14")
++        self.assertEqual(self.site.sent, [])
++        cfg["limits"].update(user_agent="made-up text")
++        self.assertEqual(self.go(cfg=cfg), 0)
++        self.assertIn("[dry-run]   limits.user_agent: set", self.out.getvalue().splitlines())
++        self.assertNotIn("made-up text", self.out.getvalue())
++
++
++class TestWaitsAcrossRuns(Base):
++    """Beta R1, Q4: a second run forgot what the site had asked of the first."""
++    SLOW = {(HOSTS[O], ROBOTS): b"User-agent: *\nCrawl-delay: 60\n"}
++
++    def setUp(self):
++        super().setUp()
++        self.file = self.root / "data/dataset_staging/marks/host_waits.json"
++
++    def pause(self, host=HOSTS[O], pages=None):
++        """Seconds between the end of the last request to the host and its first in a new run."""
++        end = [t for h, _, t in self.site.sent if h == host][-1] + 1
++        self.assertEqual(self.go(pages=self.SLOW if pages is None else pages), 0)
++        return [t for h, _, t in self.site.sent if h == host][0] - end
++
++    def test_a_crawl_delay_holds_for_the_next_run(self):
++        self.assertEqual(self.go(pages=self.SLOW), 0)
++        self.assertEqual(self.pause(), 60)
++        self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
++        end = [t for h, _, t in self.site.sent if h == HOSTS[O]][-1] + 1
++        self.assertEqual(self.go("--stage", pages=self.SLOW), 0)       # a stage shares the file
++        self.assertEqual([t for h, _, t in self.site.sent if h == HOSTS[O]][0] - end, 60)
++
++    def test_a_run_killed_inside_a_request_keeps_the_wait(self):
++        """Read s852a: the next run asked the same site 0 s after the killed request was sent."""
++        class Killed(BaseException):
++            pass
++        k, real = (HOSTS[O], PATHS[O]), A.G.write_durable
++
++        def write(path, data, *a):                  # nothing reaches the disk after the kill
++            if self.dead:
++                raise Killed
++            return real(path, data, *a)
++
++        def killed(site, host, path, *a):
++            if (host, path) == k:
++                self.dead, self.sent_at = True, self.clock.t
++                raise Killed
++            return answer(site, host, path, *a)
++        self.dead, answer = False, Site.__call__
++        with mock.patch.object(Site, "__call__", killed), mock.patch.object(A.G, "write_durable", write), \
++                self.assertRaises(Killed):
++            self.go(pages=self.SLOW)
++        self.dead = False
++        self.assertEqual(self.go(pages=self.SLOW), 0)
++        self.assertEqual([t for h, _, t in self.site.sent if h == HOSTS[O]][0] - self.sent_at, 60)
++
++    def test_a_run_cap_of_one_keeps_the_gap(self):
++        self.cfg["limits"]["run_request_cap"] = 1
++        self.assertEqual(self.go(pages={}), 0)
++        self.assertEqual((self.pause(pages={}), self.pause(pages={})), (5, 5))
++        self.assertEqual(self.pause(), 5)                       # its crawl delay is read here
++        self.assertEqual((self.pause(), len(self.site.sent)), (60, 1))
++
++    def test_an_open_retry_after_holds(self):
++        for asked, kept in (("100", 100), ("999", 120)):        # longer than the limit: the limit
++            with self.subTest(asked):
++                self.file.unlink(missing_ok=True)
++                self.cfg["limits"]["max_retries"] = 0
++                late = {(HOSTS[EXT], PATHS[EXT]): (429, (("Retry-After", asked),), b"")}
++                self.assertEqual(self.go(pages=late), 0)
++                self.assertEqual(self.pause(HOSTS[EXT], {}), kept)
++
++    def test_a_crawl_delay_above_the_limit_holds_as_the_limit(self):
++        slow = {(HOSTS[EXT], ROBOTS): b"User-agent: *\nCrawl-delay: 900\n"}
++        self.assertEqual(self.go(pages=slow), 0)
++        self.assertEqual(self.pause(HOSTS[EXT], slow), 60)
++
++    def test_missing_unreadable_and_a_clock_set_back(self):
++        def first(text):
++            if text is None:
++                self.file.unlink(missing_ok=True)
++            else:
++                self.file.write_text(text)
++            t0 = self.clock.t
++            self.assertEqual(self.go(), 0)
++            return self.site.sent[0][2] - t0
++        self.assertEqual(first(None), 0)
++        good = {"schema": A._HostWaits.SCHEMA}
++        for text in ("", "{", "[]", "{}", "[" * 100000, json.dumps(good), json.dumps({**good, "until": {HOSTS[O]: "x"}}),
++                     json.dumps({**good, "until": {HOSTS[O]: float("nan")}}), json.dumps({**good, "until": {HOSTS[O]: 10**400}}),
++                     json.dumps({**good, "until": {HOSTS[O]: self.clock.t + 10**7}})):
++            with self.subTest(text[:80]):
++                self.assertEqual(first(text), 120)
++        self.assertEqual(first(json.dumps({**good, "until": {HOSTS[O]: self.clock.t - 1}})), 0)
++
++    def test_a_wait_is_on_disk_before_it_is_waited_for(self):
++        k = (HOSTS[O], PATHS[O])
++        seen = []
++        self.clock.on_sleep = lambda c: seen.append(json.loads(self.file.read_text())["until"].get(HOSTS[O]))
++        self.go(pages={k: [(429, (("Retry-After", "90"),), b""), self.pages[k]]})
++        self.assertIn([t for h, p, t in self.site.sent if (h, p) == k][1], seen)
++
++    def test_a_file_that_cannot_be_written_asks_nothing(self):
++        self.file.mkdir(parents=True)
++        self.assertEqual(self.go(), 4)
++        self.assertEqual((self.site.sent, self.known()), ([], []))
++
++
++class TestOnlyThisRunsPages(Base):
++    def test_a_redirect_reaches_no_withheld_or_not_due_source(self):
++        """Beta R1, Q4: lotteryextreme was asked, robots.txt and page, though withheld or not due."""
++        to_ext = {(HOSTS[NET], PATHS[NET]): (302, (("Location", f"https://{HOSTS[EXT]}{PATHS[EXT]}"),), b""),
++                  (HOSTS[COR], ROBOTS): (302, (("Location", f"https://{HOSTS[EXT]}{ROBOTS}"),), b"")}
++        self.clock.t = at(M(3), 3600)                           # before the 24-hour wait
++        self.assertEqual(self.go(pages=to_ext), 0)
++        self.assertEqual(self.site.asked(HOSTS[EXT]), [])
++        self.assertNotIn(EXT, {p["source"] for p in self.report(dry=True)["pages"]})
++        self.clock.t = at(E(4), 1800)
++        self.assertEqual(self.go("--withhold", EXT, pages=to_ext), 0)
++        self.assertEqual(self.site.asked(HOSTS[EXT]), [])
++        rep = {p["source"]: p["detail"] for p in self.report(dry=True)["pages"]}
++        self.assertEqual((rep[NET], rep[COR], rep[EXT]),
++                         (T.REDIRECT_NOT_LISTED, T.ROBOTS_UNREADABLE, "WITHHELD"))
++
++
++class TestCommandWithBoth(U.RealStage):
++    def test_the_real_transport_and_the_real_stage_reach_one_run(self):
++        """main() as the command line calls it: only the sender, the clock and the output are stand-ins."""
++        (self.root / "configs").mkdir()                          # the real stage reads them there too
++        (self.root / X.CONFIG_REL).write_text(json.dumps(self.config()))
++        site, real_env, envs, text = Site(self.clock, self.pages), X.Env, [], io.StringIO()
++        adapter = A.TransportAdapter(send=site, clock=FakeClock(self.clock), sleep=self.clock.sleep)
++
++        def env(**given):
++            envs.append(real_env(now=self.clock, sleep=self.clock.sleep, out=text, **given))
++            return envs[-1]
++        with mock.patch.object(X, "Env", env), mock.patch.object(X, "REPO", self.made_up_repo()), \
++                mock.patch.object(A, "TransportAdapter", lambda: adapter), \
++                mock.patch.object(T.HttpsSender, "__call__", side_effect=U.NoNet("the real sender")) as real, \
++                contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
++            rc = X.main(["--root", str(self.root), "--stage"])
++        self.assertEqual((rc, real.call_count, len(site.sent)), (0, 0, 9), text.getvalue())
++        self.assertIs(envs[0].transport, adapter)
++        self.assertIs(type(envs[0].stager), U.SR.RealStager)
++        self.assertEqual(set(X.read_authority(self.root)["newest"]), set(U.STORED + self.ALL))
++
++
++class TestScraperOnTheRealRun(Base):
++    def test_a_good_stage(self):
++        self.assertEqual(self.go("--stage"), 0)
++        self.assertEqual(self.staged(), [E(3), M(3), E(4), M(4)])
++        self.assertEqual(self.details(), [None] * 5)
++        # one robots read for each host, then its pages, in the order of the plan
++        self.assertEqual(self.site.asked(), [
++            (HOSTS[O], ROBOTS), (HOSTS[O], PATHS[O]), (HOSTS[NET], ROBOTS), (HOSTS[NET], PATHS[NET]),
++            (HOSTS[COR], ROBOTS), (HOSTS[COR], PATHS[COR] + "/midday"),
++            (HOSTS[COR], PATHS[COR] + "/evening"), (HOSTS[EXT], ROBOTS), (HOSTS[EXT], PATHS[EXT])])
++        # the log: one row for each request sent, in order, with its time
++        log = self.log()
++        self.assertEqual([(r["host"], r["path"], r["time"]) for r in log], self.site.sent)
++        self.assertEqual([r["status"] for r in log], [404, 200] * 3 + [200, 404, 200])
++        self.assertEqual([r["bytes"] for r in log if r["path"] != ROBOTS],
++                         [len(self.pages[k]) for k in self.site.asked() if k[1] != ROBOTS])
++        self.assertEqual(self.report("run_report")["requests"], 9)
++
++    def test_gap(self):
++        self.go("--stage")
++        for h in HOSTS.values():
++            t = [x[2] for x in self.site.sent if x[0] == h]
++            self.assertTrue(all(b - a == 6 for a, b in zip(t, t[1:])), t)   # 1 s answer, 5 s gap
++
++    def test_request_time_is_the_pages_own(self):
++        got = []
++        real = D.decide
++        with mock.patch.object(D, "decide", lambda i: got.append(i) or real(i)):
++            self.go("--stage")
++        self.assertEqual([u.request_time for u in got[0].units],
++                         [t for _, p, t in self.site.sent if p != ROBOTS])
++
++    def test_run_cap(self):
++        self.cfg["limits"]["run_request_cap"] = 4
++        self.assertEqual(self.go("--stage"), 0)
++        self.assertEqual(len(self.site.sent), 4)
++        self.assertEqual(self.details(), [None, None] + [T.RUN_CAP_REACHED] * 3)
++        self.assertEqual(len(self.log()), 4)
++
++    def test_host_cap(self):
++        self.cfg["limits"]["host_request_cap"] = 2
++        self.assertEqual(self.go("--stage"), 0)
++        self.assertEqual(self.details(), [None, None, None, T.HOST_CAP_REACHED, None])
++
++    def test_robots(self):
++        self.go("--stage", pages={(HOSTS[NET], ROBOTS): b"User-agent: *\nDisallow: /daily-3\n",
++                                  (HOSTS[COR], ROBOTS): b"User-agent: *\nCrawl-delay: 20\n",
++                                  (HOSTS[EXT], ROBOTS): b"User-agent: *\nCrawl-delay: 61\n"})
++        self.assertEqual(self.details(), [None, T.ROBOTS_DISALLOWED, None, None, T.CRAWL_DELAY_TOO_LONG])
++        self.assertEqual(self.site.asked(HOSTS[NET]) + self.site.asked(HOSTS[EXT]),
++                         [(HOSTS[NET], ROBOTS), (HOSTS[EXT], ROBOTS)])
++        t = [x[2] for x in self.site.sent if x[0] == HOSTS[COR]]
++        self.assertEqual([b - a for a, b in zip(t, t[1:])], [21, 21])
++
++    def test_redirect_out_of_the_list(self):
++        self.go("--stage", pages={(HOSTS[NET], PATHS[NET]): (302, (("Location", "/other"),), b"")})
++        self.assertEqual(self.details(), [None, T.REDIRECT_NOT_LISTED, None, None, None])
++        self.assertNotIn("/other", json.dumps(self.log()))
++        self.assertNotIn((HOSTS[NET], "/other"), self.site.asked())
++
++    def test_redirect_to_another_listed_page_is_a_page_failure(self):
++        """The page that answered is another one: it is not read under the name that was asked."""
++        mid, eve = PATHS[COR] + "/midday", PATHS[COR] + "/evening"
++        self.assertEqual(self.go("--stage", pages={(HOSTS[COR], mid): (302, (("Location", eve),), b"")}), 0)
++        self.assertEqual(self.details(), [None, None, A.REDIRECTED, None, None])
++        self.assertEqual(self.notices(), [])                    # no false BACKUP_DIFFERS
++        self.assertEqual(self.staged(), [E(3), M(3), E(4), M(4)])
++        self.assertEqual([r["path"] for r in self.log() if r["host"] == HOSTS[COR]],
++                         [ROBOTS, mid, eve, eve])                # the log shows what was sent
++
++    def test_two_sites_that_redirect_midday_to_evening_stage_nothing(self):
++        """Attack l150a, B1 case E: two sites agreed on a wrong value, and it was staged."""
++        self.clock.t = at(E(4), 2 * 86400)
++        self.cfg["sources"][NET]["pages"] = [
++            {"path": f"{PATHS[NET]}/{s}", "from": "2030-01-01", "to": None, "session": s} for s in D.SESSIONS]
++        for s in D.SESSIONS:
++            self.pages[(HOSTS[NET], f"{PATHS[NET]}/{s}")] = self.pages[(HOSTS[COR], f"{PATHS[COR]}/{s}")]
++        bad = {(HOSTS[O], PATHS[O]): 403}
++        with mock.patch.dict(S.PARSERS, {NET: S.PARSERS[COR]}):
++            for src in (NET, COR):
++                bad[(HOSTS[src], PATHS[src] + "/midday")] = (302, (("Location", PATHS[src] + "/evening"),), b"")
++            self.assertEqual(self.go("--stage", pages=bad), 0)
++        self.assertEqual(self.details().count(A.REDIRECTED), 2)
++        self.assertEqual([c for c in self.stager.calls if c.rows], [])
++
++    def test_a_program_fault_is_no_page_failure(self):
++        """Only the transport's own coded errors are outcomes; anything else stops the run."""
++        with mock.patch.object(T.FetchRun, "fetch", side_effect=RuntimeError("SECRET-731")):
++            self.assertEqual(self.go("--stage"), 4)
++        self.assertEqual(self.report("run_report")["code"], "INTAKE_ABORTED")
++        self.assertNotIn("SECRET", self.out.getvalue() + json.dumps(self.report("run_report")))
++
++    def test_error_status_and_size(self):
++        self.cfg["limits"]["max_page_bytes"] = 2000
++        self.go("--stage", pages={(HOSTS[NET], PATHS[NET]): 403, (HOSTS[EXT], PATHS[EXT]): b"7" * 2001})
++        self.assertEqual(self.details(), [None, T.BAD_STATUS, None, None, T.BODY_TOO_LARGE])
++        self.assertEqual(len(self.site.asked(HOSTS[NET])), 2)    # neither is asked again
++        self.assertEqual(len(self.site.asked(HOSTS[EXT])), 2)
++        self.assertEqual([(r["status"], r["bytes"]) for r in self.log() if r["path"] == PATHS[EXT]],
++                         [(403, 0), (None, 2001)])               # NET and EXT share the path text
++
++    def test_retry_and_its_waits(self):
++        k = (HOSTS[NET], PATHS[NET])
++        self.go("--stage", pages={k: [503, T.SendTimeout(), self.pages[k]]})
++        self.assertEqual(self.details(), [None] * 5)
++        t = [x[2] for x in self.site.sent if x[:2] == k]
++        self.assertEqual([b - a for a, b in zip(t, t[1:])], [6, 11])        # 5 s, then 10 s
++        self.assertEqual([r["status"] for r in self.log() if r["host"] == HOSTS[NET]], [404, 503, None, 200])
++
++    def test_retry_after(self):
++        net, ext = (HOSTS[NET], PATHS[NET]), (HOSTS[EXT], PATHS[EXT])
++        self.go("--stage", pages={net: [(429, (("Retry-After", "120"),), b""), self.pages[net]],
++                                  ext: (429, (("Retry-After", "121"),), b"")})
++        self.assertEqual(self.details(), [None] * 4 + [T.RETRY_AFTER_TOO_LONG])
++        t = [x[2] for x in self.site.sent if x[:2] == net]
++        self.assertEqual(t[1] - t[0], 121)
++        self.assertEqual(len(self.site.asked(HOSTS[EXT])), 2)
++
++    def test_a_closed_host_does_not_close_another(self):
++        k = (HOSTS[COR], PATHS[COR] + "/midday")
++        self.go("--stage", pages={k: (429, (("Retry-After", "999"),), b"")})
++        self.assertEqual(self.details(), [None, None] + [T.RETRY_AFTER_TOO_LONG] * 2 + [None])
++        self.assertEqual(self.site.asked(HOSTS[COR]), [(HOSTS[COR], ROBOTS), k])
++
++    def test_a_stop_in_between(self):
++        self.assertEqual(self.go("--stage", pages={(HOSTS[COR], ROBOTS): KeyboardInterrupt()}), 4)
++        rep = self.report("run_report")
++        self.assertEqual((rep["code"], rep["failed"]), ("INTAKE_ABORTED", True))
++        self.assertEqual([(r["host"], r["path"], r["time"]) for r in self.log()], self.site.sent)
++        self.assertEqual(len(self.site.sent), 5)
++        self.assertEqual(self.known_keys(), {})                  # the intent stays open
++        self.assertEqual({p.name for p in self.runs()[-1].iterdir()}, {"request_log.jsonl", "run_report.json"})
++
++    def test_a_dry_run_too(self):
++        self.assertEqual(self.go(), 0)
++        self.assertEqual([(r["host"], r["path"], r["time"]) for r in self.log(dry=True)], self.site.sent)
++        self.assertEqual(self.stager.calls, [])
++
++    def test_no_page_text_in_log_report_or_output(self):
++        self.go("--stage", pages={(HOSTS[NET], PATHS[NET]): RuntimeError("SECRET-731")})
++        self.assertEqual(self.details()[1], T.SEND_FAILED)
++        self.assertNotIn("SECRET", self.out.getvalue() + json.dumps([self.log(), self.report()]))
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=1)
+diff --git a/tests/test_scraper_u4.py b/tests/test_scraper_u4.py
+index 477a878..e1e6e9a 100644
+--- a/tests/test_scraper_u4.py
++++ b/tests/test_scraper_u4.py
+@@ -112,7 +112,7 @@ class Transport:
+         self.clock, self.pages, self.step = clock, pages, step
+         self.asked, self.opened, self.trace = [], [], trace
+ 
+-    def open_run(self, limits, allowed):
++    def open_run(self, limits, allowed, waits=None):
+         self.opened.append((limits, allowed))
+         self.run_allowed = set(allowed)
+         return self
+@@ -209,7 +209,7 @@ class Base(unittest.TestCase):
+         o = json.loads((ROOT / "configs/scraper_6p2.json").read_text())
+         o["stage_image_look_seconds"] = 60
+         o["limits"].update(run_request_cap=20, host_request_cap=10, timeout_seconds=10,
+-                           max_page_bytes=10**6, request_deadline_seconds=30)
++                           max_page_bytes=10**6, request_deadline_seconds=30, user_agent="made-up")
+         for s in D.SOURCES:
+             o["sources"][s].update(host=HOSTS[s], pages=[{
+                 "path": PATHS[s], "from": None if s == O else "2030-01-01",
+@@ -293,7 +293,7 @@ class TestOldPathAndDryRun(Base):
+         self.assertEqual(old.read_text(), "[1]")
+ 
+     def test_plan_only_until_limits_are_set(self):      # G-NO-NETWORK-TRIPS; REV9 15.1
+-        for k in C.UNSET_LIMITS:
++        for k in C.UNSET_LIMITS + ("user_agent",):
+             with self.subTest(k):
+                 cfg = self.config()
+                 cfg["limits"][k] = None
+@@ -355,16 +355,67 @@ class TestSettings(Base):                               # G-POLITE at the caller
+             for v in (None, 0, -1, "86400", 86400.0, True):
+                 with self.subTest(k, v=v):
+                     self.bad(self.config(**{k: v}))
+-        for k in C.UNSET_LIMITS + C.RULED_LIMITS:
++        for k in C.UNSET_LIMITS + C.RULED_LIMITS + tuple(C.RULED_WAITS):
+             for v in ("1", 0.5, -1, True):
+                 with self.subTest(k, v=v):
+                     cfg = self.config()
+                     cfg["limits"][k] = v
+                     self.bad(cfg)
++        for v in ("", " ", 1, True, ["a"]):
++            with self.subTest("user_agent", v=v):
++                cfg = self.config()
++                cfg["limits"]["user_agent"] = v
++                self.bad(cfg)
++        for k in self.cfg["limits"]:
++            with self.subTest(missing=k):
++                cfg = self.config()
++                del cfg["limits"][k]
++                self.bad(cfg)
+         self.bad(self.config(extra=1))
+ 
++    def test_every_bad_name_is_told(self):
++        def told(change):
++            cfg = self.config()
++            change(cfg)
++            self.bad(cfg)
++            line = self.out.getvalue().splitlines()[-1]
++            return line.removeprefix("[scraper] CONFIG_REFUSED: ").split(", ")
++
++        def older(c):                          # a file from before the transport, and one bad value
++            for k in (*C.RULED_WAITS, "user_agent"):
++                del c["limits"][k]
++            c["limits"]["min_gap_seconds"] = 1
++
++        def misspelt(c):
++            c["limits"]["user_agnet"] = c["limits"].pop("user_agent")
++            c["limits"]["max_page_bytes"] = "1"
++
++        def unknown(c):
++            c["limits"]["extra"] = c["limits"]["731 x"] = 1
++
++        def everywhere(c):
++            del c["stall_notice_seconds"], c["sources"][NET]["host"], c["sources"][O]["pages"][0]["to"]
++            c["more"] = c["sources"][COR]["pages"][0]["x"] = 1
++            c["limits"]["max_retries"] = 3
++
++        self.assertEqual(told(older), sorted(
++            ["limits.min_gap_seconds", "missing:limits.user_agent", *("missing:limits." + k for k in C.RULED_WAITS)]))
++        self.assertEqual(told(misspelt), ["limits.max_page_bytes", "missing:limits.user_agent", "unknown:limits.user_agnet"])
++        self.assertEqual(told(unknown), ["unknown:limits.?", "unknown:limits.extra"])
++        self.assertEqual(told(everywhere), [
++            "STALL_NOTICE_SECONDS_MISSING", "limits.max_retries", f"missing:sources.{NET}.host",
++            f"missing:sources.{O}.pages[0].to", "missing:stall_notice_seconds", "unknown:more",
++            f"unknown:sources.{COR}.pages[0].x"])
++        self.assertEqual(told(lambda c: c.pop("limits")), ["missing:limits"])
++        self.assertEqual(told(lambda c: c.update(limits=[])), ["limits"])
++
+     def test_ruled_limits_cannot_be_loosened(self):
+-        for k, v in (("min_gap_seconds", 4), ("max_retries", 3), ("requests_at_once_per_host", 2)):
++        for k, v in (("min_gap_seconds", 4), ("max_retries", 3), ("requests_at_once_per_host", 2),
++                     ("backoff_start_seconds", 4), ("backoff_start_seconds", 61),
++                     ("backoff_ceiling_seconds", 61), ("backoff_ceiling_seconds", 4),
++                     ("backoff_ceiling_seconds", 9), ("backoff_start_seconds", 31),
++                     ("retry_after_limit_seconds", 121), ("crawl_delay_limit_seconds", 61),
++                     ("crawl_delay_limit_seconds", None)):
+             cfg = self.config()
+             cfg["limits"][k] = v
+             self.bad(cfg)
+@@ -387,7 +438,8 @@ class TestSettings(Base):                               # G-POLITE at the caller
+         limits, allowed = self.tr.opened[0]
+         self.assertEqual(limits, self.cfg["limits"])
+         self.assertEqual(set(allowed), set(self.pages))
+-        self.assertEqual(len(self.tr.opened), 1)
++        # and again behind the plan, with the pages of this run
++        self.assertEqual(self.tr.opened[1:], [(limits, tuple(self.tr.asked))])
+ 
+     def test_step_record_names_every_file(self):
+         self.stage()
+@@ -2539,8 +2591,9 @@ class TestCommandGetsTheRealStage(RealStage):
+ 
+         def defaults(**given):
+             self.given = given
+-            self.envs.append(real_env(**{"now": self.clock, "sleep": self.clock.sleep, "out": self.out,
+-                                         "transport": self.tr if transport else None, **given}))
++            # main() gives the real transport (M1 item 4): the stand-in takes its place, always
++            self.envs.append(real_env(**{"now": self.clock, "sleep": self.clock.sleep, "out": self.out, **given,
++                                         "transport": self.tr if transport else None}))
+             return self.envs[-1]
+         with mock.patch.object(X, "Env", defaults), mock.patch.object(X, "REPO", self.repo), \
+                 contextlib.redirect_stdout(self.text), contextlib.redirect_stderr(self.text):
+diff --git a/utils/scraper_config.py b/utils/scraper_config.py
+index 0a1a8f6..be5df82 100644
+--- a/utils/scraper_config.py
++++ b/utils/scraper_config.py
+@@ -24,7 +24,13 @@ WAITS = ("official_late_notice_seconds", "official_late_repeat_seconds",
+ # limits that may still be null (the owner sets them after the dry run shows the page count)
+ UNSET_LIMITS = ("run_request_cap", "host_request_cap", "timeout_seconds", "max_page_bytes",
+                 "request_deadline_seconds")
++# "user_agent" (the text a site sees) stands in the limits too, and may still be null
+ RULED_LIMITS = ("requests_at_once_per_host", "min_gap_seconds", "max_retries")
++# owner 2026-12-22 9:25 and 11:15: the wait before a retry is 5 s, then 10 s, never above 60 s; a site
++# that asks for more than 120 s, or for a crawl delay above 60 s, is left alone for this run
++RULED_WAITS = {"backoff_start_seconds": (5, 60), "backoff_ceiling_seconds": (5, 60),
++               "retry_after_limit_seconds": (1, 120), "crawl_delay_limit_seconds": (1, 60)}
++LONGEST_WAIT = max(high for _, high in RULED_WAITS.values())
+ _TOP = {"schema", "schedule", "official_source", *WAITS, "stage_image_wait_notice_seconds",
+         "stage_image_look_seconds", "floor_log_changes_handled", "limits", "sources"}
+ _SOURCE_KEYS = {"host", "provenance", "pages"}
+@@ -34,6 +40,7 @@ _ENTRY_KEYS = {"date", "file", "remembered_length", "remembered_sha256", "accept
+ _HOST_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+", re.A)
+ _PATH_RE = re.compile(r"/[A-Za-z0-9._~/?=&-]*", re.A)
+ _SHA_RE = re.compile(r"[0-9a-f]{64}", re.A)
++_KEY_RE = re.compile(r"[A-Za-z_]{1,40}", re.A)
+ _NAME_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}", re.A)
+ 
+ 
+@@ -100,6 +107,15 @@ def _bad_constant(_):
+     raise ValueError
+ 
+ 
++def _names(got, want, where, bad):
++    """Name each missing and each unknown key of one part (an odd text only as `?`). Returns the
++    missing ones."""
++    gone = set(want) - set(got)
++    bad += [f"missing:{where}{k}" for k in gone]
++    bad += [f"unknown:{where}{k if _KEY_RE.fullmatch(k) else '?'}" for k in set(got) - set(want)]
++    return gone
++
++
+ def _check_pages(src, spec, bad):
+     pages = []
+     host = spec["host"]
+@@ -111,9 +127,11 @@ def _check_pages(src, spec, bad):
+         return pages
+     for i, p in enumerate(spec["pages"]):
+         where = f"sources.{src}.pages[{i}]"
+-        if type(p) is not dict or set(p) != _PAGE_KEYS:
++        if type(p) is not dict:
+             bad.append(where)
+             continue
++        if _names(p, _PAGE_KEYS, where + ".", bad):
++            continue
+         ok = type(p["path"]) is str and _PATH_RE.fullmatch(p["path"]) \
+             and (p["to"] is None or _day(p["to"])) \
+             and (p["session"] is None or p["session"] in D.SESSIONS) \
+@@ -152,11 +170,9 @@ def parse_config(raw: bytes) -> Config:
+         raise ConfigError(["not_json"]) from None
+     if type(o) is not dict:
+         raise ConfigError(["not_json"])
+-    bad = [f"missing:{k}" for k in sorted(_TOP - set(o))]
+-    if set(o) - _TOP:
+-        bad.append("unknown_setting")
+-    if bad:
+-        raise ConfigError(bad)
++    bad = []
++    gone = _names(o, _TOP, "", bad)
++    o = {**dict.fromkeys(gone), **o}           # looked at to the end, so that every bad one is named
+     if o["schema"] != SCHEMA:
+         bad.append("schema")
+     if o["official_source"] != D.SRC_O:
+@@ -174,31 +190,52 @@ def parse_config(raw: bytes) -> Config:
+         bad.append("stage_image_look_seconds")
+     handled = _check_handled(o["floor_log_changes_handled"], bad)
+     lim = o["limits"]
+-    if type(lim) is not dict or set(lim) != set(UNSET_LIMITS + RULED_LIMITS):
++    if type(lim) is not dict:
+         bad.append("limits")
+         lim = {}
++    else:
++        _names(lim, {"user_agent", *UNSET_LIMITS, *RULED_LIMITS, *RULED_WAITS}, "limits.", bad)
+     # owner 2026-12-10 10:57: 1 request at a time per host, 5-second gap, at most 2 retries
+-    if lim and not (type(lim["requests_at_once_per_host"]) is int
+-                    and lim["requests_at_once_per_host"] == 1):
++    if "requests_at_once_per_host" in lim and not (
++            type(lim["requests_at_once_per_host"]) is int
++            and lim["requests_at_once_per_host"] == 1):
+         bad.append("limits.requests_at_once_per_host")
+-    if lim and not (type(lim["min_gap_seconds"]) is int and lim["min_gap_seconds"] >= 5):
++    if "min_gap_seconds" in lim and not (
++            type(lim["min_gap_seconds"]) is int and lim["min_gap_seconds"] >= 5):
+         bad.append("limits.min_gap_seconds")
+-    if lim and not (type(lim["max_retries"]) is int and 0 <= lim["max_retries"] <= 2):
++    if "max_retries" in lim and not (
++            type(lim["max_retries"]) is int and 0 <= lim["max_retries"] <= 2):
+         bad.append("limits.max_retries")
+-    for k in UNSET_LIMITS if lim else ():
++    for k, (low, high) in RULED_WAITS.items():
++        if k in lim and not (_pos_int(lim[k]) and low <= lim[k] <= high):
++            bad.append("limits." + k)
++    # the second retry waits twice the start (5 s, then 10 s): the ceiling may not shorten it
++    start, ceiling = (lim.get("backoff_" + k + "_seconds") for k in ("start", "ceiling"))
++    if lim.get("max_retries") == 2 and _pos_int(start) and _pos_int(ceiling) and ceiling < 2 * start:
++        bad.append("limits.backoff_ceiling_seconds")
++    if "user_agent" not in lim:
++        pass                                   # named above
++    elif lim["user_agent"] is None:
++        unset.append("limits.user_agent")
++    elif not (type(lim["user_agent"]) is str and lim["user_agent"].strip()):
++        bad.append("limits.user_agent")
++    for k in (k for k in UNSET_LIMITS if k in lim):
+         if lim[k] is None:
+             unset.append("limits." + k)
+         elif not _pos_int(lim[k]):
+             bad.append("limits." + k)
+     pages, prov = [], {}
+-    if type(o["sources"]) is not dict or set(o["sources"]) != set(D.SOURCES):
++    if type(o["sources"]) is not dict:
+         bad.append("sources")
+     else:
+-        for src in D.SOURCES:
++        _names(o["sources"], D.SOURCES, "sources.", bad)
++        for src in (s for s in D.SOURCES if s in o["sources"]):
+             spec = o["sources"][src]
+-            if type(spec) is not dict or set(spec) != _SOURCE_KEYS:
++            if type(spec) is not dict:
+                 bad.append(f"sources.{src}")
+                 continue
++            if _names(spec, _SOURCE_KEYS, f"sources.{src}.", bad):
++                continue
+             if spec["provenance"] not in D.PROVENANCE_WORDS:
+                 bad.append(f"sources.{src}.provenance")
+             prov[src] = spec["provenance"]
+@@ -209,7 +246,7 @@ def parse_config(raw: bytes) -> Config:
+         if len({(p.host, p.path) for p in pages}) != len(pages):
+             bad.append("sources.repeated_page")
+     if bad:
+-        raise ConfigError(sorted(set(bad)))
++        raise ConfigError(sorted(set(bad) - gone))
+     return Config(settings=settings, limits=dict(lim), pages=tuple(pages), provenance=prov,
+                   image_wait_notice_seconds=o["stage_image_wait_notice_seconds"],
+                   image_look_seconds=look, handled=handled, unset=tuple(unset),
+diff --git a/utils/scraper_transport_adapter.py b/utils/scraper_transport_adapter.py
+new file mode 100644
+index 0000000..a807145
+--- /dev/null
++++ b/utils/scraper_transport_adapter.py
+@@ -0,0 +1,155 @@
++#!/usr/bin/env python3
++"""utils/scraper_transport_adapter.py - the scraper's fetch transport (M1 item 4).
++
++Joins two landed parts whose forms differ: daily3_scraper.py asks for `open_run(limits, allowed)`,
++`fetch(host, path) -> FetchOutcome` and `records()`; utils/scraper_fetch_transport.py takes
++`FetchSettings`, returns a page or raises a coded error, and calls back with one record for each
++request. Gap, caps, retries, waits, robots and redirects are the transport's; nothing here adds
++one. `open_run` checks every setting and sends nothing. The one refusal here: a page that came from
++another address than the one asked for (a redirect inside the list) is not read under this name.
++
++With `waits` (a private file) the run also remembers for each host until when it must be left alone,
++and holds to it what earlier runs left there. The caller holds the run lock from open_run to the last
++fetch. No file: a first run. A file that cannot be read: the longest ruled wait for every host.
++"""
++from __future__ import annotations
++
++import json
++import math
++import time
++from pathlib import Path
++
++from utils import scraper_fetch_transport as T
++from utils import scraper_guards as G
++from utils.scraper_config import LONGEST_WAIT, ConfigError
++from utils.scraper_sources import FetchOutcome
++
++
++REDIRECTED = "REDIRECTED_TO_OTHER_PAGE"
++
++
++def fetch_settings(limits, allowed) -> T.FetchSettings:
++    """The scraper's settings under the transport's names. `requests_at_once_per_host` has no
++    counterpart: the transport sends one request at a time in the whole run."""
++    return T.FetchSettings(
++        user_agent=limits["user_agent"],
++        per_host_gap_seconds=limits["min_gap_seconds"],
++        run_request_cap=limits["run_request_cap"],
++        host_request_cap=limits["host_request_cap"],
++        timeout_seconds=limits["timeout_seconds"],
++        max_retries=limits["max_retries"],
++        backoff_start_seconds=limits["backoff_start_seconds"],
++        backoff_ceiling_seconds=limits["backoff_ceiling_seconds"],
++        retry_after_limit_seconds=limits["retry_after_limit_seconds"],
++        allowed_pages=tuple(T.AllowedPage(h, p) for h, p in allowed),
++        max_body_bytes=limits["max_page_bytes"],
++        request_deadline_seconds=limits["request_deadline_seconds"],
++        crawl_delay_limit_seconds=limits["crawl_delay_limit_seconds"])
++
++
++class _HostWaits:
++    """Until when each host is left alone, as clock time.
++    It reads and seeds the transport's own per-host times (the four `_host_...`/`_closed_hosts`
++    fields named here), so that the transport alone waits, before every request, also a redirect's."""
++    SCHEMA = "tfm.scraper_6p2.host_waits.v1"
++
++    def __init__(self, path, run, settings, clock):
++        self.path, self.run, self.settings, self.clock = Path(path), run, settings, clock
++        now = self._now()
++        # a clock set back must not make a wait without end
++        latest = now + max(LONGEST_WAIT, settings.per_host_gap_seconds)
++        hosts = {p.host for p in settings.allowed_pages}
++        try:
++            o = json.loads(self.path.read_bytes())
++            if o["schema"] != self.SCHEMA or any(
++                    type(t) not in (int, float) or not math.isfinite(t) for t in o["until"].values()):
++                raise ValueError
++            self.until = {h: min(t, latest) for h, t in o["until"].items()}
++        except FileNotFoundError:
++            self.until = {}
++        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
++            self.until = dict.fromkeys(hosts, latest)
++        mono = float(clock.monotonic())
++        for h in hosts & set(self.until):
++            run._host_retry_after_mono[h] = mono + self.until[h] - now
++        self.save()                            # a file that cannot be written stops the run here
++
++    def _now(self):
++        return self.clock.utc_now().timestamp()
++
++    def save(self):
++        now, mono, run, s = self._now(), float(self.clock.monotonic()), self.run, self.settings
++        for h, end in run._host_last_end_mono.items():
++            left_at = max(end + run._host_gap_seconds.get(h, s.per_host_gap_seconds),
++                          run._host_retry_after_mono.get(h, end))
++            # a site that asked for more than the limit was closed: it gets the limit
++            left_at = max(left_at, end + {
++                T.RETRY_AFTER_TOO_LONG: s.retry_after_limit_seconds,
++                T.CRAWL_DELAY_TOO_LONG: s.crawl_delay_limit_seconds}.get(run._closed_hosts.get(h), 0))
++            self.until[h] = now + left_at - mono
++        self.until = {h: t for h, t in self.until.items() if t > now}
++        G.write_durable(self.path, G.dump({"schema": self.SCHEMA, "until": self.until}))
++
++
++class _Run:
++    def __init__(self, settings, send, clock, sleep, waits=None):
++        self._clock, self._sent, self._waits = clock, [], None
++
++        def record(r):
++            self._sent.append(r)
++            self._save()
++
++        def pause(seconds):                    # a Retry-After is on disk before it is waited for
++            self._save()
++            sleep(seconds)
++
++        def sending(host, *rest):              # a run killed inside the request leaves its wait too
++            self._run._host_last_end_mono[host] = float(clock.monotonic())
++            self._save()
++            return send(host, *rest)
++        self._run = T.open_fetch_run(settings, send=sending, clock=clock, sleep=pause, record=record)
++        if waits is not None:
++            self._waits = _HostWaits(waits, self._run, settings, clock)
++
++    def _save(self):
++        if self._waits is not None:
++            self._waits.save()
++
++    def fetch(self, host, path) -> FetchOutcome:
++        try:
++            return self._fetch(host, path)
++        finally:
++            self._save()                       # the site's crawl delay is known only now
++
++    def _fetch(self, host, path) -> FetchOutcome:
++        before = len(self._sent)
++        try:
++            page = self._run.fetch(T.AllowedPage(host, path))
++        except T.FetchError as e:
++            code = e.code
++        else:
++            if (page.host, page.path) == (host, path):
++                return FetchOutcome(True, page.dispatched_at.timestamp(), page.body, None)
++            code = REDIRECTED
++        # the request that failed, or now when none was sent (a cap, a closed host)
++        t = self._sent[-1].dispatched_at if len(self._sent) > before else self._clock.utc_now()
++        return FetchOutcome(False, t.timestamp(), None, code)
++
++    def records(self):
++        return [{"host": r.host, "path": r.path, "status": r.status,
++                 "time": r.dispatched_at.timestamp(), "bytes": r.byte_count} for r in self._sent]
++
++
++class TransportAdapter:
++    """What daily3_scraper.main() puts into Env.transport. Tests pass a stand-in sender."""
++
++    def __init__(self, send=None, clock=None, sleep=time.sleep):
++        self._send, self._clock, self._sleep = send, clock, sleep
++
++    def open_run(self, limits, allowed, waits=None) -> _Run:
++        try:
++            return _Run(fetch_settings(limits, allowed), self._send or T.HttpsSender(),
++                        self._clock or T.SystemClock(), self._sleep, waits)
++        except T.FetchConfigError as e:
++            code = e.code
++        raise ConfigError(["transport." + code])

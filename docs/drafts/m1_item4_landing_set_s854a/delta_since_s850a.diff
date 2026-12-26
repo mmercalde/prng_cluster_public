@@ -1,0 +1,141 @@
+diff --git a/scripts/scraper_mask_saved_pages.py b/scripts/scraper_mask_saved_pages.py
+index b80db28..fb3cce4 100644
+--- a/scripts/scraper_mask_saved_pages.py
++++ b/scripts/scraper_mask_saved_pages.py
+@@ -5,11 +5,16 @@
+     python3 -I scripts/scraper_mask_saved_pages.py --addresses FETCH_LOG
+ 
+ For each named file: every digit of any script becomes `0`, also one written as an HTML entity or
+-as a \\u, \\x, octal or % escape, and every number word zero to nine becomes `zero`. Invisible
++as a \\u, \\x, octal or % escape, and every number word becomes `zero`: zero to nineteen,
++twenty to ninety, hundred (`ten` only by itself or as a camelCase part, not in `often`). Invisible
+ characters are taken out and full-width letters made plain before the words are looked for. Text
+ packed as base64 becomes `base00,0`. A file is NOT WRITTEN when the word base64 (or atob) stands
+ where the packed text cannot be placed, when a long run of packed letters is left, when 8 or more
+ letters unpack as base64 to readable text with a number in it, or when a second look finds a number.
++Packed text that can still pass, and is then called masked: base64 of under 8 letters; base64 of text
++that is not plain ASCII (8 to 11 letters; as UTF-16 up to 30), of digits as raw bytes, of text with a
++control character (to 16), with a letter glued in front (to 17), of only zeros, or packed twice (8);
++base32 (up to 24 letters) and base85; a number word in hex (its digits become 0, its letters stay).
+ Prints the sha256 of this script once, then for each file name, sizes, `masked` or the reason, and
+ how many digits, number words and packed pieces were replaced (a 0 that stays 0 is not counted);
+ never a line of content. A file name with other characters than letters, digits, blank and . _ -
+@@ -28,6 +33,11 @@ import unicodedata
+ 
+ PACKED = (b"\x1f\x8b", b"PK\x03\x04", b"BZh", b"\xfd7zXZ", b"\x28\xb5\x2f\xfd")
+ WORDS = "zero|one|two|three|four|five|six|seven|eight|nine"
++MORE = ("eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
++        "forty|fifty|sixty|seventy|(?<!w)eighty|ninety|hundred")                # not `weighty`
++# `ten` stands in many ordinary words: only by itself, behind an escape, or as a camelCase part
++TEN = (r"(?:(?<![A-Za-z])|(?<=\\[bfnrtv])|(?<=%[0-9A-Fa-f]{2})|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4}))"
++       r"(?:[Tt]en(?=s?(?![a-z]))|TEN(?=S?(?![A-Za-z])))|(?<=[a-z])Ten(?=s?(?![a-z]))")
+ # ordinary words that hold a number word; kept only as a whole word or a camelCase part
+ SAFE = ("height|weight|freight|none|phone|telephone|smartphone|done|gone|zone|timezone|money|honey|"
+         "clone|alone|tone|stone|milestone|anyone|everyone|someone|onerror|component|components|"
+@@ -36,7 +46,7 @@ SAFE = ("height|weight|freight|none|phone|telephone|smartphone|done|gone|zone|ti
+ KEEP = "|".join([rf"(?<![A-Za-z0-9\\])(?:{'|'.join(SAFE)})(?![a-z])",
+                  rf"(?<![A-Z0-9\\])(?:{'|'.join(w.title() for w in SAFE)})(?![a-z])",
+                  rf"(?<![A-Za-z0-9\\])(?:{'|'.join(w.upper() for w in SAFE)})(?![A-Za-z])"])
+-WORD_RE = re.compile(rf"({KEEP})|(?i:{WORDS})")
++WORD_RE = re.compile(rf"({KEEP})|{TEN}|(?i:{MORE}|{WORDS})")
+ ESCAPE_RE = re.compile(r"&(?:amp;)*#(?:[xX](?P<hex>[0-9a-fA-F]{1,8})|(?P<dec>[0-9]{1,10}));?"
+                        r"|(?P<u>\\u[dD][89abAB]..\\u[dD][c-fC-F]..|\\u[0-9a-fA-F]{4})"
+                        r"|\\u\{(?P<brace>[0-9a-fA-F]{1,8})\}|\\x(?P<x>[0-9a-fA-F]{2})"
+diff --git a/tests/test_scraper_mask_saved_pages.py b/tests/test_scraper_mask_saved_pages.py
+index d15b4e4..43df0b9 100644
+--- a/tests/test_scraper_mask_saved_pages.py
++++ b/tests/test_scraper_mask_saved_pages.py
+@@ -157,6 +157,24 @@ class TestNumbers(Base):
+                 self.assertNotRegex(got.lower(), "one|two|three|four|five|six|seven|eight|nine", t)
+         self.assertEqual(self.masked("sevenone nineOneTWO"), "zerozero zerozerozero")
+ 
++    def test_words_from_ten_up(self):
++        """Read s852a, GAP 2: `thirty-one` came out as `thirty-zero`, eleven and twenty whole."""
++        tens = "twenty thirty forty fifty sixty seventy eighty ninety".split()
++        teens = ("ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen").split()
++        for w in teens + tens + ["hundred"]:
++            for t in (w, w.upper(), w.title(), f"ball_{w}", f"is{w.title()}", rf"\n{w}", f"%0a{w}", rf"\x0a{w}", rf"\u000a{w}",
++                      f"&nbsp;{w}", "".join(f"&#{ord(c)};" for c in w), w[0] + "&shy;" + w[1:]):
++                with self.subTest(t):
++                    self.assertRegex(self.masked(f'<a b="{t}">'), r'\A<a b="[^"]*zero">\Z')
++        for w in tens:
++            self.assertEqual(self.masked(f"{w}-one {w}one {w.title()} Seven {w}s"), "zero-zero zerozero zero zero zeros")
++        self.assertEqual(self.masked("<p>seven thirty-one</p>, seven hundred ten, tens"),
++                         "<p>zero zero-zero</p>, zero zero zero, zeros")
++        t = ("often tension Tennessee content CONTENT listen Attention written WRITTEN tent tenth Tenant extends "
++             "contentEnd antenna hundertmark")
++        self.assertEqual(self.masked(t), t)
++        self.assertEqual(self.masked("weighty Weighty"), "wzeroy Wzeroy")      # as before
++
+     def test_ordinary_words_stay(self):
+         t = "height line-height maxHeight font-weight:none NONE iphone timeZone bonusComponent"
+         self.assertEqual(self.masked(t), t.replace("iphone", "iphzero"))
+diff --git a/tests/test_scraper_transport_adapter.py b/tests/test_scraper_transport_adapter.py
+index 08445c0..46b4ed1 100644
+--- a/tests/test_scraper_transport_adapter.py
++++ b/tests/test_scraper_transport_adapter.py
+@@ -173,7 +173,9 @@ class TestMappings(Base):
+         with mock.patch.object(T, "open_fetch_run") as m:
+             A.TransportAdapter().open_run(LIMITS, (("a.example", "/x"),))
+         kw = m.call_args.kwargs
+-        self.assertIs(type(kw["send"]), T.HttpsSender)
++        with self.assertRaises(U.NoNet):                        # the real sender, stopped by setUp
++            kw["send"]("a.example", "/x")
++        self.real.reset_mock()
+         self.assertIs(type(kw["clock"]), T.SystemClock)
+         self.assertIs(A.TransportAdapter()._sleep, A.time.sleep)
+ 
+@@ -304,9 +306,33 @@ class TestWaitsAcrossRuns(Base):
+         self.assertEqual(self.go(pages=self.SLOW), 0)
+         self.assertEqual(self.pause(), 60)
+         self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
++        end = [t for h, _, t in self.site.sent if h == HOSTS[O]][-1] + 1
+         self.assertEqual(self.go("--stage", pages=self.SLOW), 0)       # a stage shares the file
+-        t = [t for h, _, t in self.site.sent if h == HOSTS[O]]
+-        self.assertGreaterEqual(t[0], json.loads(self.file.read_text())["until"][HOSTS[O]] - 200)
++        self.assertEqual([t for h, _, t in self.site.sent if h == HOSTS[O]][0] - end, 60)
++
++    def test_a_run_killed_inside_a_request_keeps_the_wait(self):
++        """Read s852a: the next run asked the same site 0 s after the killed request was sent."""
++        class Killed(BaseException):
++            pass
++        k, real = (HOSTS[O], PATHS[O]), A.G.write_durable
++
++        def write(path, data, *a):                  # nothing reaches the disk after the kill
++            if self.dead:
++                raise Killed
++            return real(path, data, *a)
++
++        def killed(site, host, path, *a):
++            if (host, path) == k:
++                self.dead, self.sent_at = True, self.clock.t
++                raise Killed
++            return answer(site, host, path, *a)
++        self.dead, answer = False, Site.__call__
++        with mock.patch.object(Site, "__call__", killed), mock.patch.object(A.G, "write_durable", write), \
++                self.assertRaises(Killed):
++            self.go(pages=self.SLOW)
++        self.dead = False
++        self.assertEqual(self.go(pages=self.SLOW), 0)
++        self.assertEqual([t for h, _, t in self.site.sent if h == HOSTS[O]][0] - self.sent_at, 60)
+ 
+     def test_a_run_cap_of_one_keeps_the_gap(self):
+         self.cfg["limits"]["run_request_cap"] = 1
+diff --git a/utils/scraper_transport_adapter.py b/utils/scraper_transport_adapter.py
+index 56ffa98..a807145 100644
+--- a/utils/scraper_transport_adapter.py
++++ b/utils/scraper_transport_adapter.py
+@@ -102,7 +102,12 @@ class _Run:
+         def pause(seconds):                    # a Retry-After is on disk before it is waited for
+             self._save()
+             sleep(seconds)
+-        self._run = T.open_fetch_run(settings, send=send, clock=clock, sleep=pause, record=record)
++
++        def sending(host, *rest):              # a run killed inside the request leaves its wait too
++            self._run._host_last_end_mono[host] = float(clock.monotonic())
++            self._save()
++            return send(host, *rest)
++        self._run = T.open_fetch_run(settings, send=sending, clock=clock, sleep=pause, record=record)
+         if waits is not None:
+             self._waits = _HostWaits(waits, self._run, settings, clock)
+ 

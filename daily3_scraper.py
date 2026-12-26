@@ -13,9 +13,9 @@ utils/draw_source_decide.py; this program never repeats them.
                      later passed as never drawn (U4_CHECKLIST_LINES, U4-1).
 
 It never releases, never moves a pointer, never changes a stored draw, starts no pipeline run.
-The fetch transport is passed in; the command itself has none yet. The real stage
-(scripts/stage_release.py) is used only while configs/real_stream.json is there. Without a
-transport, and for --stage without the real stage, a run is refused before any request.
+main() passes in the fetch transport (utils/scraper_transport_adapter.py). The real stage
+(scripts/stage_release.py) is used only while configs/real_stream.json is there. For --stage
+without the real stage a run is refused before any request.
 
 Every fetch happens inside pool_contract.outcome_known_intake: the time and the intent line come
 first, the pages stay in memory, the known lines are durable before any page byte reaches disk.
@@ -105,9 +105,10 @@ class StageResult:
 class Env:
     """What a run takes from outside. Tests pass their own clock, transport and stager.
 
-    transport.open_run(limits, allowed) gives a run with
+    transport.open_run(limits, allowed[, waits]) gives a run with
         fetch(host, path) -> scraper_sources.FetchOutcome   (gap, caps, retries, robots inside)
         records() -> [{"host","path","status","time","bytes"}]
+    `waits`: the file that keeps, from run to run, until when each host is left alone.
     A page failure is an outcome. An exception from the transport aborts the intake."""
     now: object = time.time
     sleep: object = time.sleep
@@ -445,7 +446,7 @@ class Run:
                     raise IntakeAborted(e.code) from None
                 self.closed_late = True
                 return nothing_seen([])
-            self.link = self.env.transport.open_run(dict(self.cfg.limits), self.cfg.allowed)
+            self.link = self.opened            # opened behind the plan, nothing sent yet
             got = []
             for pl in plan:
                 sch = self.cfg.settings.schedule
@@ -547,6 +548,10 @@ class Run:
                 self.put(f"{f.unit.unit_id}_{EV.UNSEEN}.raw", f.body)
 
     # .. the whole run ..
+    def open_link(self, allowed, **more):
+        cfg = self.cfg
+        self.opened = self.env.transport.open_run(dict(cfg.limits), allowed, **more)
+
     def go(self):
         cfg = self.cfg
         if self.stage:
@@ -560,6 +565,8 @@ class Run:
             raise Stop("TRANSPORT_NOT_LANDED")
         if self.stage and self.env.stager is None:
             raise Stop("STAGER_NOT_LANDED")
+        # before the intake: a setting the transport refuses leaves no intent line and no file
+        self.open_link(cfg.allowed)
         EV.private_dir(self.staging)
         EV.private_dir(self.marks)
         while True:
@@ -585,6 +592,14 @@ class Run:
                      f"Not set: {', '.join(self.cfg.unset)}")
         for pl in plan:
             self.env.say(f"[dry-run]   {pl.unit_id} {pl.page.host}{pl.page.path}")
+        lim = self.cfg.limits
+        for k in sorted(lim):                  # the text a site sees is not printed, only that it is set
+            v = "NOT SET" if lim[k] is None else "set" if k == "user_agent" else lim[k]
+            self.env.say(f"[dry-run]   limits.{k}: {v}")
+        waits = [min(lim["backoff_start_seconds"] * 2 ** i, lim["backoff_ceiling_seconds"])
+                 for i in range(lim["max_retries"])]
+        self.env.say("[dry-run]   waits before a retry, in seconds: "
+                     + (", then ".join(map(str, waits)) or "no retry"))
         return EXIT_OK
 
     def locked(self):
@@ -604,6 +619,10 @@ class Run:
             env.say("[scraper] NOTHING_DUE: no page can hold a new draw; no request")
             self.leave_report("NOTHING_DUE")
             return self._exit()
+        # only the pages of this run that are not withheld: no redirect reaches another one. The
+        # waits lie beside the run lock, one file for dry runs and stages
+        self.open_link(tuple((p.page.host, p.page.path) for p in plan if not p.withheld),
+                       waits=self.staging / "marks" / "host_waits.json")
         self.open_folder()
         info, fetched = self.intake(plan, base)
         # only from here on may a byte of a page reach disk
@@ -770,7 +789,10 @@ def real_stager(root):
 
 
 def main(argv=None, env=None):
-    own, env = env is None, env or Env()
+    own = env is None
+    if own:
+        from utils.scraper_transport_adapter import TransportAdapter
+        env = Env(transport=TransportAdapter())
     run = None
     try:
         a = parse_args(argv)

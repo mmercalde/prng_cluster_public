@@ -24,7 +24,13 @@ WAITS = ("official_late_notice_seconds", "official_late_repeat_seconds",
 # limits that may still be null (the owner sets them after the dry run shows the page count)
 UNSET_LIMITS = ("run_request_cap", "host_request_cap", "timeout_seconds", "max_page_bytes",
                 "request_deadline_seconds")
+# "user_agent" (the text a site sees) stands in the limits too, and may still be null
 RULED_LIMITS = ("requests_at_once_per_host", "min_gap_seconds", "max_retries")
+# owner 2026-12-22 9:25 and 11:15: the wait before a retry is 5 s, then 10 s, never above 60 s; a site
+# that asks for more than 120 s, or for a crawl delay above 60 s, is left alone for this run
+RULED_WAITS = {"backoff_start_seconds": (5, 60), "backoff_ceiling_seconds": (5, 60),
+               "retry_after_limit_seconds": (1, 120), "crawl_delay_limit_seconds": (1, 60)}
+LONGEST_WAIT = max(high for _, high in RULED_WAITS.values())
 _TOP = {"schema", "schedule", "official_source", *WAITS, "stage_image_wait_notice_seconds",
         "stage_image_look_seconds", "floor_log_changes_handled", "limits", "sources"}
 _SOURCE_KEYS = {"host", "provenance", "pages"}
@@ -34,6 +40,7 @@ _ENTRY_KEYS = {"date", "file", "remembered_length", "remembered_sha256", "accept
 _HOST_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+", re.A)
 _PATH_RE = re.compile(r"/[A-Za-z0-9._~/?=&-]*", re.A)
 _SHA_RE = re.compile(r"[0-9a-f]{64}", re.A)
+_KEY_RE = re.compile(r"[A-Za-z_]{1,40}", re.A)
 _NAME_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}", re.A)
 
 
@@ -100,6 +107,15 @@ def _bad_constant(_):
     raise ValueError
 
 
+def _names(got, want, where, bad):
+    """Name each missing and each unknown key of one part (an odd text only as `?`). Returns the
+    missing ones."""
+    gone = set(want) - set(got)
+    bad += [f"missing:{where}{k}" for k in gone]
+    bad += [f"unknown:{where}{k if _KEY_RE.fullmatch(k) else '?'}" for k in set(got) - set(want)]
+    return gone
+
+
 def _check_pages(src, spec, bad):
     pages = []
     host = spec["host"]
@@ -111,8 +127,10 @@ def _check_pages(src, spec, bad):
         return pages
     for i, p in enumerate(spec["pages"]):
         where = f"sources.{src}.pages[{i}]"
-        if type(p) is not dict or set(p) != _PAGE_KEYS:
+        if type(p) is not dict:
             bad.append(where)
+            continue
+        if _names(p, _PAGE_KEYS, where + ".", bad):
             continue
         ok = type(p["path"]) is str and _PATH_RE.fullmatch(p["path"]) \
             and (p["to"] is None or _day(p["to"])) \
@@ -152,11 +170,9 @@ def parse_config(raw: bytes) -> Config:
         raise ConfigError(["not_json"]) from None
     if type(o) is not dict:
         raise ConfigError(["not_json"])
-    bad = [f"missing:{k}" for k in sorted(_TOP - set(o))]
-    if set(o) - _TOP:
-        bad.append("unknown_setting")
-    if bad:
-        raise ConfigError(bad)
+    bad = []
+    gone = _names(o, _TOP, "", bad)
+    o = {**dict.fromkeys(gone), **o}           # looked at to the end, so that every bad one is named
     if o["schema"] != SCHEMA:
         bad.append("schema")
     if o["official_source"] != D.SRC_O:
@@ -174,30 +190,51 @@ def parse_config(raw: bytes) -> Config:
         bad.append("stage_image_look_seconds")
     handled = _check_handled(o["floor_log_changes_handled"], bad)
     lim = o["limits"]
-    if type(lim) is not dict or set(lim) != set(UNSET_LIMITS + RULED_LIMITS):
+    if type(lim) is not dict:
         bad.append("limits")
         lim = {}
+    else:
+        _names(lim, {"user_agent", *UNSET_LIMITS, *RULED_LIMITS, *RULED_WAITS}, "limits.", bad)
     # owner 2026-12-10 10:57: 1 request at a time per host, 5-second gap, at most 2 retries
-    if lim and not (type(lim["requests_at_once_per_host"]) is int
-                    and lim["requests_at_once_per_host"] == 1):
+    if "requests_at_once_per_host" in lim and not (
+            type(lim["requests_at_once_per_host"]) is int
+            and lim["requests_at_once_per_host"] == 1):
         bad.append("limits.requests_at_once_per_host")
-    if lim and not (type(lim["min_gap_seconds"]) is int and lim["min_gap_seconds"] >= 5):
+    if "min_gap_seconds" in lim and not (
+            type(lim["min_gap_seconds"]) is int and lim["min_gap_seconds"] >= 5):
         bad.append("limits.min_gap_seconds")
-    if lim and not (type(lim["max_retries"]) is int and 0 <= lim["max_retries"] <= 2):
+    if "max_retries" in lim and not (
+            type(lim["max_retries"]) is int and 0 <= lim["max_retries"] <= 2):
         bad.append("limits.max_retries")
-    for k in UNSET_LIMITS if lim else ():
+    for k, (low, high) in RULED_WAITS.items():
+        if k in lim and not (_pos_int(lim[k]) and low <= lim[k] <= high):
+            bad.append("limits." + k)
+    # the second retry waits twice the start (5 s, then 10 s): the ceiling may not shorten it
+    start, ceiling = (lim.get("backoff_" + k + "_seconds") for k in ("start", "ceiling"))
+    if lim.get("max_retries") == 2 and _pos_int(start) and _pos_int(ceiling) and ceiling < 2 * start:
+        bad.append("limits.backoff_ceiling_seconds")
+    if "user_agent" not in lim:
+        pass                                   # named above
+    elif lim["user_agent"] is None:
+        unset.append("limits.user_agent")
+    elif not (type(lim["user_agent"]) is str and lim["user_agent"].strip()):
+        bad.append("limits.user_agent")
+    for k in (k for k in UNSET_LIMITS if k in lim):
         if lim[k] is None:
             unset.append("limits." + k)
         elif not _pos_int(lim[k]):
             bad.append("limits." + k)
     pages, prov = [], {}
-    if type(o["sources"]) is not dict or set(o["sources"]) != set(D.SOURCES):
+    if type(o["sources"]) is not dict:
         bad.append("sources")
     else:
-        for src in D.SOURCES:
+        _names(o["sources"], D.SOURCES, "sources.", bad)
+        for src in (s for s in D.SOURCES if s in o["sources"]):
             spec = o["sources"][src]
-            if type(spec) is not dict or set(spec) != _SOURCE_KEYS:
+            if type(spec) is not dict:
                 bad.append(f"sources.{src}")
+                continue
+            if _names(spec, _SOURCE_KEYS, f"sources.{src}.", bad):
                 continue
             if spec["provenance"] not in D.PROVENANCE_WORDS:
                 bad.append(f"sources.{src}.provenance")
@@ -209,7 +246,7 @@ def parse_config(raw: bytes) -> Config:
         if len({(p.host, p.path) for p in pages}) != len(pages):
             bad.append("sources.repeated_page")
     if bad:
-        raise ConfigError(sorted(set(bad)))
+        raise ConfigError(sorted(set(bad) - gone))
     return Config(settings=settings, limits=dict(lim), pages=tuple(pages), provenance=prov,
                   image_wait_notice_seconds=o["stage_image_wait_notice_seconds"],
                   image_look_seconds=look, handled=handled, unset=tuple(unset),
