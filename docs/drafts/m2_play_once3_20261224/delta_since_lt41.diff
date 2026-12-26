@@ -1,0 +1,580 @@
+diff --git a/scripts/practice/play_once.py b/scripts/practice/play_once.py
+--- a/scripts/practice/play_once.py
++++ b/scripts/practice/play_once.py
+@@ -12,7 +12,7 @@
+ import time
+ 
+ 
+-RAMDISK_BASE = "/dev/shm/prng"  # ramdisk_preload.sh
++PROC_ROOT = Path("/proc")
+ WORKER_START_TIMEOUT = 180.0  # range_miner_coordinator.DEFAULT_WORKER_ADMISSION_TIMEOUT
+ 
+ 
+@@ -29,6 +29,76 @@
+     return result
+ 
+ 
++PYTHON_RUNS = {
++    "watcher_agent", "run_practice_loop", "play_once", "selfplay_orchestrator",
++    "window_optimizer", "run_scorer_meta_optimizer", "scripts_coordinator",
++    "meta_prediction_optimizer_anti_overfit", "range_miner_coordinator", "range_miner_worker",
++}
++SHELL_RUNS = {
++    "run_scorer_meta_optimizer.sh", "run_step3_full_scoring.sh", "run_step3_full_scoring_v2.sh",
++}
++
++
++def is_tfm_run(argv):
++    if not argv:
++        return False
++    interpreter = Path(argv[0]).name
++    args = iter(argv[1:])
++    if re.fullmatch(r"python(?:[0-9]+(?:\.[0-9]+)*)?", interpreter):
++        for arg in args:
++            if arg.startswith("-m"):
++                module = arg[2:] or next(args, "")
++                return module.rsplit(".", 1)[-1] in PYTHON_RUNS
++            if arg == "--":
++                arg = next(args, "")
++                break
++            if arg in ("-W", "-X", "--check-hash-based-pycs"):
++                next(args, None)
++            elif not re.fullmatch(r"-(?:[bBdEiIOPqRsSuvx]+|[WX].+)", arg):
++                break
++        else:
++            return False
++        return Path(arg).name in {name + ".py" for name in PYTHON_RUNS}
++    if interpreter in ("bash", "sh"):
++        for arg in args:
++            if arg == "--":
++                arg = next(args, "")
++                break
++            if arg in ("-o", "-O"):
++                next(args, None)
++            elif not re.fullmatch(r"-[euxv]+", arg):
++                break
++        else:
++            return False
++        return Path(arg).name in SHELL_RUNS
++    return False
++
++
++def other_tfm_run():
++    ancestors = set()
++    pid = os.getpid()
++    while pid and pid not in ancestors:
++        ancestors.add(pid)
++        try:
++            stat = (PROC_ROOT / str(pid) / "stat").read_text(errors="replace")
++        except FileNotFoundError:
++            # An ancestor can exit while the process list is being read.
++            break
++        pid = int(stat.rsplit(")", 1)[1].split()[1])
++
++    for process in PROC_ROOT.iterdir():
++        if not process.name.isdecimal() or int(process.name) in ancestors:
++            continue
++        try:
++            raw = (process / "cmdline").read_bytes()
++        except (FileNotFoundError, ProcessLookupError):
++            continue
++        argv = [os.fsdecode(arg) for arg in raw.removesuffix(b"\0").split(b"\0")] if raw else []
++        if is_tfm_run(argv):
++            return process.name, argv
++    return None
++
++
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("folder", type=Path, help="new folder for this play")
+@@ -40,23 +110,16 @@
+     if not re.fullmatch(r"HEAD|[0-9a-f]{7,40}", args.commit) or min(args.trials, args.max_seeds) < 1:
+         parser.error("use HEAD or a commit hash and positive trial and seed counts")
+ 
++    if args.trials > 1:
++        parser.exit(2, "Only one trial is supported until the runner can restart its worker.\n")
++
+     try:
+-        running = subprocess.run(
+-            ["pgrep", "-f",
+-             r"(watcher_agent|window_optimizer|range_miner_coordinator|selfplay_orchestrator|play_once)\.py|"
+-             r"run_(scorer_meta_optimizer|step3_full_scoring)\.sh"],
+-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+-        )
+-    except OSError:
++        running = other_tfm_run()
++    except (OSError, ValueError, IndexError):
+         parser.exit(2, "Cannot check for another TFM run.\n")
+-    if running.returncode not in (0, 1):
+-        parser.exit(2, "Cannot check for another TFM run.\n")
+-    if set(running.stdout.split()) - {str(os.getpid())}:
+-        parser.exit(2, "Another TFM run is active.\n")
+-    ramdisk = Path(RAMDISK_BASE)
+-    for step in ("step2", "step3"):
+-        if os.path.lexists(ramdisk / step):
+-            parser.exit(2, f"RAM-disk path already exists: {ramdisk / step}.\n")
++    if running:
++        pid, argv = running
++        parser.exit(2, f"Another TFM run is active: PID {pid} ({' '.join(argv)}).\n")
+ 
+     source = Path(__file__).resolve().parents[2]
+     play = args.folder.parent.resolve() / args.folder.name
+@@ -120,7 +183,7 @@
+         if not stopped:
+             raise RuntimeError("Step 1 did not listen on port 5700 in time.")
+ 
+-    def run(name, command, reads=(), writes=(), *, checkout=None, worker_command=None):
++    def run(name, command, reads=(), writes=(), *, optional_writes=(), checkout=None, worker_command=None):
+         nonlocal active, worker
+         log = play / f"{name}.log"
+         row = dict(step=name, command=list(map(str, command)), started=datetime.now(timezone.utc).isoformat(),
+@@ -163,11 +226,19 @@
+                 stop_child.wait()
+         finally:
+             if worker is not None:
+-                worker.kill()
++                try:
++                    os.killpg(worker.pid, signal.SIGKILL)
++                except ProcessLookupError:
++                    pass
+                 row["worker_exit_code"] = worker.wait()
+                 worker = None
+         row.update(ended=datetime.now(timezone.utc).isoformat(), stop_signal=stopped,
+-                   writes=fingerprints(play, writes), exit_code=row.get("exit_code"))
++                   writes=fingerprints(play, (*writes, *optional_writes)), exit_code=row.get("exit_code"))
++        if not stopped and row["exit_code"] == 0:
++            missing = [str(path.relative_to(play)) for path in writes
++                       if str(path.relative_to(play)) not in row["writes"]]
++            if missing:
++                row.update(exit_code=1, error=f"Missing required output: {', '.join(missing)}.")
+         with log.open("rb") as out:
+             out.seek(max(0, log.stat().st_size - 8192))
+             tail = out.read().decode(errors="replace")
+@@ -179,7 +250,10 @@
+             parser.exit(128 + stopped, f"{name} stopped by signal {stopped}.\n")
+         if row["exit_code"]:
+             if "error" in row:
+-                print(row["error"], file=sys.stderr)
++                message = row["error"]
++                if message == "Step 1 ended before listening on port 5700." and tail.splitlines():
++                    message += " " + tail.splitlines()[-1]
++                print(message, file=sys.stderr)
+             for line in tail.splitlines():
+                 if name in ("step2", "step3") and "Refused: Steps 2-3 run only on WATCHER's set" in line:
+                     print(line, file=sys.stderr)
+@@ -190,6 +264,8 @@
+ 
+     signal.signal(signal.SIGTERM, stop)
+     signal.signal(signal.SIGINT, stop)
++    if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:  # Honor nohup.
++        signal.signal(signal.SIGHUP, stop)
+     run("clone", ["git", "clone", "--no-local", "--no-checkout", source, learn],
+         writes=[learn / ".git/HEAD"], checkout=["git", "checkout", "--detach", args.commit])
+     spec.write_text(json.dumps({"name": "play_once_skip3", "calendar": {"start_date": "2021-03-17"},
+@@ -199,6 +275,7 @@
+                   "--truth-dir", truth, "--holdout", "14"], [spec],
+         [dataset, truth / "manifest.json", truth / "TRUTH_DO_NOT_FEED_TO_PIPELINE.json",
+          truth / "FULL_STREAM_DO_NOT_FEED_TO_PIPELINE.json"])
++    (learn / "optuna_studies").mkdir(exist_ok=True)
+     run("step1", [python, "-u", "window_optimizer.py", "--strategy", "bayesian", "--lottery-file", dataset,
+                   "--trials", str(args.trials), "--max-seeds", str(args.max_seeds), "--seed-start", "0",
+                   "--prng-type", "java_lcg", "--step1-objective", "bidirectional_count", "--use-range-miner",
+@@ -220,16 +297,8 @@
+                    TFM_EXECUTION_SET_NODES="localhost")
+     except (ImportError, OSError, RuntimeError, ValueError) as exc:
+         parser.exit(2, f"step2 could not resolve the local execution set: {exc}\n")
+-    def prepare_ramdisk(step):
+-        try:
+-            (ramdisk / step).mkdir(mode=0o700, parents=True)
+-        except OSError as exc:
+-            parser.exit(2, f"Cannot prepare the RAM-disk path for {step}: {exc}.\n")
+-
+-    prepare_ramdisk("step2")
+     run("step2", ["bash", "run_scorer_meta_optimizer.sh", "100", "--sample-size", "450",
+                   "--step2-config-mode", "pin"], [surv, train, hold], [config, pin])
+-    prepare_ramdisk("step3")
+     run("step3", ["bash", "run_step3_full_scoring.sh", "--survivors", surv.name, "--config", config.name,
+                   "--step2-apply", "on"], [surv, config, pin, train, hold],
+         [scored, learn / "survivors_with_scores.step2_binding.json",
+@@ -241,7 +310,7 @@
+     run("episode", [python, "selfplay_orchestrator.py", "--single-episode", "--survivors", scored,
+                     "--survivors-dataset", dataset, "--project-root", learn, "--fold-work-root", play / "folds",
+                     "--run-id", "play_once", "--episode-record", episode],
+-        [scored, surv, dataset], [episode, learn / "learned_policy_candidate.json"])
++        [scored, surv, dataset], [episode], optional_writes=[learn / "learned_policy_candidate.json"])
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/test_play_once.py b/tests/test_play_once.py
+--- a/tests/test_play_once.py
++++ b/tests/test_play_once.py
+@@ -14,14 +14,17 @@
+ ROOT = Path(__file__).resolve().parents[1]
+ STEPS = ("clone", "draws", "step1", "step2", "step3", "episode")
+ FILES = {
+-    "draws": ["data/practice/prefix/daily3_practice.json", "data/practice/truth/manifest.json"],
+-    "step1": ["bidirectional_survivors_binary.npz", "train_history.json", "holdout_history.json"],
++    "draws": ["data/practice/prefix/daily3_practice.json", "data/practice/truth/manifest.json",
++              "data/practice/truth/TRUTH_DO_NOT_FEED_TO_PIPELINE.json",
++              "data/practice/truth/FULL_STREAM_DO_NOT_FEED_TO_PIPELINE.json"],
++    "step1": ["bidirectional_survivors_binary.npz", "train_history.json", "holdout_history.json", "optimal_window_config.json"],
+     "step2": ["optimal_scorer_config.json", "optimal_scorer_config.pin.json"],
+-    "step3": ["survivors_with_scores.json"],
++    "step3": ["survivors_with_scores.json", "survivors_with_scores.step2_binding.json",
++              "survivors_with_scores.history_inputs.json"],
+     "episode": ["../episode.json"],
+ }
+ PROGRAM = """
+-import json, os, pathlib, signal, subprocess, sys, time
++import json, os, pathlib, signal, sqlite3, subprocess, sys, time
+ step = STEP
+ args = sys.argv[1:]
+ if step == "clone":
+@@ -30,18 +33,20 @@
+     else:
+         import shutil
+         shutil.copytree(FIXTURE / "programs", pathlib.Path.cwd(), dirs_exist_ok=True)
++        pathlib.Path(".git").mkdir()
++        pathlib.Path(".git/HEAD").write_text("made up")
+         sys.exit(0)
+ if step == "pgrep":
+-    assert args[0] == "-f" and "watcher_agent" in args[-1]
++    import re
+     if ACTION == "probe-error":
+         sys.exit(2)
+-    print(os.getppid())
+-    if ACTION == "busy":
+-        print(os.getpid())
++    for path in PROC.glob("*/cmdline"):
++        if re.search(args[-1], path.read_bytes().replace(b"\\0", b" ").decode()):
++            print(path.parent.name)
+     sys.exit(0)
+ if step == "ss":
+     assert args == ["-Hlnpt", "sport = :5700"]
+-    marker = FIXTURE.parent / "play/listener.pid"
++    marker = PLAY / "listener.pid"
+     if marker.exists():
+         print(f'LISTEN 0 8 127.0.0.1:5700 0.0.0.0:* users:(("python",pid={marker.read_text()},fd=3))')
+     sys.exit(0)
+@@ -54,8 +59,9 @@
+ print(json.dumps({"step": step, "args": args, "profile": os.getenv("TFM_RIG_PROFILE"),
+                   "set_id": os.getenv("TFM_RIG_SET_ID"),
+                   "nodes": os.getenv("TFM_EXECUTION_SET_NODES")}), flush=True)
+-if ACTION == "stop-" + step:
+-    os.kill(os.getppid(), signal.SIGTERM)
++if ACTION in ("stop-" + step, "hangup-" + step) and ACTION != "hangup-step1":
++    (PLAY / "stopped.pid").write_text(str(os.getpid()))
++    os.kill(os.getppid(), signal.SIGHUP if ACTION.startswith("hangup") else signal.SIGTERM)
+     signal.pause()
+ if ACTION == "fail-" + step:
+     sys.exit(9)
+@@ -70,21 +76,36 @@
+         actual = subprocess.check_output([sys.executable, "step23_endpoints.py", request,
+                                           "--config", "distributed_config.json"], text=True)
+         assert actual.strip() == expected, (request, actual)
++if ACTION == "study" and step == "step1":
++    with sqlite3.connect("optuna_studies/made_up.db") as db:
++        db.execute("CREATE TABLE trial (id INTEGER)")
++if ACTION == "preload" and step in ("step2", "step3"):
++    inputs = ["bidirectional_survivors_binary.npz", "train_history.json", "holdout_history.json"]
++    if step == "step3":
++        inputs.append("optimal_scorer_config.json")
++    subprocess.run(["bash", "-ec", 'source ramdisk_preload.sh; preload_ramdisk "$@"', step, *inputs],
++                   env=dict(os.environ, RAMDISK_STEP_ID=step[-1]), check=True)
+ for name in OUTPUTS:
+     target = pathlib.Path(name)
+     target.parent.mkdir(parents=True, exist_ok=True)
+-    target.write_text("made up")
++    if ACTION != "missing-" + step or name != OUTPUTS[-1]:
++        target.write_text(PLAY.name if ACTION == "preload" else "made up")
+ if step == "step1":
+     if ACTION == "no-listener":
+         time.sleep(3)
+         sys.exit(0)
+     if ACTION == "early-exit":
++        print("made-up study error", file=sys.stderr)
+         sys.exit(0)
+     if ACTION == "delayed-listener":
+         time.sleep(.25)
+     pathlib.Path("../listener.pid").write_text(str(os.getpid()))
+     while not pathlib.Path("../worker.pid").exists():
+         time.sleep(.01)
++    if ACTION == "hangup-step1":
++        (PLAY / "stopped.pid").write_text(str(os.getpid()))
++        os.kill(os.getppid(), signal.SIGHUP)
++        signal.pause()
+ """
+ 
+ PROGRAMS = {
+@@ -97,13 +118,39 @@
+ }
+ 
+ 
+-def run(tmp_path, action="", options=(), existing=False):
+-    fixture = tmp_path / "source"
++def write_preload(work, bin_dir, ramdisk):
++    preload = (ROOT / "ramdisk_preload.sh").read_text()
++    (work / "ramdisk_preload.sh").write_text(preload.replace("/dev/shm/prng", str(ramdisk)))
++    bin_dir.mkdir()
++    for name, script in {
++        "df": "#!/bin/sh\nprintf 'header\\nfs 100 0 100 0%% tmp\\n'\n",
++        "ssh": "#!/bin/sh\nexit 99\n",
++        "scp": "#!/bin/sh\nexit 99\n",
++    }.items():
++        executable = bin_dir / name
++        executable.write_text(script)
++        executable.chmod(0o700)
++
++
++def run(tmp_path, action="", options=(), existing=False, *, play_name="play", processes=(), starter=False):
++    fixture = tmp_path / ("source-" + play_name)
++    play = tmp_path / play_name
++    ramdisk = tmp_path / "ramdisk"
++    proc_root = fixture / "proc"
++    proc_root.mkdir(parents=True)
++    for pid, argv in enumerate(processes, 1000000):
++        folder = proc_root / str(pid)
++        folder.mkdir()
++        (folder / "cmdline").write_bytes(b"\0".join(os.fsencode(arg) for arg in (*argv, "")))
++    if action == "preload":
++        (fixture / "programs").mkdir()
++        write_preload(fixture / "programs", fixture / "bin", ramdisk)
+     for step, name in {"clone": "bin/git", "ss": "bin/ss", "pgrep": "bin/pgrep", **{s: "programs/" + p for s, p in PROGRAMS.items()}}.items():
+         path = fixture / name
+         path.parent.mkdir(parents=True, exist_ok=True)
+         program = (f"from pathlib import Path\nSTEP = {step!r}\nACTION = {action!r}\n"
+-                   f"FIXTURE = Path({str(fixture)!r})\nOUTPUTS = {FILES.get(step, [])!r}\n" + PROGRAM)
++                   f"FIXTURE = Path({str(fixture)!r})\nPLAY = Path({str(play)!r})\n"
++                   f"PROC = Path({str(proc_root)!r})\nOUTPUTS = {FILES.get(step, [])!r}\n" + PROGRAM)
+         if name.endswith(".sh"):
+             program = f"exec {sys.executable} - \"$@\" <<'PYTHON'\n{program}\nPYTHON\n"
+         path.write_text(f"#!{sys.executable}\n" + program)
+@@ -116,11 +163,13 @@
+     )
+     (fixture / "programs/step23_endpoints.py").write_text(
+         "def handdown_set_id(xs): return 'fixture-set'\n"
++        "if __name__ == '__main__': print('localhost')\n"
+     )
+-    if action.startswith("f1-") or action == "item54":
++    item54_root = os.environ.get("LT41_ITEM54_ROOT") if action in ("item54", "preload") else None
++    if action.startswith("f1-") or action == "item54" or item54_root:
+         programs = fixture / "programs"
+         for name in ("execution_set.py", "step23_endpoints.py"):
+-            root = Path(os.environ.get("LT41_ITEM54_ROOT", ROOT)) if action == "item54" else ROOT
++            root = Path(item54_root) if item54_root else ROOT
+             shutil.copyfile(root / name, programs / name)
+         nodes = [
+             dict(node_id=node, config_hostname=node, worker_hostname=socket.gethostname() if node == "localhost" else node,
+@@ -138,18 +187,22 @@
+     runner.parent.mkdir(parents=True)
+     if (ROOT / "scripts/practice/play_once.py").exists():
+         shutil.copyfile(ROOT / "scripts/practice/play_once.py", runner)
+-    play = tmp_path / "play"
+-    ramdisk = tmp_path / "ramdisk"
+-    if action == "occupied":
+-        (ramdisk / "step3").mkdir(parents=True)
+-        (ramdisk / "step3/sentinel").write_text("untouched")
+     driver = fixture / "driver.py"
+     driver.write_text(
+-        "import runpy, sys\n"
++        "import os, runpy, sys\n"
++        "from pathlib import Path\n"
+         "sys.argv.pop(0)\n"
+         "module = runpy.run_path(sys.argv[0])\n"
+         "main = module['main']\n"
+-        "main.__globals__.update(WORKER_START_TIMEOUT=1.5, RAMDISK_BASE=" + repr(str(ramdisk)) + ")\n"
++        f"root = Path({str(proc_root)!r})\n"
++        "for pid, parent in ((os.getpid(), os.getppid()), (os.getppid(), 999999)):\n"
++        "    folder = root / str(pid)\n"
++        "    folder.mkdir(exist_ok=True)\n"
++        "    (folder / 'stat').write_text(f'{pid} (fake name) S {parent} 0')\n"
++        f"    if pid == os.getpid() or {starter!r}:\n"
++        "        (folder / 'cmdline').write_bytes(b'python3\\0play_once.py\\0')\n"
++        + ("root = root / 'absent'\n" if action == "probe-error" else "")
++        + f"main.__globals__.update(WORKER_START_TIMEOUT=1.5, RAMDISK_BASE={str(ramdisk)!r}, PROC_ROOT=root)\n"
+         "main()\n"
+     )
+     if existing:
+@@ -157,15 +210,22 @@
+         (play / "sentinel").write_text("untouched")
+     env = dict(os.environ, PATH=str(fixture / "bin") + os.pathsep + os.environ["PATH"],
+                TFM_RIG_PROFILE="config", TFM_RIG_SET_ID="stale")
+-    before = {p: p.read_bytes() for p in fixture.rglob("*") if p.is_file()}
++    before = {p: p.read_bytes() for p in fixture.rglob("*") if p.is_file() and proc_root not in p.parents}
++    dirs = set(tmp_path.iterdir())
+     proc = subprocess.run([sys.executable, str(driver), str(runner), str(play), *options],
+                           cwd=tmp_path, env=env, capture_output=True, text=True, timeout=15)
+-    assert {p.name for p in tmp_path.iterdir()} <= {"play", "source", "ramdisk"}, proc.stderr
+-    assert before == {p: p.read_bytes() for p in fixture.rglob("*") if p.is_file()}
+-    pidfile = play / "worker.pid"
+-    if pidfile.exists():
+-        with pytest.raises(ProcessLookupError):
+-            os.kill(int(pidfile.read_text()), 0)
++    assert set(tmp_path.iterdir()) <= dirs | {play, ramdisk}, proc.stderr
++    assert before == {p: p.read_bytes() for p in fixture.rglob("*") if p.is_file() and proc_root not in p.parents}
++    for pidfile in (play / "worker.pid", play / "stopped.pid"):
++        if not pidfile.exists():
++            continue
++        pid = int(pidfile.read_text())
++        try:
++            os.kill(pid, 0)
++        except ProcessLookupError:
++            continue
++        os.kill(pid, signal.SIGKILL)
++        pytest.fail(f"stand-in process {pid} survived {proc.returncode}")
+     return proc, play
+ 
+ 
+@@ -175,7 +235,7 @@
+ 
+ @pytest.mark.parametrize("until", [False, True])
+ def test_success(tmp_path, until):
+-    options = ("--until", "step3", "--trials", "2", "--max-seeds", "23") if until else ()
++    options = ("--until", "step3", "--max-seeds", "23") if until else ()
+     proc, play = run(tmp_path, options=options)
+     assert proc.returncode == 0, proc.stderr
+     rows = report(play)
+@@ -183,7 +243,7 @@
+     assert all(r["started"] <= r["ended"] and r["exit_code"] == 0 for r in rows)
+     assert "--holdout" in rows[1]["command"] and rows[1]["command"][-1] == "14"
+     args = json.loads((play / "step1.log").read_text())["args"]
+-    for flag, value in (("--trials", "2" if until else "1"), ("--max-seeds", "23" if until else "16777216"),
++    for flag, value in (("--trials", "1"), ("--max-seeds", "23" if until else "16777216"),
+                         ("--execution-set-nodes", "localhost"), ("--worker-pool-size", "1"),
+                         ("--step1-objective", "bidirectional_count"), ("--prng-type", "java_lcg")):
+         assert args[args.index(flag) + 1] == value
+@@ -286,18 +346,125 @@
+     assert not (play / "worker.log").exists()
+ 
+ 
+-@pytest.mark.parametrize("action, message", [
+-    ("busy", "Another TFM run is active."),
+-    ("probe-error", "Cannot check for another TFM run."),
+-    ("occupied", "RAM-disk path already exists"),
++def test_study_directory(tmp_path):
++    proc, play = run(tmp_path, "study")
++    assert proc.returncode == 0, proc.stderr
++    assert (play / "learn/optuna_studies/made_up.db").is_file()
++
++
++def test_step1_early_exit_shows_last_log_line(tmp_path):
++    proc, _ = run(tmp_path, "early-exit")
++    assert proc.returncode == 1
++    assert "Step 1 ended before listening on port 5700. made-up study error" in proc.stderr
++
++
++@pytest.mark.parametrize("ordinary_step3", [False, True])
++def test_repeat_with_preload(tmp_path, ordinary_step3):
++    if ordinary_step3:
++        previous = tmp_path / "ordinary"
++        previous.mkdir()
++        inputs = ("bidirectional_survivors_binary.npz", "optimal_scorer_config.json",
++                  "train_history.json", "holdout_history.json")
++        for name in (*inputs, "old_only.json"):
++            (previous / name).write_text("previous Step 3")
++        write_preload(previous, previous / "bin", tmp_path / "ramdisk")
++        (previous / "step23_endpoints.py").write_text("print('localhost')\n")
++        env = dict(PATH=str(previous / "bin") + os.pathsep + os.environ["PATH"],
++                   RAMDISK_STEP_ID="3", TFM_RIG_PROFILE="local-test")
++        subprocess.run(["bash", "-ec", 'source ramdisk_preload.sh; preload_ramdisk "$@"',
++                        "step3", *inputs, "old_only.json"], cwd=previous, env=env, check=True)
++    for name in ("first", "second"):
++        proc, play = run(tmp_path, "preload", play_name=name)
++        assert proc.returncode == 0, proc.stderr
++        assert report(play)[-1]["step"] == "episode"
++        for step in (2, 3):
++            target = tmp_path / f"ramdisk/step{step}"
++            assert (target / ".ready").is_file()
++            assert (target / "bidirectional_survivors_binary.npz").read_text() == name
++            assert not (target / "old_only.json").exists()
++
++
++@pytest.mark.parametrize("step", STEPS)
++def test_hangup(tmp_path, step):
++    proc, play = run(tmp_path, "hangup-" + step)
++    assert proc.returncode == 128 + signal.SIGHUP
++    assert report(play)[-1]["step"] == step
++    assert report(play)[-1]["stop_signal"] == signal.SIGHUP
++
++
++@pytest.mark.parametrize("argv", [
++    ("python3", "agents/watcher_agent.py"),
++    ("python3", "-m", "agents.watcher_agent"),
++    ("python3", "scripts/practice/run_practice_loop.py", "run"),
++    ("python3", "-m", "scripts.practice.run_practice_loop", "run"),
++    ("python3", "-u", "window_optimizer.py"),
++    ("/bin/bash", "./run_scorer_meta_optimizer.sh"),
++    ("bash", "--", "run_step3_full_scoring.sh"),
++    ("python3", "meta_prediction_optimizer_anti_overfit.py"),
++    ("python3", "scripts_coordinator.py"),
++    ("python3", "miner/range_miner_coordinator.py"),
++    ("python3", "miner/range_miner_worker.py"),
++    ("python3", "selfplay_orchestrator.py"),
++    ("python3", "scripts/practice/play_once.py"),
+ ])
+-def test_shared_ramdisk_refusal(tmp_path, action, message):
+-    proc, play = run(tmp_path, action)
++def test_active_process_named(tmp_path, argv):
++    proc, play = run(tmp_path, processes=[argv])
+     assert proc.returncode == 2
+-    assert message in proc.stderr
++    assert f"Another TFM run is active: PID 1000000 ({' '.join(argv)})" in proc.stderr
+     assert not play.exists()
+-    if action == "occupied":
+-        assert (tmp_path / "ramdisk/step3/sentinel").read_text() == "untouched"
++
++
++def test_other_commands_ignored(tmp_path):
++    proc, _ = run(tmp_path, processes=[
++        ("vim", "window_optimizer.py"),
++        ("tail", "-f", "logs/window_optimizer.py.log"),
++        ("python3", "-m", "pytest", "tests/test_play_once.py"),
++        ("grep", "-rn", "x", "selfplay_orchestrator.py"),
++        ("timeout", "60", "python3", "scripts/practice/play_once.py"),
++        ("bash", "-c", "cd X && python3 scripts/practice/play_once.py"),
++        ("python3", "-c", "pass", "window_optimizer.py"),
++        ("python3", "other.py", "window_optimizer.py"),
++    ])
++    assert proc.returncode == 0, proc.stderr
++
++
++def test_starter_ignored(tmp_path):
++    proc, _ = run(tmp_path, starter=True)
++    assert proc.returncode == 0, proc.stderr
++
++
++def test_failed_process_probe_refused(tmp_path):
++    proc, play = run(tmp_path, "probe-error")
++    assert proc.returncode == 2
++    assert "Cannot check for another TFM run." in proc.stderr
++    assert not play.exists()
++
++
++@pytest.mark.parametrize("step", STEPS[1:])
++def test_missing_output_fails(tmp_path, step):
++    proc, play = run(tmp_path, "missing-" + step)
++    assert proc.returncode == 1
++    row = report(play)[-1]
++    assert row["step"] == step
++    assert row["exit_code"] == 1
++    assert Path(FILES[step][-1]).name in row["error"]
++
++
++def test_multiple_trials_refused(tmp_path):
++    proc, play = run(tmp_path, options=("--trials", "2"))
++    assert proc.returncode == 2
++    assert proc.stderr == "Only one trial is supported until the runner can restart its worker.\n"
++    assert not play.exists()
++
++
++def test_result_pointers(tmp_path):
++    proc, play = run(tmp_path)
++    assert proc.returncode == 0, proc.stderr
++    rows = report(play)
++    digest = hashlib.sha256(b"made up").hexdigest()
++    # Step 1's window config also carries the bidirectional survivor count.
++    assert rows[2]["writes"]["learn/optimal_window_config.json"] == digest
++    assert rows[-1]["writes"]["episode.json"] == digest
+ 
+ 
+ def test_item54_localhost(tmp_path):

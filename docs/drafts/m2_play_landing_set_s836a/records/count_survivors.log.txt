@@ -1,0 +1,9 @@
+same rows under the old name: True
+same draw values, in file order, from the old start date: True
+published: 786 2021-06-01 to 2022-06-28
+window: {'warm_start_window': 12, 'warm_start_offset': 25, 'warm_start_session_idx': 1, 'warm_start_skip_min': 0, 'warm_start_skip_max': 16, 'warm_start_fwd_thresh': 0.3, 'warm_start_rev_thresh': 0.3}
+seeds 16777216: constant both ways 0; variable forward 148165, both ways 1096; both modes 0; SURVIVORS (either mode) 1096
+
+real	0m14.245s
+user	0m56.666s
+sys	0m1.528s

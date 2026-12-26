@@ -1,0 +1,180 @@
+--- a/scripts/practice/play_once.py	2026-12-25 09:20:37.593594598 -0800
++++ b/scripts/practice/play_once.py	2026-12-25 09:20:37.595594648 -0800
+@@ -6,6 +6,7 @@
+ import os
+ from pathlib import Path
+ import re
++import shutil
+ import signal
+ import subprocess
+ import sys
+@@ -45,6 +46,12 @@
+     "clear_ramdisk.sh",
+ }
+ 
++# The window of the practice run (item 54), which these draws are known to pass, in the words of Step 1's
++# options. The search record and the Step 1 command both take it from here.
++WINDOW = dict(warm_start_window=12, warm_start_offset=25, warm_start_session_idx=1, warm_start_skip_min=0,
++              warm_start_skip_max=16, warm_start_fwd_thresh=0.30, warm_start_rev_thresh=0.30)
++STEP2_SAMPLE = 450
++
+ # Runs in the play's checkout after the draws are made. Main's publisher gives them a version, a pointer
+ # and a lineage, as in run_practice_loop.py. Main's opener then records the search that Step 1 will run,
+ # in the play's own prng_analysis.db.
+@@ -58,17 +65,18 @@
+ from window_optimizer import SearchBounds, load_search_bounds_from_config
+ 
+ draws, pointer, result = map(Path, sys.argv[1:4])
+-trials, seeds = map(int, sys.argv[4:])
++trials, seeds = map(int, sys.argv[4:6])
++window = json.loads(sys.argv[6])
+ learn = Path.cwd()
+ cmd_publish(SimpleNamespace(workspace=str(learn), history=str(draws), upto=len(json.loads(draws.read_text())),
+                             lineage_id="practice-play_once-L001", published_utc=None, no_outcome_known=True),
+             practice_marker={"stream": {"watch_pointer": str(pointer)}})
+ frozen = resolve_pointer(str(pointer))
+ # The same settings as the Step 1 command in main().
+-settings = dict(prng_type="java_lcg", test_both_modes=False, strategy="bayesian", n_parallel=1,
++settings = dict(prng_type="java_lcg", test_both_modes=True, strategy="bayesian", n_parallel=1,
+                 enable_pruning=False, window_trials=trials, max_seeds=seeds)
+ search, _ = Step1SearchLedger(str(learn / "prng_analysis.db")).open_search(
+-    configuration=presented_configuration(settings, None, load_search_bounds_from_config(),
++    configuration=presented_configuration(settings, window, load_search_bounds_from_config(),
+                                           SearchBounds().session_options),
+     range_start=0, range_end_exclusive=seeds,
+     dataset=dict(dataset_version_id=frozen.version_id, dataset_sha256=frozen.sha256,
+@@ -345,7 +353,12 @@
+         signal.signal(signal.SIGHUP, stop)
+     run("clone", ["git", "clone", "--no-local", "--no-checkout", source, learn],
+         writes=[learn / ".git/HEAD"], then=["git", "checkout", "--detach", args.commit])
+-    spec.write_text(json.dumps({"name": "play_once_skip3", "calendar": {"start_date": "2021-03-17"},
++    mappings = learn / "schemas/field_mappings.json"  # Not in git, so a fresh copy lacks it.
++    if (source / "schemas/field_mappings.json").is_file():
++        mappings.parent.mkdir(exist_ok=True)
++        shutil.copy2(source / "schemas/field_mappings.json", mappings)
++    # The draws of the practice run (item 54).
++    spec.write_text(json.dumps({"name": "lr54_skip3", "calendar": {"start_date": "2021-06-01"},
+                                 "consumption": {"default": {"pre": 3, "post": 0,
+                                                             "anomaly": {"prob": 0.0, "units": 0}}}}))
+     pointer, opened = learn / "data/practice/play_once/daily3_current.json", play / "search.json"
+@@ -354,25 +367,26 @@
+         [dataset, truth / "manifest.json", truth / "TRUTH_DO_NOT_FEED_TO_PIPELINE.json",
+          truth / "FULL_STREAM_DO_NOT_FEED_TO_PIPELINE.json", opened],
+         optional_writes=[pointer, learn / "prng_analysis.db"],
+-        then=[python, "-c", OPEN_SEARCH, dataset, pointer, opened, str(args.trials), str(args.max_seeds)])
++        then=[python, "-c", OPEN_SEARCH, dataset, pointer, opened, str(args.trials), str(args.max_seeds),
++              json.dumps(WINDOW)])
+     search = json.loads(opened.read_text())
+     dataset = Path(search["dataset"])  # The published version of the same draws.
+     (learn / "optuna_studies").mkdir(exist_ok=True)
+     run("step1", [python, "-u", "window_optimizer.py", "--strategy", "bayesian", "--lottery-file", dataset,
+-                  "--trials", str(args.trials), "--max-seeds", str(args.max_seeds), "--seed-start", "0",
++                  "--trials", str(args.trials), "--test-both-modes",
++                  *(str(part) for key, value in WINDOW.items() for part in ("--" + key.replace("_", "-"), value)),
++                  "--max-seeds", str(args.max_seeds), "--seed-start", "0",
+                   "--prng-type", "java_lcg", "--step1-objective", "bidirectional_count", "--use-range-miner",
+                   "--execution-set-nodes", "localhost", "--worker-pool-size", "1", "--study-name", "play_once",
+                   "--staging-dir", stage, "--miner-output-dir", spool,
+-                  "--step1-search-id", search["search_id"]], [dataset],
++                  "--step1-search-id", search["search_id"]], [dataset, mappings],
+         [surv, train, hold, learn / "optimal_window_config.json", play / "worker.log"],
+         worker_command=[python, "miner/range_miner_worker.py", "--host", "127.0.0.1", "--port", "5700",
+                         "--gpu-id", "0", "--device-index", "0", "--miner-output-dir", spool])
+     with numpy.load(surv) as survivors:
+         kept = len(survivors["seeds"])
+-    # The episode trains in this many folds and needs a survivor for each.
+-    needed = json.loads((learn / "configs/selfplay_config.json").read_text())["k_folds"]
+-    if kept < needed:
+-        parser.exit(1, f"Step 1 kept {kept} survivors, the episode needs at least {needed}.\n")
++    if kept < STEP2_SAMPLE:
++        parser.exit(1, f"Step 1 kept {kept} survivors, Step 2 needs {STEP2_SAMPLE}.\n")
+ 
+     sys.path.insert(0, str(learn))
+     try:
+@@ -386,7 +400,7 @@
+                    TFM_EXECUTION_SET_NODES="localhost")
+     except (ImportError, OSError, RuntimeError, ValueError) as exc:
+         parser.exit(2, f"step2 could not resolve the local execution set: {exc}\n")
+-    run("step2", ["bash", "run_scorer_meta_optimizer.sh", "100", "--sample-size", "450",
++    run("step2", ["bash", "run_scorer_meta_optimizer.sh", "100", "--sample-size", str(STEP2_SAMPLE),
+                   "--step2-config-mode", "pin"], [surv, train, hold], [config, pin])
+     run("step3", ["bash", "run_step3_full_scoring.sh", "--survivors", surv.name, "--config", config.name,
+                   "--step2-apply", "on"], [surv, config, pin, train, hold],
+--- a/tests/test_play_once.py	2026-12-25 09:20:37.593594598 -0800
++++ b/tests/test_play_once.py	2026-12-25 09:20:37.597594699 -0800
+@@ -96,7 +96,7 @@
+     target.parent.mkdir(parents=True, exist_ok=True)
+     if name.endswith(".npz"):
+         import numpy
+-        numpy.savez(target, seeds=numpy.arange(2 if ACTION == "few" else 3), play=PLAY.name)
++        numpy.savez(target, seeds=numpy.arange(449 if ACTION == "few" else 450), play=PLAY.name)
+     elif ACTION != "missing-" + step or name != OUTPUTS[-1]:
+         target.write_text(PLAY.name if ACTION == "preload" else "made up")
+ if step == "step1":
+@@ -139,7 +139,7 @@
+                                       study_name="made-up", study_trials_at_open=0, budget_target=trials,
+                                       checkpoint_run_id="made-up")
+             values = {field.name: "made-up" for field in dataclasses.fields(RunArtifactResult)}
+-            values.update(prng_base="java_lcg", skip_modes_executed=("constant",), seed_start=0,
++            values.update(prng_base="java_lcg", skip_modes_executed=context["record"].required_modes, seed_start=0,
+                           seed_count=seeds, seed_end_exclusive=seeds, artifact_sha256="a" * 64,
+                           repository_tree_clean=True)
+             artifact = RunArtifactResult(**values)
+@@ -204,8 +204,6 @@
+         path.write_text(f"#!{sys.executable}\n" + program)
+         path.chmod(0o700)
+     programs = fixture / "programs"
+-    (programs / "configs").mkdir()
+-    shutil.copyfile(ROOT / "configs/selfplay_config.json", programs / "configs/selfplay_config.json")
+     if action == "search":  # Main's own generator, publisher and opener; other modules are read from ROOT.
+         for name in ("scripts/practice/practice_streams.py", "pool_contract.py", "distributed_config.json"):
+             shutil.copyfile(ROOT / name, programs / name)
+@@ -251,6 +249,8 @@
+     runner.parent.mkdir(parents=True)
+     if (ROOT / "scripts/practice/play_once.py").exists():
+         shutil.copyfile(ROOT / "scripts/practice/play_once.py", runner)
++    (fixture / "schemas").mkdir()
++    (fixture / "schemas/field_mappings.json").write_text("made-up mappings")
+     driver = fixture / "driver.py"
+     driver.write_text(
+         "import os, runpy, sys\n"
+@@ -322,6 +322,8 @@
+     digest = hashlib.sha256(b"made up").hexdigest()
+     assert digest in rows[1]["writes"].values()
+     assert digest in rows[2]["reads"].values()
++    assert (play / "learn/schemas/field_mappings.json").read_text() == "made-up mappings"
++    assert "learn/schemas/field_mappings.json" in rows[2]["reads"]
+     if until:
+         assert all(str(play / "learn" / name) in proc.stdout for name in
+                    ("survivors_with_scores.json", "train_history.json", "optimal_scorer_config.json", "models/reinforcement"))
+@@ -374,6 +376,7 @@
+     cfg["reservation"]["dataset_path"] = str(tmp_path / "absent.json")
+     config = tmp_path / "reservation.json"
+     config.write_text(json.dumps(cfg))
++    assert spec["calendar"] == {"start_date": "2021-06-01"}  # The draws of the practice run.
+     assert spec["consumption"]["default"] == {"pre": 3, "post": 0, "anomaly": {"prob": 0.0, "units": 0}}
+     for label, settings in (("default", {}), ("runner", spec)):
+         rows, _ = build_practice(settings)
+@@ -555,6 +558,15 @@
+     require_agreement(horizon)
+     opened = json.loads((play / "search.json").read_text())
+     assert horizon["per_generation"][0]["search_id"] == opened["search_id"]
++    # The record holds the window that Step 1 is given; Step 1's own check does not compare it.
++    from utils.step1_search_ledger import PIN_KEYS, Step1SearchLedger
++    step1 = report(play)[2]["command"]
++    record = Step1SearchLedger(str(play / "learn/prng_analysis.db")).get_search(opened["search_id"])
++    assert sorted(record.required_modes) == ["constant", "variable"] and "--test-both-modes" in step1
++    given = {key: float(step1[step1.index("--" + key.replace("_", "-")) + 1]) for key in PIN_KEYS}
++    assert record.search_space["pins"] == given == {
++        "warm_start_window": 12, "warm_start_offset": 25, "warm_start_session_idx": 1, "warm_start_skip_min": 0,
++        "warm_start_skip_max": 16, "warm_start_fwd_thresh": 0.3, "warm_start_rev_thresh": 0.3}
+     assert dataset.is_relative_to(play)
+     draws = json.loads(dataset.read_text())
+     assert draws == json.loads((play / "learn/data/practice/prefix/daily3_practice.json").read_text())
+@@ -590,5 +602,5 @@
+ def test_too_few_survivors_stops_after_step1(tmp_path):
+     proc, play = run(tmp_path, "few")
+     assert proc.returncode == 1
+-    assert proc.stderr == "Step 1 kept 2 survivors, the episode needs at least 3.\n"
++    assert proc.stderr == "Step 1 kept 449 survivors, Step 2 needs 450.\n"
+     assert report(play)[-1]["step"] == "step1"

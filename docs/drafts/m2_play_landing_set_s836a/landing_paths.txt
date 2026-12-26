@@ -1,0 +1,30 @@
+# M2 one play, landing set s836a. Base 53f2404354a358b7b78569401072b2d4d0920838 with 26, the join, 27, 19, 4, 43 + 35 and 8 beneath (s863a). 26 paths, one commit; by hand: none.
+# kind, sha256 after the landing, path  <- source in this folder. The to-do is made at the landing.
+# package_m2_names.diff: the last line. The ledger's sum holds in this order only (28 lines).
+modify  at-landing  docs/TODO_CONSOLIDATED.md  <- todo_edit_m2.py (--date, --prev, --final)
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/PROOF_LIST_m2play.md
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/READY_m2play_land.md
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/REPORT_s836a.md
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/SHA256SUMS
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/landing_list.txt
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/landing_paths.txt
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/ledger_line_m2.txt
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/package_m2_names.diff
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/package_m2play_land.diff
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/records/READY_m2play_s833a.md
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/records/READ_m2play_s835a.md
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/records/count_survivors.c
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/records/count_survivors.log.txt
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/records/delta_s835a.diff
+new  in-SHA256SUMS  docs/drafts/m2_play_landing_set_s836a/todo_edit_m2.py
+new  e56fde6b34dd746d2656f15b796b82910a9738db15d8f18e7fdbe22b688ef657  docs/drafts/m2_play_once3_20261224/ATTACK_l154a.md  <- records_gemini/m2_play_once3_20261224/ATTACK_l154a.md
+new  45ad962697b6daaa4d49072d7de7449dbf25fbbfa1634399dccd377184775252  docs/drafts/m2_play_once3_20261224/READY_lw41.md  <- records_gemini/m2_play_once3_20261224/READY_lw41.md
+new  0bd46c34e5ebe9f1da0c93295b531a2ecc4276bbff9c7bf3175a56bd4f2dc381  docs/drafts/m2_play_once3_20261224/delta_since_lt41.diff  <- records_gemini/m2_play_once3_20261224/delta_since_lt41.diff
+new  3dd9c859a6a85c9d0f3b7f2de67a014376e639b82ce890faad63b113f390890f  docs/drafts/m2_play_once3_20261224/package_lw41.diff  <- records_gemini/m2_play_once3_20261224/package_lw41.diff
+modify  3f4ea00bff80383b7f24455ab54a3ee3aebe420287cd9b100500971a3a3017c2  docs/exchange/GEMINI_LEDGER.md  <- ledger_line_m2.txt, put last
+new  0e90914d0e6edc7b13e3aac6fd8aecf673b56229becf5c6c7175c18fb211a017  docs/exchange/from_gemini/X-M2-PLAYONCE_R1_GEMINI_REVIEW.md  <- exchange/from_gemini/X-M2-PLAYONCE_R1_GEMINI_REVIEW.md
+new  b99293ed30f553a518fa96b53c81d515fd8007133b2d439d206028f1f17eb4d7  docs/exchange/to_gemini/X-M2-PLAYONCE_R1_ALPHA_REVIEW_REQUEST_one_play.md  <- exchange/to_gemini/X-M2-PLAYONCE_R1_ALPHA_REVIEW_REQUEST_one_play.md
+new  cd1864a8e9c26fc8797c6d1f73a21f800b7433adec501f5ea766533fe63ee2e8  scripts/practice/play_once.py  <- package_m2play_land.diff
+new  e31b855a07a9f6f73a91924d9ff73597d42a99e304e790c6fb3deb00067bf1e9  tests/test_play_once.py  <- package_m2play_land.diff
+modify  d315de6a6429180ffadcd10c40569f397daa9913b8a8063881c74b8836fd382e  tests/test_practice_streams.py  <- package_m2_names.diff
+new FINISHER - docs/drafts/m2_play_landing_set_s836a/PROOF_RECORD.md
