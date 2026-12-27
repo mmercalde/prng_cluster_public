@@ -50,7 +50,8 @@ REV5 = REPO / "tests" / "fixtures" / "e2e_vote_harness_rev5.py.txt"   # tracked 
 ADDED = {"pipeline_switches"}   # the only record key added since rev 4/5 (LL-1 check, ADDENDUM_2)
 REV5_SHA = "a26e39c1ab4925e997b87d8795db77d2d9c651960c1ee46f67e08e2faffd2fb7"
 GRADER = REPO / "scripts" / "diagnostics" / "e2e_grader.py"   # this repo's copy (was the e2e-grader worktree)
-GRADER_SHA = "3ab8ce2a5330fe36ae638e8bf2915e23bdce08bcefc0221eb47e21177fc8f341"   # landed, main fe5ac3b (R26)
+# moved 2026-12-26: the grader now counts vote t for the draw at place t in time, not for row t of the file
+GRADER_SHA = "e401dc8d8a3b8eb68b158f419c7a706436e5069109065df4661acc0b9dc6b5ef"
 
 
 def load_copy(path, sha, name):

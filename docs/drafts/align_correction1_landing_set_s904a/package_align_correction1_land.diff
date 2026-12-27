@@ -1,0 +1,314 @@
+diff --git a/agents/retrain_check.py b/agents/retrain_check.py
+index 9df5089..3fb8f81 100644
+--- a/agents/retrain_check.py
++++ b/agents/retrain_check.py
+@@ -551,14 +551,14 @@ def _orderings(hook, clone, frozen, first, total, bundle, scored, models, predic
+         raise ValueError(f"the vote harness ended with {code} for the {who} model: {tail}")
+     survivors = side["data_context"]["training_input"]["rows"]
+     # Vote t was made with t draws before it: it is for the draw at place t in time, not for row t of the file.
+-    in_file = [draw_key(row) for row in load_rows(frozen.path)]
+-    in_time, rows = sorted(in_file, key=time_order_key), read_jsonl(out / "pools.jsonl")
++    in_time = sorted((draw_key(row) for row in load_rows(frozen.path)), key=time_order_key)
++    rows = read_jsonl(out / "pools.jsonl")
+     if [row["target"]["combined_index"] for row in rows] != list(range(first, total)):
+         raise ValueError(f"the {who} model's votes are not one for each draw from {first} to {total - 1}")
+     result = {}
+     for at, row in enumerate(rows, first):
+         target = (row["target"]["date"], row["target"]["session"])
+-        if row.get("dataset_sha256") != frozen.sha256 or row.get("abstain") or target != in_file[at]:
++        if row.get("dataset_sha256") != frozen.sha256 or row.get("abstain") or target != in_time[at]:
+             raise ValueError(f"no vote for {target} by the {who} model: {row.get('abstain_reason')}")
+         result[in_time[at]] = swap.ordering_from_value_scores(row.get("value_scores"), survivors, pool_size)
+     return result, sha256_file(out / "pools.jsonl")
+diff --git a/scripts/diagnostics/e2e_grader.py b/scripts/diagnostics/e2e_grader.py
+index e46dc70..1dd7f55 100644
+--- a/scripts/diagnostics/e2e_grader.py
++++ b/scripts/diagnostics/e2e_grader.py
+@@ -180,8 +180,8 @@ INPUT FORMATS (schema tfm.e2e.*.v1)
+    "pool_order": "<str>"?,                   # optional, passed to per_draw_detail (R23)
+    "value_ranking": [int x draw_space]? | "value_scores": [number x draw_space]?,
+    "rank_basis": "<str>"?}                   # optional full ordering for rank (R24)
+---dataset PATH + --dataset-sha256 HEX: a list of {"date","session","draw"}; row index is
+-  the combined index (window_optimizer.py:1159-1171 builds train/holdout this way).
++--dataset PATH + --dataset-sha256 HEX: a list of {"date","session","draw"}; the combined
++  index is the draw's place in TIME (midday before evening), not its row; the file is not re-ordered.
+ --grade-block PATH: {"schema": "tfm.e2e.grade_block.v1", "name": str,
+    "start_index": int, "end_index": int (exclusive; may exceed the dataset -> pending),
+    "sessions": ["midday", ...],
+@@ -213,6 +213,10 @@ from pathlib import Path
+ import numpy as np
+ from scipy.stats import binom, norm, rankdata
+ 
++# The repository this file (or a pinned copy of it under data/) stands in.
++sys.path.append(str(next((p for p in Path(__file__).resolve().parents if (p / "pool_contract.py").is_file()), "")))
++from pool_contract import time_order_key  # noqa: E402
++
+ GRADER_VERSION = "e2e_grader 0.2.0-draft (WP-3 first form + development mode, per-draw detail)"
+ MODES = ("counted", "development")
+ SCHEMA_POOL = "tfm.e2e.pool.v1"
+@@ -1192,6 +1196,13 @@ def run(args):
+     if gb.get("mode") == "development" and not development:
+         raise GraderError("grade block declares mode 'development'; it cannot be graded in "
+                           "counted mode (R22). Pass --mode development explicitly.")
++    # Index t is the draw at place t in time (what vote t is made for), not row t of the file.
++    in_file, dataset = dataset, sorted(dataset, key=time_order_key)
++    fcb = gb["frequency_control_block"]
++    for edge in (gb["start_index"], gb["end_index"], fcb["start_index"], fcb["end_index"]):
++        if set(in_file[:edge]) != set(dataset[:edge]):
++            raise GraderError(f"block edge {edge} lies inside the date {in_file[edge][0]}: a later draw of "
++                              "that date stands before it in the file; move the edge to a new date")
+     pools_sha =sha256_file(args.pools) if Path(args.pools).is_file() else None
+     if args.pools_sha256 and pools_sha != args.pools_sha256.lower():
+         raise GraderError(f"pools sha256 mismatch: expected {args.pools_sha256}, got {pools_sha}")
+diff --git a/scripts/diagnostics/e2e_vote_harness.py b/scripts/diagnostics/e2e_vote_harness.py
+index 2d80527..674ab27 100644
+--- a/scripts/diagnostics/e2e_vote_harness.py
++++ b/scripts/diagnostics/e2e_vote_harness.py
+@@ -1045,8 +1045,8 @@ def parse_args(argv=None):
+     p.add_argument("--survivors", required=True,
+                    help="Step 3 survivors_with_scores.json (list of dicts with seed+features).")
+     p.add_argument("--dataset", required=True,
+-                   help="Frozen dataset, list of {date, session, draw}; row index = combined "
+-                        "index. Its sha256 goes on every record (the grader binds it). Supplies "
++                   help="Frozen dataset, list of {date, session, draw}; combined index = "
++                        "place in time. Its sha256 goes on every record (the grader binds it). Supplies "
+                         "target.date/target.session.")
+     p.add_argument("--history", default=None, nargs="+",
+                    help="Optional history file(s) as Step 6 would read them, concatenated in "
+@@ -1174,6 +1174,7 @@ def main(argv=None):
+     import logging
+     import prediction_generator as pg
+     import utils.survivor_loader as sl
++    from pool_contract import time_order_key
+     signatures = check_signatures(pg, sl)
+ 
+     _SEAL.update({"from": None, "n_rows": None})
+@@ -1216,6 +1217,14 @@ def main(argv=None):
+         if args.data_cutoff_index < 0 or args.data_cutoff_index > args.block_start:
+             raise HarnessError(f"--data-cutoff-index {args.data_cutoff_index} must be in "
+                                f"[0, block start {args.block_start}] (cutoff <= every target)")
++    # Vote t is made with t draws before it, so it is for the draw at place t in time, not for row t.
++    in_time = sorted(range(n_ident), key=lambda i: time_order_key(identity[i]))
++    for edge in (args.seal_from or 0, args.block_start, args.block_end):
++        if set(in_time[:edge]) != set(range(min(edge, n_ident))):
++            raise HarnessError(f"edge {edge} lies inside the date {identity[edge][0]}: a later draw of "
++                               "that date stands before it in the file; move the edge to a new date")
++    combined = [combined[i] for i in in_time if i < len(combined)]
++    identity = [identity[i] for i in in_time]
+ 
+     npz_map, npz_info = None, None
+     if args.ranking_npz:
+diff --git a/tests/fixtures/wf_gate/attack/attack_wf.py b/tests/fixtures/wf_gate/attack/attack_wf.py
+index eddda99..65e6077 100644
+--- a/tests/fixtures/wf_gate/attack/attack_wf.py
++++ b/tests/fixtures/wf_gate/attack/attack_wf.py
+@@ -70,7 +70,7 @@ def main():
+         decl_p.write_text(decl_p.read_text() + " ")
+     if a.fail:
+         return 4
+-    rows = json.loads(Path(a.dataset).read_bytes())
++    rows = sorted(json.loads(Path(a.dataset).read_bytes()), key=lambda r: (r["date"], r["session"] == "evening"))   # vote t: place t in time
+     rng = random.Random(a.seed)
+     s0, s1 = decl["span"]
+     starts = list(range(s0, s1, a.block_length))
+diff --git a/tests/fixtures/wf_gate/u2/fake_wf.py b/tests/fixtures/wf_gate/u2/fake_wf.py
+index afd2308..cdee22e 100644
+--- a/tests/fixtures/wf_gate/u2/fake_wf.py
++++ b/tests/fixtures/wf_gate/u2/fake_wf.py
+@@ -63,7 +63,7 @@ def main():
+         decl_p.write_text(decl_p.read_text() + " ")
+     if a.fail:
+         return 4
+-    rows = json.loads(Path(a.dataset).read_bytes())
++    rows = sorted(json.loads(Path(a.dataset).read_bytes()), key=lambda r: (r["date"], r["session"] == "evening"))   # vote t: place t in time
+     rng = random.Random(a.seed)
+     s0, s1 = decl["span"]
+     starts = list(range(s0, s1, a.block_length))
+diff --git a/tests/test_e2e_grader.py b/tests/test_e2e_grader.py
+index b6849f5..b2f6e61 100644
+--- a/tests/test_e2e_grader.py
++++ b/tests/test_e2e_grader.py
+@@ -1095,6 +1095,130 @@ def test_per_session_report():
+           "A-SESS-VERDICT", "per-session report must not change the verdict")
+ 
+ 
++# ------------------------------------------- vote t counts for the draw at place t in time ----
++# Made-up draws: the draw at place t in time is the first number of the pool Step 6 itself votes from exactly
++# the t draws before it. The right join hits every time, any other only by accident. It measures no hit rate.
++HARNESS = REPO / "scripts" / "diagnostics" / "e2e_vote_harness.py"
++VOTE_K = 10
++
++
++def _step6_votes(d):
++    """Step 6's own object, as the harness builds it (rank = lowest seed first; no model), and its input files."""
++    import logging
++    os.environ["CUDA_VISIBLE_DEVICES"] = ""
++    if str(REPO) not in sys.path:
++        sys.path.insert(0, str(REPO))
++    import prediction_generator as pg
++    spec = importlib.util.spec_from_file_location("e2e_vote_harness_time", HARNESS)
++    H = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(H)
++    survivors = [{"seed": 1000 + 37 * i, "features": {"a": 1.0}, "metadata": {"skip": 0},
++                  "forward_match_rate": 1.0, "reverse_match_rate": 1.0} for i in range(40)]
++    (d / "survivors.json").write_text(json.dumps(survivors))
++    (d / "config.json").write_text(json.dumps({"prediction": {
++        "pool_size": VOTE_K, "k": VOTE_K, "prng": {"prng_type": "java_lcg", "mod": 1000, "skip": 0},
++        "output": {"save_predictions": False, "log_level": "ERROR"}}}))
++    args = H.parse_args(["--survivors", "x", "--dataset", "x", "--data-cutoff-index", "t", "--block-start", "0",
++                         "--block-end", "1", "--config", str(d / "config.json"), "--k", str(VOTE_K), "--pool-size",
++                         str(VOTE_K), "--ranking", "seed_asc", "--out-dir", "x", "--log-level", "ERROR"])
++    log = logging.getLogger("vote_time")
++    log.setLevel(logging.ERROR)
++    gen = H.build_generator(pg, H.build_config(pg, args), log, args, survivors, None)[0]
++    return lambda history: [int(v) for v in gen.generate_predictions(survivors, history, None, k=VOTE_K)["predictions"]]
++
++
++def _vote_case(name, first_of, last_midday_only=False):
++    """60 dates; first_of(i) = the session stored first on date i. Returns (case, keys in time, pool of each place)."""
++    c = Case(name)
++    vote, keys = _step6_votes(c.dir), []
++    for i in range(60):
++        day = (date(2030, 1, 1) + timedelta(days=i)).isoformat()
++        keys += [(day, first_of(i)), (day, "midday" if first_of(i) == "evening" else "evening")]
++    if last_midday_only:
++        keys.append(((date(2030, 1, 1) + timedelta(days=60)).isoformat(), "midday"))
++    in_time, draws, pools = sorted(keys, key=lambda k: (k[0], k[1] == "evening")), [], []
++    for _ in in_time:
++        pools.append(vote(draws) if draws else [0])
++        draws.append(pools[-1][0])
++    drawn = dict(zip(in_time, draws))
++    c.dataset = [{"date": d, "session": s, "draw": drawn[(d, s)]} for d, s in keys]
++    c.ds_path.write_text(json.dumps(c.dataset))
++    c.ds_sha = G.sha256_file(c.ds_path)
++    return c, in_time, pools
++
++
++def _harness(c, b, end, out):
++    """The vote harness as the walk-forward driver calls it: sealed at b, history = rows [0, b)."""
++    (c.dir / "history.json").write_text(json.dumps([r["draw"] for r in c.dataset[:b]]))
++    p = subprocess.run([sys.executable, "-B", str(HARNESS), "--survivors", "survivors.json", "--dataset", str(c.ds_path),
++                        "--seal-from", str(b), "--history", "history.json", "--data-cutoff-index", str(b),
++                        "--block-start", str(b), "--block-end", str(end), "--config", "config.json", "--k", str(VOTE_K),
++                        "--pool-size", str(VOTE_K), "--ranking", "seed_asc", "--arm-id", "A0", "--out-dir", out,
++                        "--log-level", "ERROR"], cwd=c.dir, capture_output=True, text=True)
++    return p.returncode, p.stdout + p.stderr
++
++
++def _grade_block(c, b, end, config_id):
++    c.gb.update(start_index=b, end_index=end, frequency_control_block={"start_index": 0, "end_index": b})
++    c.arms["arms"][0].update(config_id=config_id, upstream_unseen_from_index=b)
++
++
++def _each_vote_its_own_draw(c, in_time, pools, b, end):
++    rc, said = _harness(c, b, end, f"vote_{b}")
++    check(rc == 0, "A-TIME-HARNESS", said[-600:])
++    c.records = [json.loads(x) for x in (c.dir / f"vote_{b}" / "pools.jsonl").read_text().splitlines()]
++    check([r["pool"] for r in c.records] == pools[b:end], "A-TIME-POOL", "the harness's pools are not Step 6's")
++    _grade_block(c, b, end, c.records[0]["config_id"])
++    rc = c.run("--per-session-report", "on", out_name=f"grade_{b}")
++    check(rc == 0, "A-TIME-GRADER", c.stderr[-600:])
++    rows = [json.loads(x) for x in (c.out / "per_draw.jsonl").read_text().splitlines()]
++    check([r["combined_index"] for r in rows] == list(range(b, end)), "A-TIME-ROWS", "not one row for each draw")
++    wrong = sum((r["date"], r["session"]) != in_time[r["combined_index"]] for r in rows)
++    r = c.result("A0")
++    views = {s: (r["per_session"][s]["hits"], r["per_session"][s]["n_graded"]) for s in ("midday", "evening")}
++    print(f"  {c.dir.name} [{b}, {end}): counted against another draw {wrong} of {len(rows)}, "
++          f"hits {r['stats']['hits']} of {len(rows)}, by session {views}")
++    check(wrong == 0 and r["stats"]["hits"] == end - b and all(h == n for h, n in views.values()), "A-TIME-PAIR",
++          f"{wrong} of {len(rows)} votes counted against another draw; hits {r['stats']['hits']} {views}")
++
++
++@gate
++def test_vote_time_1_evening_stored_first():
++    _each_vote_its_own_draw(*_vote_case("time_1", lambda i: "evening"), 40, 120)
++
++
++@gate
++def test_vote_time_2_midday_stored_first():
++    case = _vote_case("time_2", lambda i: "midday")
++    _each_vote_its_own_draw(*case, 40, 120)
++    _each_vote_its_own_draw(*case, 41, 119)       # the rows before each edge are the earliest draws: no refusal
++
++
++@gate
++def test_vote_time_3_mixed():
++    _each_vote_its_own_draw(*_vote_case("time_3", lambda i: "evening" if i % 2 == 0 else "midday"), 40, 120)
++
++
++@gate
++def test_vote_time_4_last_date_midday_only():
++    _each_vote_its_own_draw(*_vote_case("time_4", lambda i: "evening", last_midday_only=True), 40, 121)
++
++
++@gate
++def test_vote_time_5_edge_inside_a_date_is_refused():
++    c, in_time, pools = _vote_case("time_5", lambda i: "evening")
++    for b, end, edge in ((41, 119, 41), (41, 120, 41), (40, 119, 119)):
++        said = f"edge {edge} lies inside the date {c.dataset[edge]['date']}"
++        rc, text = _harness(c, b, end, f"vote_{b}_{end}")
++        check(rc != 0 and said in text and not (c.dir / f"vote_{b}_{end}").exists(), "A-TIME-EDGE-HARNESS",
++              f"[{b}, {end}): rc={rc} {text[-300:]}")
++        c.records = [dict(c.rec("A0", t, pools[t]), target={"combined_index": t, "date": in_time[t][0],
++                                                            "session": in_time[t][1]}) for t in range(b, end)]
++        _grade_block(c, b, end, "cfgA0")
++        rc = c.run(out_name=f"grade_{b}_{end}")
++        check(rc == 2 and said in c.stderr and not c.out.exists(), "A-TIME-EDGE-GRADER", f"[{b}, {end}): rc={rc} {c.stderr[-300:]}")
++
++
+ # ---------------------------------------------------------------------------- runner -----
+ def main():
+     only = None
+diff --git a/tests/test_e2e_vote_ordering.py b/tests/test_e2e_vote_ordering.py
+index 8bc3791..ea047e8 100644
+--- a/tests/test_e2e_vote_ordering.py
++++ b/tests/test_e2e_vote_ordering.py
+@@ -50,7 +50,8 @@ REV5 = REPO / "tests" / "fixtures" / "e2e_vote_harness_rev5.py.txt"   # tracked
+ ADDED = {"pipeline_switches"}   # the only record key added since rev 4/5 (LL-1 check, ADDENDUM_2)
+ REV5_SHA = "a26e39c1ab4925e997b87d8795db77d2d9c651960c1ee46f67e08e2faffd2fb7"
+ GRADER = REPO / "scripts" / "diagnostics" / "e2e_grader.py"   # this repo's copy (was the e2e-grader worktree)
+-GRADER_SHA = "3ab8ce2a5330fe36ae638e8bf2915e23bdce08bcefc0221eb47e21177fc8f341"   # landed, main fe5ac3b (R26)
++# moved 2026-12-26: the grader now counts vote t for the draw at place t in time, not for row t of the file
++GRADER_SHA = "e401dc8d8a3b8eb68b158f419c7a706436e5069109065df4661acc0b9dc6b5ef"
+ 
+ 
+ def load_copy(path, sha, name):
+diff --git a/tests/test_grading_link.py b/tests/test_grading_link.py
+index 322d974..f8d9862 100644
+--- a/tests/test_grading_link.py
++++ b/tests/test_grading_link.py
+@@ -1109,6 +1109,7 @@ def test_G30_grader_reads_sealed_records():
+     """Sealed records (H6's fields plus the identity fields) are read by the landed grader
+     unchanged, and its counts equal pool_contract's on the same replay (plan §3.5)."""
+     rows, t0 = _replay_set(n_rows=600, t0=400, seed=13)
++    rows.sort(key=lambda r: (r["date"], r["session"] == "evening"))   # the grader counts record t for the draw at place t in time
+     d = WORK / "g30"
+     if d.exists():
+         shutil.rmtree(d)
+diff --git a/tests/test_retrain_histories.py b/tests/test_retrain_histories.py
+index e0a093f..9dd30eb 100644
+--- a/tests/test_retrain_histories.py
++++ b/tests/test_retrain_histories.py
+@@ -1201,7 +1201,7 @@ with open(arg["--out-dir"] + "/pools.jsonl", "w") as out:
+         votes = [-(5001)] * 1000
+         for rank, value in enumerate(order[:voted], 1):
+             votes[value] = -rank
+-        out.write(json.dumps({"target": {"combined_index": i, "date": rows[i]["date"], "session": rows[i]["session"]},
++        out.write(json.dumps({"target": {"combined_index": i, "date": in_time[i]["date"], "session": in_time[i]["session"]},
+                               "abstain": False,
+                               "dataset_sha256": plan["dataset_sha256"] if who == "new" else digest(arg["--dataset"]),
+                               "value_scores": votes}) + "\\n")
+diff --git a/tests/test_step1_screen.py b/tests/test_step1_screen.py
+index 55dd18b..b23ff08 100644
+--- a/tests/test_step1_screen.py
++++ b/tests/test_step1_screen.py
+@@ -53,7 +53,8 @@ sys.path.insert(0, ROOT)
+ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
+ 
+ GRADER = os.path.join(ROOT, "scripts", "diagnostics", "e2e_grader.py")   # landed 76234eb; was the e2e-grader worktree copy
+-GRADER_SHA = "3ab8ce2a5330fe36ae638e8bf2915e23bdce08bcefc0221eb47e21177fc8f341"
++# moved 2026-12-26: the grader now counts vote t for the draw at place t in time, not for row t of the file
++GRADER_SHA = "e401dc8d8a3b8eb68b158f419c7a706436e5069109065df4661acc0b9dc6b5ef"
+ HARNESS = os.path.join(ROOT, "scripts", "diagnostics", "e2e_vote_harness.py")   # this repo's copy (was the e2e-vote worktree)
+ S_STAR = 987654321
+ N_ROWS, PLANT = 2000, (500, 1100)

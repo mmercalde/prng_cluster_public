@@ -1095,6 +1095,130 @@ def test_per_session_report():
           "A-SESS-VERDICT", "per-session report must not change the verdict")
 
 
+# ------------------------------------------- vote t counts for the draw at place t in time ----
+# Made-up draws: the draw at place t in time is the first number of the pool Step 6 itself votes from exactly
+# the t draws before it. The right join hits every time, any other only by accident. It measures no hit rate.
+HARNESS = REPO / "scripts" / "diagnostics" / "e2e_vote_harness.py"
+VOTE_K = 10
+
+
+def _step6_votes(d):
+    """Step 6's own object, as the harness builds it (rank = lowest seed first; no model), and its input files."""
+    import logging
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    import prediction_generator as pg
+    spec = importlib.util.spec_from_file_location("e2e_vote_harness_time", HARNESS)
+    H = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(H)
+    survivors = [{"seed": 1000 + 37 * i, "features": {"a": 1.0}, "metadata": {"skip": 0},
+                  "forward_match_rate": 1.0, "reverse_match_rate": 1.0} for i in range(40)]
+    (d / "survivors.json").write_text(json.dumps(survivors))
+    (d / "config.json").write_text(json.dumps({"prediction": {
+        "pool_size": VOTE_K, "k": VOTE_K, "prng": {"prng_type": "java_lcg", "mod": 1000, "skip": 0},
+        "output": {"save_predictions": False, "log_level": "ERROR"}}}))
+    args = H.parse_args(["--survivors", "x", "--dataset", "x", "--data-cutoff-index", "t", "--block-start", "0",
+                         "--block-end", "1", "--config", str(d / "config.json"), "--k", str(VOTE_K), "--pool-size",
+                         str(VOTE_K), "--ranking", "seed_asc", "--out-dir", "x", "--log-level", "ERROR"])
+    log = logging.getLogger("vote_time")
+    log.setLevel(logging.ERROR)
+    gen = H.build_generator(pg, H.build_config(pg, args), log, args, survivors, None)[0]
+    return lambda history: [int(v) for v in gen.generate_predictions(survivors, history, None, k=VOTE_K)["predictions"]]
+
+
+def _vote_case(name, first_of, last_midday_only=False):
+    """60 dates; first_of(i) = the session stored first on date i. Returns (case, keys in time, pool of each place)."""
+    c = Case(name)
+    vote, keys = _step6_votes(c.dir), []
+    for i in range(60):
+        day = (date(2030, 1, 1) + timedelta(days=i)).isoformat()
+        keys += [(day, first_of(i)), (day, "midday" if first_of(i) == "evening" else "evening")]
+    if last_midday_only:
+        keys.append(((date(2030, 1, 1) + timedelta(days=60)).isoformat(), "midday"))
+    in_time, draws, pools = sorted(keys, key=lambda k: (k[0], k[1] == "evening")), [], []
+    for _ in in_time:
+        pools.append(vote(draws) if draws else [0])
+        draws.append(pools[-1][0])
+    drawn = dict(zip(in_time, draws))
+    c.dataset = [{"date": d, "session": s, "draw": drawn[(d, s)]} for d, s in keys]
+    c.ds_path.write_text(json.dumps(c.dataset))
+    c.ds_sha = G.sha256_file(c.ds_path)
+    return c, in_time, pools
+
+
+def _harness(c, b, end, out):
+    """The vote harness as the walk-forward driver calls it: sealed at b, history = rows [0, b)."""
+    (c.dir / "history.json").write_text(json.dumps([r["draw"] for r in c.dataset[:b]]))
+    p = subprocess.run([sys.executable, "-B", str(HARNESS), "--survivors", "survivors.json", "--dataset", str(c.ds_path),
+                        "--seal-from", str(b), "--history", "history.json", "--data-cutoff-index", str(b),
+                        "--block-start", str(b), "--block-end", str(end), "--config", "config.json", "--k", str(VOTE_K),
+                        "--pool-size", str(VOTE_K), "--ranking", "seed_asc", "--arm-id", "A0", "--out-dir", out,
+                        "--log-level", "ERROR"], cwd=c.dir, capture_output=True, text=True)
+    return p.returncode, p.stdout + p.stderr
+
+
+def _grade_block(c, b, end, config_id):
+    c.gb.update(start_index=b, end_index=end, frequency_control_block={"start_index": 0, "end_index": b})
+    c.arms["arms"][0].update(config_id=config_id, upstream_unseen_from_index=b)
+
+
+def _each_vote_its_own_draw(c, in_time, pools, b, end):
+    rc, said = _harness(c, b, end, f"vote_{b}")
+    check(rc == 0, "A-TIME-HARNESS", said[-600:])
+    c.records = [json.loads(x) for x in (c.dir / f"vote_{b}" / "pools.jsonl").read_text().splitlines()]
+    check([r["pool"] for r in c.records] == pools[b:end], "A-TIME-POOL", "the harness's pools are not Step 6's")
+    _grade_block(c, b, end, c.records[0]["config_id"])
+    rc = c.run("--per-session-report", "on", out_name=f"grade_{b}")
+    check(rc == 0, "A-TIME-GRADER", c.stderr[-600:])
+    rows = [json.loads(x) for x in (c.out / "per_draw.jsonl").read_text().splitlines()]
+    check([r["combined_index"] for r in rows] == list(range(b, end)), "A-TIME-ROWS", "not one row for each draw")
+    wrong = sum((r["date"], r["session"]) != in_time[r["combined_index"]] for r in rows)
+    r = c.result("A0")
+    views = {s: (r["per_session"][s]["hits"], r["per_session"][s]["n_graded"]) for s in ("midday", "evening")}
+    print(f"  {c.dir.name} [{b}, {end}): counted against another draw {wrong} of {len(rows)}, "
+          f"hits {r['stats']['hits']} of {len(rows)}, by session {views}")
+    check(wrong == 0 and r["stats"]["hits"] == end - b and all(h == n for h, n in views.values()), "A-TIME-PAIR",
+          f"{wrong} of {len(rows)} votes counted against another draw; hits {r['stats']['hits']} {views}")
+
+
+@gate
+def test_vote_time_1_evening_stored_first():
+    _each_vote_its_own_draw(*_vote_case("time_1", lambda i: "evening"), 40, 120)
+
+
+@gate
+def test_vote_time_2_midday_stored_first():
+    case = _vote_case("time_2", lambda i: "midday")
+    _each_vote_its_own_draw(*case, 40, 120)
+    _each_vote_its_own_draw(*case, 41, 119)       # the rows before each edge are the earliest draws: no refusal
+
+
+@gate
+def test_vote_time_3_mixed():
+    _each_vote_its_own_draw(*_vote_case("time_3", lambda i: "evening" if i % 2 == 0 else "midday"), 40, 120)
+
+
+@gate
+def test_vote_time_4_last_date_midday_only():
+    _each_vote_its_own_draw(*_vote_case("time_4", lambda i: "evening", last_midday_only=True), 40, 121)
+
+
+@gate
+def test_vote_time_5_edge_inside_a_date_is_refused():
+    c, in_time, pools = _vote_case("time_5", lambda i: "evening")
+    for b, end, edge in ((41, 119, 41), (41, 120, 41), (40, 119, 119)):
+        said = f"edge {edge} lies inside the date {c.dataset[edge]['date']}"
+        rc, text = _harness(c, b, end, f"vote_{b}_{end}")
+        check(rc != 0 and said in text and not (c.dir / f"vote_{b}_{end}").exists(), "A-TIME-EDGE-HARNESS",
+              f"[{b}, {end}): rc={rc} {text[-300:]}")
+        c.records = [dict(c.rec("A0", t, pools[t]), target={"combined_index": t, "date": in_time[t][0],
+                                                            "session": in_time[t][1]}) for t in range(b, end)]
+        _grade_block(c, b, end, "cfgA0")
+        rc = c.run(out_name=f"grade_{b}_{end}")
+        check(rc == 2 and said in c.stderr and not c.out.exists(), "A-TIME-EDGE-GRADER", f"[{b}, {end}): rc={rc} {c.stderr[-300:]}")
+
+
 # ---------------------------------------------------------------------------- runner -----
 def main():
     only = None

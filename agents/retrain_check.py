@@ -551,14 +551,14 @@ def _orderings(hook, clone, frozen, first, total, bundle, scored, models, predic
         raise ValueError(f"the vote harness ended with {code} for the {who} model: {tail}")
     survivors = side["data_context"]["training_input"]["rows"]
     # Vote t was made with t draws before it: it is for the draw at place t in time, not for row t of the file.
-    in_file = [draw_key(row) for row in load_rows(frozen.path)]
-    in_time, rows = sorted(in_file, key=time_order_key), read_jsonl(out / "pools.jsonl")
+    in_time = sorted((draw_key(row) for row in load_rows(frozen.path)), key=time_order_key)
+    rows = read_jsonl(out / "pools.jsonl")
     if [row["target"]["combined_index"] for row in rows] != list(range(first, total)):
         raise ValueError(f"the {who} model's votes are not one for each draw from {first} to {total - 1}")
     result = {}
     for at, row in enumerate(rows, first):
         target = (row["target"]["date"], row["target"]["session"])
-        if row.get("dataset_sha256") != frozen.sha256 or row.get("abstain") or target != in_file[at]:
+        if row.get("dataset_sha256") != frozen.sha256 or row.get("abstain") or target != in_time[at]:
             raise ValueError(f"no vote for {target} by the {who} model: {row.get('abstain_reason')}")
         result[in_time[at]] = swap.ordering_from_value_scores(row.get("value_scores"), survivors, pool_size)
     return result, sha256_file(out / "pools.jsonl")

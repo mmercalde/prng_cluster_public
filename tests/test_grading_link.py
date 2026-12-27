@@ -1109,6 +1109,7 @@ def test_G30_grader_reads_sealed_records():
     """Sealed records (H6's fields plus the identity fields) are read by the landed grader
     unchanged, and its counts equal pool_contract's on the same replay (plan §3.5)."""
     rows, t0 = _replay_set(n_rows=600, t0=400, seed=13)
+    rows.sort(key=lambda r: (r["date"], r["session"] == "evening"))   # the grader counts record t for the draw at place t in time
     d = WORK / "g30"
     if d.exists():
         shutil.rmtree(d)

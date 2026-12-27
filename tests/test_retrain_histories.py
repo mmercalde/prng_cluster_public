@@ -1201,7 +1201,7 @@ with open(arg["--out-dir"] + "/pools.jsonl", "w") as out:
         votes = [-(5001)] * 1000
         for rank, value in enumerate(order[:voted], 1):
             votes[value] = -rank
-        out.write(json.dumps({"target": {"combined_index": i, "date": rows[i]["date"], "session": rows[i]["session"]},
+        out.write(json.dumps({"target": {"combined_index": i, "date": in_time[i]["date"], "session": in_time[i]["session"]},
                               "abstain": False,
                               "dataset_sha256": plan["dataset_sha256"] if who == "new" else digest(arg["--dataset"]),
                               "value_scores": votes}) + "\\n")

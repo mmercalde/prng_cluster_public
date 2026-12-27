@@ -53,7 +53,8 @@ sys.path.insert(0, ROOT)
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 GRADER = os.path.join(ROOT, "scripts", "diagnostics", "e2e_grader.py")   # landed 76234eb; was the e2e-grader worktree copy
-GRADER_SHA = "3ab8ce2a5330fe36ae638e8bf2915e23bdce08bcefc0221eb47e21177fc8f341"
+# moved 2026-12-26: the grader now counts vote t for the draw at place t in time, not for row t of the file
+GRADER_SHA = "e401dc8d8a3b8eb68b158f419c7a706436e5069109065df4661acc0b9dc6b5ef"
 HARNESS = os.path.join(ROOT, "scripts", "diagnostics", "e2e_vote_harness.py")   # this repo's copy (was the e2e-vote worktree)
 S_STAR = 987654321
 N_ROWS, PLANT = 2000, (500, 1100)

@@ -1045,8 +1045,8 @@ def parse_args(argv=None):
     p.add_argument("--survivors", required=True,
                    help="Step 3 survivors_with_scores.json (list of dicts with seed+features).")
     p.add_argument("--dataset", required=True,
-                   help="Frozen dataset, list of {date, session, draw}; row index = combined "
-                        "index. Its sha256 goes on every record (the grader binds it). Supplies "
+                   help="Frozen dataset, list of {date, session, draw}; combined index = "
+                        "place in time. Its sha256 goes on every record (the grader binds it). Supplies "
                         "target.date/target.session.")
     p.add_argument("--history", default=None, nargs="+",
                    help="Optional history file(s) as Step 6 would read them, concatenated in "
@@ -1174,6 +1174,7 @@ def main(argv=None):
     import logging
     import prediction_generator as pg
     import utils.survivor_loader as sl
+    from pool_contract import time_order_key
     signatures = check_signatures(pg, sl)
 
     _SEAL.update({"from": None, "n_rows": None})
@@ -1216,6 +1217,14 @@ def main(argv=None):
         if args.data_cutoff_index < 0 or args.data_cutoff_index > args.block_start:
             raise HarnessError(f"--data-cutoff-index {args.data_cutoff_index} must be in "
                                f"[0, block start {args.block_start}] (cutoff <= every target)")
+    # Vote t is made with t draws before it, so it is for the draw at place t in time, not for row t.
+    in_time = sorted(range(n_ident), key=lambda i: time_order_key(identity[i]))
+    for edge in (args.seal_from or 0, args.block_start, args.block_end):
+        if set(in_time[:edge]) != set(range(min(edge, n_ident))):
+            raise HarnessError(f"edge {edge} lies inside the date {identity[edge][0]}: a later draw of "
+                               "that date stands before it in the file; move the edge to a new date")
+    combined = [combined[i] for i in in_time if i < len(combined)]
+    identity = [identity[i] for i in in_time]
 
     npz_map, npz_info = None, None
     if args.ranking_npz:

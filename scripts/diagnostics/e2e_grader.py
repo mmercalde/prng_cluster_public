@@ -180,8 +180,8 @@ INPUT FORMATS (schema tfm.e2e.*.v1)
    "pool_order": "<str>"?,                   # optional, passed to per_draw_detail (R23)
    "value_ranking": [int x draw_space]? | "value_scores": [number x draw_space]?,
    "rank_basis": "<str>"?}                   # optional full ordering for rank (R24)
---dataset PATH + --dataset-sha256 HEX: a list of {"date","session","draw"}; row index is
-  the combined index (window_optimizer.py:1159-1171 builds train/holdout this way).
+--dataset PATH + --dataset-sha256 HEX: a list of {"date","session","draw"}; the combined
+  index is the draw's place in TIME (midday before evening), not its row; the file is not re-ordered.
 --grade-block PATH: {"schema": "tfm.e2e.grade_block.v1", "name": str,
    "start_index": int, "end_index": int (exclusive; may exceed the dataset -> pending),
    "sessions": ["midday", ...],
@@ -212,6 +212,10 @@ from pathlib import Path
 
 import numpy as np
 from scipy.stats import binom, norm, rankdata
+
+# The repository this file (or a pinned copy of it under data/) stands in.
+sys.path.append(str(next((p for p in Path(__file__).resolve().parents if (p / "pool_contract.py").is_file()), "")))
+from pool_contract import time_order_key  # noqa: E402
 
 GRADER_VERSION = "e2e_grader 0.2.0-draft (WP-3 first form + development mode, per-draw detail)"
 MODES = ("counted", "development")
@@ -1192,6 +1196,13 @@ def run(args):
     if gb.get("mode") == "development" and not development:
         raise GraderError("grade block declares mode 'development'; it cannot be graded in "
                           "counted mode (R22). Pass --mode development explicitly.")
+    # Index t is the draw at place t in time (what vote t is made for), not row t of the file.
+    in_file, dataset = dataset, sorted(dataset, key=time_order_key)
+    fcb = gb["frequency_control_block"]
+    for edge in (gb["start_index"], gb["end_index"], fcb["start_index"], fcb["end_index"]):
+        if set(in_file[:edge]) != set(dataset[:edge]):
+            raise GraderError(f"block edge {edge} lies inside the date {in_file[edge][0]}: a later draw of "
+                              "that date stands before it in the file; move the edge to a new date")
     pools_sha =sha256_file(args.pools) if Path(args.pools).is_file() else None
     if args.pools_sha256 and pools_sha != args.pools_sha256.lower():
         raise GraderError(f"pools sha256 mismatch: expected {args.pools_sha256}, got {pools_sha}")

@@ -70,7 +70,7 @@ def main():
         decl_p.write_text(decl_p.read_text() + " ")
     if a.fail:
         return 4
-    rows = json.loads(Path(a.dataset).read_bytes())
+    rows = sorted(json.loads(Path(a.dataset).read_bytes()), key=lambda r: (r["date"], r["session"] == "evening"))   # vote t: place t in time
     rng = random.Random(a.seed)
     s0, s1 = decl["span"]
     starts = list(range(s0, s1, a.block_length))
