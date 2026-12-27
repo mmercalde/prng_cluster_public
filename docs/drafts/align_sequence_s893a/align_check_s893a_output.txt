@@ -1,0 +1,262 @@
+====================================================================================================
+SKETCH: stepped constants through the existing java_lcg_cpu, against the processor form
+      s= 0 first index j= 0: equal to the kernel's outputs j..j+19: True
+      s= 0 first index j=25: equal to the kernel's outputs j..j+19: True
+      s= 0 first index j=40: equal to the kernel's outputs j..j+19: True
+      s= 3 first index j= 0: equal to the kernel's outputs j..j+19: True
+      s= 3 first index j=25: equal to the kernel's outputs j..j+19: True
+      s= 3 first index j=40: equal to the kernel's outputs j..j+19: True
+      s= 7 first index j= 0: equal to the kernel's outputs j..j+19: True
+      s= 7 first index j=25: equal to the kernel's outputs j..j+19: True
+      s= 7 first index j=40: equal to the kernel's outputs j..j+19: True
+      s=16 first index j= 0: equal to the kernel's outputs j..j+19: True
+      s=16 first index j=25: equal to the kernel's outputs j..j+19: True
+      s=16 first index j=40: equal to the kernel's outputs j..j+19: True
+====================================================================================================
+CASE 1 one session: skip s=0, window anchor=0, window 30, trial sessions=all in file, file sessions=1
+  rows 50, split (Step 1's own function) 40: train rows 0..39, holdout rows 40..49
+  (a) kernel forward: best skip 0, match fraction 1.000 (window file rows 0..29)
+  (b) kernel reverse: best skip 0, match fraction 0.067 (window file rows 0..29)
+  spy, Step 3 calls (ref, n, skip): [('cpu', 10, 40), ('gpu', 40, 0), ('cpu', 10, 0)]
+  (d) extract_ml_features_batch, the 19 order inputs: rows 0..39 (40), same output number as the kernel: 40/40
+      file row   0 2020-01-01 midday   kernel output    0   this function output    0
+      file row   1 2020-01-02 midday   kernel output    1   this function output    1
+      file row   2 2020-01-03 midday   kernel output    2   this function output    2
+      file row   3 2020-01-04 midday   kernel output    3   this function output    3
+      file row  38 2020-02-11 midday   kernel output   38   this function output   38
+      file row  39 2020-02-12 midday   kernel output   39   this function output   39
+      exact_matches 40 of 40, residue_1000_match_rate 1.000
+  (e) holdout_hits: rows 40..49 (10), same output number as the kernel: 10/10
+      file row  40 2020-02-13 midday   kernel output   40   this function output   40
+      file row  41 2020-02-14 midday   kernel output   41   this function output   41
+      file row  42 2020-02-15 midday   kernel output   42   this function output   42
+      file row  43 2020-02-16 midday   kernel output   43   this function output   43
+      file row  48 2020-02-21 midday   kernel output   48   this function output   48
+      file row  49 2020-02-22 midday   kernel output   49   this function output   49
+      holdout_hits 1.000
+  (f) holdout_features -> holdout_quality: rows 40..49 (10), same output number as the kernel: 0/10
+      file row  40 2020-02-13 midday   kernel output   40   this function output    0
+      file row  41 2020-02-14 midday   kernel output   41   this function output    1
+      file row  42 2020-02-15 midday   kernel output   42   this function output    2
+      file row  43 2020-02-16 midday   kernel output   43   this function output    3
+      file row  48 2020-02-21 midday   kernel output   48   this function output    8
+      file row  49 2020-02-22 midday   kernel output   49   this function output    9
+      holdout_features.residue_1000_match_rate 0.000, holdout_quality 0.0497
+  (f') same with skip_best=0 given (no Step 1 writes it today): spy [('cpu', 10, 40), ('gpu', 40, 0), ('cpu', 10, 0)]; holdout residue_1000_match_rate 0.000
+  (g) Step 6 vote on the full file of 50 rows: spy [('cpu', 51, 0)] -> output number 50 voted for the next draw; kernel frame says 50; vote 359, kernel's next output 359
+====================================================================================================
+CASE 1 one session: skip s=3, window anchor=0, window 30, trial sessions=all in file, file sessions=1
+  rows 50, split (Step 1's own function) 40: train rows 0..39, holdout rows 40..49
+  (a) kernel forward: best skip 3, match fraction 1.000 (window file rows 0..29)
+  (b) kernel reverse: best skip 0, match fraction 0.000 (window file rows 0..29)
+  spy, Step 3 calls (ref, n, skip): [('cpu', 10, 40), ('gpu', 40, 0), ('cpu', 10, 0)]
+  (d) extract_ml_features_batch, the 19 order inputs: rows 0..39 (40), same output number as the kernel: 0/40
+      file row   0 2020-01-01 midday   kernel output    3   this function output    0
+      file row   1 2020-01-02 midday   kernel output    7   this function output    1
+      file row   2 2020-01-03 midday   kernel output   11   this function output    2
+      file row   3 2020-01-04 midday   kernel output   15   this function output    3
+      file row  38 2020-02-11 midday   kernel output  155   this function output   38
+      file row  39 2020-02-12 midday   kernel output  159   this function output   39
+      exact_matches 0 of 40, residue_1000_match_rate 0.000
+  (e) holdout_hits: rows 40..49 (10), same output number as the kernel: 0/10
+      file row  40 2020-02-13 midday   kernel output  163   this function output   40
+      file row  41 2020-02-14 midday   kernel output  167   this function output   41
+      file row  42 2020-02-15 midday   kernel output  171   this function output   42
+      file row  43 2020-02-16 midday   kernel output  175   this function output   43
+      file row  48 2020-02-21 midday   kernel output  195   this function output   48
+      file row  49 2020-02-22 midday   kernel output  199   this function output   49
+      holdout_hits 0.000
+  (f) holdout_features -> holdout_quality: rows 40..49 (10), same output number as the kernel: 0/10
+      file row  40 2020-02-13 midday   kernel output  163   this function output    0
+      file row  41 2020-02-14 midday   kernel output  167   this function output    1
+      file row  42 2020-02-15 midday   kernel output  171   this function output    2
+      file row  43 2020-02-16 midday   kernel output  175   this function output    3
+      file row  48 2020-02-21 midday   kernel output  195   this function output    8
+      file row  49 2020-02-22 midday   kernel output  199   this function output    9
+      holdout_features.residue_1000_match_rate 0.000, holdout_quality 0.0196
+  (f') same with skip_best=3 given (no Step 1 writes it today): spy [('cpu', 10, 40), ('gpu', 40, 0), ('cpu', 10, 3)]; holdout residue_1000_match_rate 0.000
+  (g) Step 6 vote on the full file of 50 rows: spy [('cpu', 51, 0)] -> output number 50 voted for the next draw; kernel frame says 203; vote 359, kernel's next output 208
+====================================================================================================
+CASE 1 one session: skip s=7, window anchor=0, window 30, trial sessions=all in file, file sessions=1
+  rows 50, split (Step 1's own function) 40: train rows 0..39, holdout rows 40..49
+  (a) kernel forward: best skip 7, match fraction 1.000 (window file rows 0..29)
+  (b) kernel reverse: best skip 0, match fraction 0.000 (window file rows 0..29)
+  spy, Step 3 calls (ref, n, skip): [('cpu', 10, 40), ('gpu', 40, 0), ('cpu', 10, 0)]
+  (d) extract_ml_features_batch, the 19 order inputs: rows 0..39 (40), same output number as the kernel: 0/40
+      file row   0 2020-01-01 midday   kernel output    7   this function output    0
+      file row   1 2020-01-02 midday   kernel output   15   this function output    1
+      file row   2 2020-01-03 midday   kernel output   23   this function output    2
+      file row   3 2020-01-04 midday   kernel output   31   this function output    3
+      file row  38 2020-02-11 midday   kernel output  311   this function output   38
+      file row  39 2020-02-12 midday   kernel output  319   this function output   39
+      exact_matches 0 of 40, residue_1000_match_rate 0.000
+  (e) holdout_hits: rows 40..49 (10), same output number as the kernel: 0/10
+      file row  40 2020-02-13 midday   kernel output  327   this function output   40
+      file row  41 2020-02-14 midday   kernel output  335   this function output   41
+      file row  42 2020-02-15 midday   kernel output  343   this function output   42
+      file row  43 2020-02-16 midday   kernel output  351   this function output   43
+      file row  48 2020-02-21 midday   kernel output  391   this function output   48
+      file row  49 2020-02-22 midday   kernel output  399   this function output   49
+      holdout_hits 0.000
+  (f) holdout_features -> holdout_quality: rows 40..49 (10), same output number as the kernel: 0/10
+      file row  40 2020-02-13 midday   kernel output  327   this function output    0
+      file row  41 2020-02-14 midday   kernel output  335   this function output    1
+      file row  42 2020-02-15 midday   kernel output  343   this function output    2
+      file row  43 2020-02-16 midday   kernel output  351   this function output    3
+      file row  48 2020-02-21 midday   kernel output  391   this function output    8
+      file row  49 2020-02-22 midday   kernel output  399   this function output    9
+      holdout_features.residue_1000_match_rate 0.000, holdout_quality 0.0842
+  (f') same with skip_best=7 given (no Step 1 writes it today): spy [('cpu', 10, 40), ('gpu', 40, 0), ('cpu', 10, 7)]; holdout residue_1000_match_rate 0.000
+  (g) Step 6 vote on the full file of 50 rows: spy [('cpu', 51, 0)] -> output number 50 voted for the next draw; kernel frame says 407; vote 359, kernel's next output 706
+====================================================================================================
+CASE 2 one session, window not at file start: skip s=3, window anchor=10, window 30, trial sessions=all in file, file sessions=1
+  rows 50, split (Step 1's own function) 40: train rows 0..39, holdout rows 40..49
+  (a) kernel forward: best skip 3, match fraction 1.000 (window file rows 10..39)
+  (b) kernel reverse: best skip 0, match fraction 0.000 (window file rows 10..39)
+  spy, Step 3 calls (ref, n, skip): [('cpu', 10, 40), ('gpu', 40, 0), ('cpu', 10, 0)]
+  (d) extract_ml_features_batch, the 19 order inputs: rows 0..39 (40), same output number as the kernel: 0/40
+      file row   0 2020-01-01 midday   kernel output    -   this function output    0
+      file row   1 2020-01-02 midday   kernel output    -   this function output    1
+      file row   2 2020-01-03 midday   kernel output    -   this function output    2
+      file row   3 2020-01-04 midday   kernel output    -   this function output    3
+      file row  38 2020-02-11 midday   kernel output  115   this function output   38
+      file row  39 2020-02-12 midday   kernel output  119   this function output   39
+      exact_matches 0 of 40, residue_1000_match_rate 0.000
+  (e) holdout_hits: rows 40..49 (10), same output number as the kernel: 0/10
+      file row  40 2020-02-13 midday   kernel output  123   this function output   40
+      file row  41 2020-02-14 midday   kernel output  127   this function output   41
+      file row  42 2020-02-15 midday   kernel output  131   this function output   42
+      file row  43 2020-02-16 midday   kernel output  135   this function output   43
+      file row  48 2020-02-21 midday   kernel output  155   this function output   48
+      file row  49 2020-02-22 midday   kernel output  159   this function output   49
+      holdout_hits 0.000
+  (f) holdout_features -> holdout_quality: rows 40..49 (10), same output number as the kernel: 0/10
+      file row  40 2020-02-13 midday   kernel output  123   this function output    0
+      file row  41 2020-02-14 midday   kernel output  127   this function output    1
+      file row  42 2020-02-15 midday   kernel output  131   this function output    2
+      file row  43 2020-02-16 midday   kernel output  135   this function output    3
+      file row  48 2020-02-21 midday   kernel output  155   this function output    8
+      file row  49 2020-02-22 midday   kernel output  159   this function output    9
+      holdout_features.residue_1000_match_rate 0.000, holdout_quality 0.0182
+  (f') same with skip_best=3 given (no Step 1 writes it today): spy [('cpu', 10, 40), ('gpu', 40, 0), ('cpu', 10, 3)]; holdout residue_1000_match_rate 0.000
+  (g) Step 6 vote on the full file of 50 rows: spy [('cpu', 51, 0)] -> output number 50 voted for the next draw; kernel frame says 163; vote 359, kernel's next output 644
+====================================================================================================
+CASE 3 two sessions, trial both: skip s=0, window anchor=10, window 30, trial sessions=all in file, file sessions=2 (evening stored first)
+  rows 100, split (Step 1's own function) 80: train rows 0..79, holdout rows 80..99
+  (a) kernel forward: best skip 0, match fraction 1.000 (window file rows 10..39)
+  (b) kernel reverse: best skip 0, match fraction 0.067 (window file rows 10..39)
+  spy, Step 3 calls (ref, n, skip): [('cpu', 20, 80), ('gpu', 80, 0), ('cpu', 20, 0)]
+  (d) extract_ml_features_batch, the 19 order inputs: rows 0..79 (80), same output number as the kernel: 0/80
+      file row   0 2020-01-01 evening  kernel output    -   this function output    0
+      file row   1 2020-01-01 midday   kernel output    -   this function output    1
+      file row   2 2020-01-02 evening  kernel output    -   this function output    2
+      file row   3 2020-01-02 midday   kernel output    -   this function output    3
+      file row  78 2020-02-12 evening  kernel output   68   this function output   78
+      file row  79 2020-02-12 midday   kernel output   69   this function output   79
+      exact_matches 1 of 80, residue_1000_match_rate 0.013
+  (e) holdout_hits: rows 80..99 (20), same output number as the kernel: 0/20
+      file row  80 2020-02-13 evening  kernel output   70   this function output   80
+      file row  81 2020-02-13 midday   kernel output   71   this function output   81
+      file row  82 2020-02-14 evening  kernel output   72   this function output   82
+      file row  83 2020-02-14 midday   kernel output   73   this function output   83
+      file row  98 2020-02-22 evening  kernel output   88   this function output   98
+      file row  99 2020-02-22 midday   kernel output   89   this function output   99
+      holdout_hits 0.000
+  (f) holdout_features -> holdout_quality: rows 80..99 (20), same output number as the kernel: 0/20
+      file row  80 2020-02-13 evening  kernel output   70   this function output    0
+      file row  81 2020-02-13 midday   kernel output   71   this function output    1
+      file row  82 2020-02-14 evening  kernel output   72   this function output    2
+      file row  83 2020-02-14 midday   kernel output   73   this function output    3
+      file row  98 2020-02-22 evening  kernel output   88   this function output   18
+      file row  99 2020-02-22 midday   kernel output   89   this function output   19
+      holdout_features.residue_1000_match_rate 0.000, holdout_quality 0.1006
+  (f') same with skip_best=0 given (no Step 1 writes it today): spy [('cpu', 20, 80), ('gpu', 80, 0), ('cpu', 20, 0)]; holdout residue_1000_match_rate 0.000
+  (g) Step 6 vote on the full file of 100 rows: spy [('cpu', 101, 0)] -> output number 100 voted for the next draw; kernel frame says 90; vote 340, kernel's next output 612
+====================================================================================================
+CASE 3 two sessions, trial both: skip s=3, window anchor=10, window 30, trial sessions=all in file, file sessions=2 (evening stored first)
+  rows 100, split (Step 1's own function) 80: train rows 0..79, holdout rows 80..99
+  (a) kernel forward: best skip 3, match fraction 1.000 (window file rows 10..39)
+  (b) kernel reverse: best skip 0, match fraction 0.000 (window file rows 10..39)
+  spy, Step 3 calls (ref, n, skip): [('cpu', 20, 80), ('gpu', 80, 0), ('cpu', 20, 0)]
+  (d) extract_ml_features_batch, the 19 order inputs: rows 0..79 (80), same output number as the kernel: 0/80
+      file row   0 2020-01-01 evening  kernel output    -   this function output    0
+      file row   1 2020-01-01 midday   kernel output    -   this function output    1
+      file row   2 2020-01-02 evening  kernel output    -   this function output    2
+      file row   3 2020-01-02 midday   kernel output    -   this function output    3
+      file row  78 2020-02-12 evening  kernel output  275   this function output   78
+      file row  79 2020-02-12 midday   kernel output  279   this function output   79
+      exact_matches 0 of 80, residue_1000_match_rate 0.000
+  (e) holdout_hits: rows 80..99 (20), same output number as the kernel: 0/20
+      file row  80 2020-02-13 evening  kernel output  283   this function output   80
+      file row  81 2020-02-13 midday   kernel output  287   this function output   81
+      file row  82 2020-02-14 evening  kernel output  291   this function output   82
+      file row  83 2020-02-14 midday   kernel output  295   this function output   83
+      file row  98 2020-02-22 evening  kernel output  355   this function output   98
+      file row  99 2020-02-22 midday   kernel output  359   this function output   99
+      holdout_hits 0.000
+  (f) holdout_features -> holdout_quality: rows 80..99 (20), same output number as the kernel: 0/20
+      file row  80 2020-02-13 evening  kernel output  283   this function output    0
+      file row  81 2020-02-13 midday   kernel output  287   this function output    1
+      file row  82 2020-02-14 evening  kernel output  291   this function output    2
+      file row  83 2020-02-14 midday   kernel output  295   this function output    3
+      file row  98 2020-02-22 evening  kernel output  355   this function output   18
+      file row  99 2020-02-22 midday   kernel output  359   this function output   19
+      holdout_features.residue_1000_match_rate 0.000, holdout_quality 0.1023
+  (f') same with skip_best=3 given (no Step 1 writes it today): spy [('cpu', 20, 80), ('gpu', 80, 0), ('cpu', 20, 3)]; holdout residue_1000_match_rate 0.000
+  (g) Step 6 vote on the full file of 100 rows: spy [('cpu', 101, 0)] -> output number 100 voted for the next draw; kernel frame says 363; vote 340, kernel's next output 74
+====================================================================================================
+CASE 4 two sessions, trial midday only: skip s=3, window anchor=10, window 30, trial sessions=['midday'], file sessions=2 (evening stored first)
+  rows 100, split (Step 1's own function) 80: train rows 0..79, holdout rows 80..99
+  (a) kernel forward: best skip 3, match fraction 1.000 (window file rows 21..79)
+  (b) kernel reverse: best skip 0, match fraction 0.000 (window file rows 21..79)
+  spy, Step 3 calls (ref, n, skip): [('cpu', 20, 80), ('gpu', 80, 0), ('cpu', 20, 0)]
+  (d) extract_ml_features_batch, the 19 order inputs: rows 0..79 (80), same output number as the kernel: 1/80
+      file row   0 2020-01-01 evening  kernel output    -   this function output    0
+      file row   1 2020-01-01 midday   kernel output    -   this function output    1
+      file row   2 2020-01-02 evening  kernel output    -   this function output    2
+      file row   3 2020-01-02 midday   kernel output    -   this function output    3
+      file row  78 2020-02-12 evening  kernel output    -   this function output   78
+      file row  79 2020-02-12 midday   kernel output  119   this function output   79
+      exact_matches 1 of 80, residue_1000_match_rate 0.013
+  (e) holdout_hits: rows 80..99 (20), same output number as the kernel: 0/20
+      file row  80 2020-02-13 evening  kernel output    -   this function output   80
+      file row  81 2020-02-13 midday   kernel output  123   this function output   81
+      file row  82 2020-02-14 evening  kernel output    -   this function output   82
+      file row  83 2020-02-14 midday   kernel output  127   this function output   83
+      file row  98 2020-02-22 evening  kernel output    -   this function output   98
+      file row  99 2020-02-22 midday   kernel output  159   this function output   99
+      holdout_hits 0.000
+  (f) holdout_features -> holdout_quality: rows 80..99 (20), same output number as the kernel: 0/20
+      file row  80 2020-02-13 evening  kernel output    -   this function output    0
+      file row  81 2020-02-13 midday   kernel output  123   this function output    1
+      file row  82 2020-02-14 evening  kernel output    -   this function output    2
+      file row  83 2020-02-14 midday   kernel output  127   this function output    3
+      file row  98 2020-02-22 evening  kernel output    -   this function output   18
+      file row  99 2020-02-22 midday   kernel output  159   this function output   19
+      holdout_features.residue_1000_match_rate 0.000, holdout_quality 0.0929
+  (f') same with skip_best=3 given (no Step 1 writes it today): spy [('cpu', 20, 80), ('gpu', 80, 0), ('cpu', 20, 3)]; holdout residue_1000_match_rate 0.000
+  (g) Step 6 vote on the full file of 100 rows: spy [('cpu', 101, 0)] -> output number 100 voted for the next draw; kernel frame says 163; vote 340, kernel's next output 644
+====================================================================================================
+(h) practice stream generator, one machine, java_lcg seed 725372254, pre=0, post=0, chronological consumption, file_order daily3_sort
+      file row 0 2020-01-01 evening  generator used output   1   kernel (both sessions, anchor 0) lays output   0 on this row
+      file row 1 2020-01-01 midday   generator used output   0   kernel (both sessions, anchor 0) lays output   1 on this row
+      file row 2 2020-01-02 evening  generator used output   3   kernel (both sessions, anchor 0) lays output   2 on this row
+      file row 3 2020-01-02 midday   generator used output   2   kernel (both sessions, anchor 0) lays output   3 on this row
+      file row 4 2020-01-03 evening  generator used output   5   kernel (both sessions, anchor 0) lays output   4 on this row
+      file row 5 2020-01-03 midday   generator used output   4   kernel (both sessions, anchor 0) lays output   5 on this row
+      file row 6 2020-01-04 evening  generator used output   7   kernel (both sessions, anchor 0) lays output   6 on this row
+      file row 7 2020-01-04 midday   generator used output   6   kernel (both sessions, anchor 0) lays output   7 on this row
+====================================================================================================
+(h) practice stream generator, one machine, java_lcg seed 725372254, pre=3, post=0, chronological consumption, file_order daily3_sort
+      file row 0 2020-01-01 evening  generator used output   7   kernel (both sessions, anchor 0) lays output   3 on this row
+      file row 1 2020-01-01 midday   generator used output   3   kernel (both sessions, anchor 0) lays output   7 on this row
+      file row 2 2020-01-02 evening  generator used output  15   kernel (both sessions, anchor 0) lays output  11 on this row
+      file row 3 2020-01-02 midday   generator used output  11   kernel (both sessions, anchor 0) lays output  15 on this row
+      file row 4 2020-01-03 evening  generator used output  23   kernel (both sessions, anchor 0) lays output  19 on this row
+      file row 5 2020-01-03 midday   generator used output  19   kernel (both sessions, anchor 0) lays output  23 on this row
+      file row 6 2020-01-04 evening  generator used output  31   kernel (both sessions, anchor 0) lays output  27 on this row
+      file row 7 2020-01-04 midday   generator used output  27   kernel (both sessions, anchor 0) lays output  31 on this row
+====================================================================================================
+(c) hybrid forward kernel, processor form: gaps before each draw [2,3,2,4,3,2,...] (made up)
+      rate 1.000; skip sequence found [2, 3, 2, 4, 3, 2, 2, 3]...; draw i met output [2, 6, 9, 14, 18, 21, 24, 28]...
+      none of this sequence reaches Step 3: extract_survivor_records keeps seed and match_rate only

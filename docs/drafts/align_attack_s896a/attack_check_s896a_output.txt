@@ -1,0 +1,57 @@
+##########################################################################################
+PART 1. Values of the real functions on draws planted in the kernel's frame
+columns: kernel fwd (rate, best skip) | legacy PWC road g=A (rate) | Step 3 train exact | holdout_hits | holdout r1000 | Step 6 vote = kernel next?
+  own stepped generator equals the processor form of the kernel for (s,g) = (0,0), (5,0), (2,7)
+- one session, A=0, s=5, rows 60, split 48: kernel fwd 1.00/5, rev 0.04/3, legacy g=A 1.00/5
+    Step 3 with skip_min=0: exact_matches 0 of 48 (kernel-frame rows there 48); holdout_hits 0.000; holdout r1000 0.000 (kernel-frame share of holdout 1.000)
+    Step 3 with skip_min=skip_max=5: exact_matches 0 of 48 (kernel-frame rows there 48); holdout_hits 0.000; holdout r1000 0.000 (kernel-frame share of holdout 1.000)
+    Step 6 vote 0 ; kernel's next output for the trial's next draw 481 ; equal False
+    positions k-A on the trial's own rows (stepped outputs): 48 of 48 train rows agree
+- one session, A=6, s=5, rows 60, split 48: kernel fwd 1.00/5, rev 0.04/3, legacy g=A 0.04/2
+    Step 3 with skip_min=0: exact_matches 0 of 48 (kernel-frame rows there 42); holdout_hits 0.000; holdout r1000 0.000 (kernel-frame share of holdout 1.000)
+    Step 3 with skip_min=skip_max=5: exact_matches 0 of 48 (kernel-frame rows there 42); holdout_hits 0.000; holdout r1000 0.000 (kernel-frame share of holdout 1.000)
+    Step 6 vote 0 ; kernel's next output for the trial's next draw 84 ; equal False
+    positions k-A on the trial's own rows (stepped outputs): 42 of 42 train rows agree
+- one session, A=6, s=0, rows 60, split 48: kernel fwd 1.00/0, rev 0.04/3, legacy g=A 0.00/0
+    Step 3 with skip_min=0: exact_matches 0 of 48 (kernel-frame rows there 42); holdout_hits 0.000; holdout r1000 0.000 (kernel-frame share of holdout 1.000)
+    Step 3 with skip_min=skip_max=0: exact_matches 0 of 48 (kernel-frame rows there 42); holdout_hits 0.000; holdout r1000 0.000 (kernel-frame share of holdout 1.000)
+    Step 6 vote 627 ; kernel's next output for the trial's next draw 518 ; equal False
+    positions k-A on the trial's own rows (stepped outputs): 42 of 42 train rows agree
+- two sess, trial both, A=6, s=2, rows 120, split 96: kernel fwd 1.00/2, rev 0.04/1, legacy g=A 0.04/0
+    Step 3 with skip_min=0: exact_matches 1 of 96 (kernel-frame rows there 90); holdout_hits 0.000; holdout r1000 0.000 (kernel-frame share of holdout 1.000)
+    Step 3 with skip_min=skip_max=2: exact_matches 1 of 96 (kernel-frame rows there 90); holdout_hits 0.000; holdout r1000 0.000 (kernel-frame share of holdout 1.000)
+    Step 6 vote 757 ; kernel's next output for the trial's next draw 819 ; equal False
+    positions k-A on the trial's own rows (stepped outputs): 90 of 90 train rows agree
+- two sess, trial evening, A=6, s=2, rows 120, split 96: kernel fwd 1.00/2, rev 0.04/1, legacy g=A 0.04/0
+    Step 3 with skip_min=0: exact_matches 1 of 96 (kernel-frame rows there 42); holdout_hits 0.000; holdout r1000 0.000 (kernel-frame share of holdout 0.500)
+    Step 3 with skip_min=skip_max=2: exact_matches 1 of 96 (kernel-frame rows there 42); holdout_hits 0.000; holdout r1000 0.000 (kernel-frame share of holdout 0.500)
+    Step 6 vote 757 ; kernel's next output for the trial's next draw 781 ; equal False
+    positions k-A on the trial's own rows (stepped outputs): 42 of 42 train rows agree
+- two sess, trial both, A=0, s=0, rows 120, split 96: kernel fwd 1.00/0, rev 0.04/3, legacy g=A 1.00/0
+    Step 3 with skip_min=0: exact_matches 96 of 96 (kernel-frame rows there 96); holdout_hits 1.000; holdout r1000 0.000 (kernel-frame share of holdout 1.000)
+    Step 3 with skip_min=skip_max=0: exact_matches 96 of 96 (kernel-frame rows there 96); holdout_hits 1.000; holdout r1000 0.000 (kernel-frame share of holdout 1.000)
+    Step 6 vote 813 ; kernel's next output for the trial's next draw 813 ; equal True
+    positions k-A on the trial's own rows (stepped outputs): 96 of 96 train rows agree
+##########################################################################################
+PART 1.2. Which inputs pair output i with draw i (draws exchanged inside the list)
+  inputs whose value changes when the draws are re-ordered (5 shuffles): 21
+    ['confidence', 'exact_matches', 'expected_digit_match_count', 'hundreds_digit_agreement', 'lane_agreement_125', 'lane_agreement_8', 'lane_consistency', 'ones_digit_agreement', 'residual_abs_mean', 'residual_max_abs', 'residual_std', 'residue_1000_match_rate', 'residue_125_match_rate', 'residue_8_match_rate', 'score', 'temporal_stability_max', 'temporal_stability_mean', 'temporal_stability_min', 'temporal_stability_std', 'temporal_stability_trend', 'tens_digit_agreement']
+  of these, changed by a single exchange of two draws: 17: ['confidence', 'exact_matches', 'expected_digit_match_count', 'hundreds_digit_agreement', 'lane_agreement_125', 'lane_agreement_8', 'lane_consistency', 'ones_digit_agreement', 'residual_std', 'residue_1000_match_rate', 'residue_125_match_rate', 'residue_8_match_rate', 'score', 'temporal_stability_mean', 'temporal_stability_min', 'temporal_stability_std', 'temporal_stability_trend']
+  residual_mean: -24.463333 -> shuffled -24.463333  (changes: False)
+  actual_mean: 518.796692 -> shuffled 518.796692  (changes: False)
+  actual_std: 285.767792 -> shuffled 285.767792  (changes: False)
+  pred_mean: 494.333344 -> shuffled 494.333344  (changes: False)
+  inputs whose value changes when other outputs are made (single path, skip 0 vs 3): 50
+  battery inputs that change when the same outputs are re-ordered: 20 of 23
+  global inputs that change with the order of the rows (2500 made-up draws): 4 of 14: ['marker_390_variance', 'marker_575_variance', 'suspicious_gap_percentage', 'temporal_stability']
+  unchanged: ['frequency_bias_ratio', 'high_variance_count', 'marker_804_variance', 'power_of_two_bias', 'regime_age', 'regime_change_detected', 'reseed_probability', 'residue_1000_entropy', 'residue_125_entropy', 'residue_8_entropy']
+##########################################################################################
+PART 3. s894a cases 1 and 5 with my own made-up draws, through the real harness and grader
+- case1 evening first, edges between dates: block [30,90), 60 votes
+    grader counts a vote against another draw than the harness named it for: 0
+    harness name differs from the draw with exactly t draws before it in time: 60 (other session of the same date: 60)
+    graded draws that lie before the seal in time: none; draws among the first b in time missing from the history: none
+- case5 evening first, edges inside a date: block [31,89), 58 votes
+    grader counts a vote against another draw than the harness named it for: 0
+    harness name differs from the draw with exactly t draws before it in time: 58 (other session of the same date: 58)
+    graded draws that lie before the seal in time: ['05-16 midday']; draws among the first b in time missing from the history: ['05-16 midday']

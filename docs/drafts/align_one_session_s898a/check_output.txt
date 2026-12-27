@@ -1,0 +1,24 @@
+2026-12-26 12:01:26 [INFO] Dispatch methods bound to WatcherAgent: dispatch_selfplay, dispatch_learning_loop, process_chapter_13_request, _scan_watcher_requests, _validate_selfplay_request, _evaluate_step_via_bundle, _archive_request, _log_dispatch_decision
+## 1. a one-session practice file through main's functions
+generator: 400 rows, sessions ['midday']
+practice setup, both sessions (rows, total): (795, 800)
+practice setup, midday only: Refused: practice requires contiguous synthetic midday/evening slots and a holdout
+last draw ('2021-02-02', 'midday') | next_draw_key ('2021-02-02', 'evening') | next row of the file ('2021-02-03', 'midday')
+K3's vault reader takes [('2021-02-03', 'midday')]
+grader, target next midday: None
+grader, target same evening: declared target ('2021-02-02', 'evening') is draw None of the grading version by date and session; the producer's history has 399 draws, so its pool was voted for draw 399, another draw
+item 26 on the one-session file: leaves out 300 rows, targets 300
+item 26 on a two-session file: leaves out 300 rows; midday among the 300: 150
+Step 1 window, option ['midday', 'evening']: 12 rows
+Step 1 window, option ['midday']: 12 rows
+Step 1 window, option ['evening']: ResidueResolutionError: dataset '/tmp/s898a_work.rsYu/d.json' has only 0 entries, need window_size 12
+## 1b. a whole date released at once (both sessions), by the loop's own two questions
+sealed for ('2021-02-03', 'midday') | stored last row ('2021-02-03', 'midday') | graded_draw the loop pins ('2021-02-03', 'evening') | equal: False | next target ('2021-02-04', 'midday')
+one release line of file order keeps the midday rows a prefix: True
+## 2. the skip, recomputed from window size, anchor and range
+240 comparisons with the kernel's loops, different: 0
+chance survivors with 2 or more of 12 at [0,16]: 3313 | another skip when [3,60] is taken: 470 | of those, the match count still equals the saved one: 6
+cost, 1000 survivors, window 12, skip 0..16: 0.00 s on one CPU core
+cost, 1000 survivors, window 50, skip 0..250: 0.20 s on one CPU core
+cost, 1000000 survivors, window 12, skip 0..16: 0.79 s on one CPU core
+cost, 1000000 survivors, window 50, skip 0..16: 3.32 s on one CPU core

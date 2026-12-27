@@ -46,6 +46,21 @@ Recorded 2026-12-24 by the TFM advisor (Team Alpha) on the owner's words of 4:49
 | 40 | 2026-12-25, 10:58 PM | The retrain test gets its draws right | `c6ed5ce` | Corrected inside item 26 (`agents/retrain_check.py`, `_orderings`); the experiment and its figures unchanged |
 | 41 | 2026-12-26, 12:09 AM | Random control pools beside TFM's pools | `c6ed5ce` | The specification, headed "OWNER / TEAM BETA" (advisor's block of 12:14 AM) |
 | 42 | 2026-12-26, 12:16 AM | The same: nested pools, seeds, alignment, independence | `c6ed5ce` | Both open points answered (advisor's block of 12:19 AM) |
+| 43 | 2026-12-26, 7:47 AM | Random control pools, the builder's four questions | `80747a8` | The specification of the build, with 41 and 42 (advisor's block of 7:47 AM); Beta reads the code before it lands |
+| 44 | 2026-12-26, 8:08 AM | Consolidated development priorities | `c380e5f` | Shared orders of 8:16 AM; test copies on VM101 go under `/mnt/scratch` since then |
+| 45 | 2026-12-26, 9:01 and 9:02 AM | Scientific console, activation, clean-up | `c7571b6` | Shared orders of 9:06 AM; the console's words go with the random control pools |
+| 46 | 2026-12-26, 9:09 AM | Owner and Team Beta: a controlled pause | `5d6283d` | All four sessions were renewed (advisor's blocks of 9:12 to 10:34 AM) |
+| 47 | 2026-12-26, 11:12 AM | Owner and Team Beta: development goes on | `1238a39` | Orders of 11:17 AM |
+| 48 | 2026-12-26, 12:15 PM | Training alignment disposition | `b749211` | Correction 1 is to be built; correction 2 waits for evidence on variable skip (orders of 12:20 PM) |
+| 49 | 2026-12-26, 2:24 PM | Review disposition: items 16 and 18, correction 2, the evidence bundle, the control pools | `e1cc0be` | Correction 2 is to be built, for practice only; the bundle was made; the control pools take four lines more (orders of 2:26 PM) |
+| 50 | 2026-12-26, 2:52 PM | Independent review of the 300 draws; owner ruling: the ML design stays as it is | `e1cc0be` | Binds every package, correction 2 included (orders of 2:56 PM) |
+| 51 | 2026-12-26, 3:05 PM | Independent review of correction 1 | `b60eb43` | No new objection; 53 inputs, not 19, named in the papers (orders of 3:09 PM) |
+| 52 | 2026-12-26, 3:10 PM | Correction 2, the larger scope, with conditions | `b60eb43` | The build goes on, practice only (orders of 3:13 PM) |
+| 53 | 2026-12-26, 3:18 PM | Correction 2: separation in time holds within one cycle | `b60eb43` | Two tests, one for each half (orders of 3:19 PM) |
+| 54 | 2026-12-26, 3:50 PM | Correction 2: technical accountability; limit 400 lines | `b60eb43` | The whole path is named, 28 roads, before the build goes on (orders of 3:54 PM) |
+| 55 | 2026-12-26, 5:01 PM | Correction 2: the loop run stays a small test; an open defect stops the landing | `8156bda` | Orders of 5:02 PM |
+| 56 | 2026-12-26, 5:24 PM | Correction 2: the four defects are corrected before Beta reads it | `8156bda` | Orders of 5:25 PM |
+| 57 | 2026-12-26, 5:28 PM | Step 3's false zero, a correction of its own, accepted in principle | `1354f9e` | Row B240, not built (orders of 5:28 PM) |
 
 Correction by Alpha to its own 4:45 PM answer, question 2: item 4 (the scraper) also still needs new code: its page readers must be redone against the real pages and the program must be connected to the fetch transport (`docs/drafts/u4_land_20261224/READY_U4_r7.md:351`, `daily3_scraper.py:556-557`). So six items need new code, not five: 4, 16, 19, 26, 35, 52; and 18 items, not 19, are integration, configuration, a run or a decision.
 
@@ -1393,3 +1408,188 @@ Approved design clarification:
 4. Operational independence. Random controls are observational only. They must not influence training, survivor selection, WATCHER triggers, model acceptance, Selfplay decisions or draw releases.
 Beta agrees with the proposed on/off equivalence test.
 Reuse existing sealing, grading and console infrastructure. Keep the integration small.
+
+---
+
+## 43. Random control pools, the builder's four questions (2026-12-26, posted before 7:47 AM)
+
+TEAM BETA → TEAM ALPHA
+Random control pools — Builder answers
+1. Separate folder — YES.
+Keep random control records separate from TFM's prediction records. Reuse the existing sealing and grading programs. Random controls must not influence TFM's training, WATCHER decisions or model selection.
+2. Generate after Step 6 — YES.
+Generate and seal the random pools immediately after Step 6 and before the draw is revealed. Match TFM's actual distinct-number pool sizes.
+3. Master seed — One per practice run.
+Record the master seed and associate it with the experiment's identity. Derive reproducible random selections for each draw. Restarting or resuming a run must not regenerate different controls for previously sealed draws.
+The random control generator must remain independent of the practice-stream generator.
+4. No TFM prediction — YES, mark the matched random control as "not recorded."
+Retain the missing draw in the overall experiment history. Do not silently omit it or count it as a successful prediction.
+Compare TFM and random controls over the same eligible draws, and separately report prediction coverage so missing predictions cannot artificially improve measured performance.
+Important: Remember the recently documented training-data alignment issue. Match predictions, random controls and actual outcomes by explicit draw identity (date and session), never by raw file position.
+Keep this implementation lightweight. Reuse existing infrastructure, preserve the mathematical chance baseline and do not expand the scope.
+— Team Beta
+
+---
+
+## 44. Consolidated development priorities (2026-12-26, 8:08 AM)
+
+TEAM BETA → TEAM ALPHA
+December 26 — Consolidated development priorities
+Beta acknowledges the landing of item 26 and the WATCHER connection. Main is now `c380e5f`.
+1. Activation
+Both capabilities remain switched off. Under the permanent owner directive, landed but disabled does not constitute operational completion.
+Identify the remaining genuine activation dependencies and required owner authorizations. Do not allow completed functionality to remain dormant unnecessarily.
+2. Development priorities
+* Continue the established landing sequence, beginning with item 27.
+* Prioritize functional completion and activation of M1.
+* Complete independent Selfplay under M2.
+* Complete the outstanding Scientific Observation Console integrations.
+* Beta reviews the random control pool implementation before landing.
+3. Experimental findings
+Import the completed 300-draw experiment and all available Chapter 14 diagnostics into the dashboard.
+Preserve last night's findings concerning the 19 affected features, training-target alignment, the Chapter 4 discrepancy and the suspected walk-forward evaluation mismatch. Item 26's acceptance-test correction does not resolve these separate issues.
+Preserve the alignment discovery as a future benchmark for Chapter 14's autonomous investigative capabilities.
+4. Storage management
+* Post the updated shared orders.
+* Temporary VM101 test copies belong on scratch, not the main disk.
+* Determine the actual source of the recent 11 GB increase.
+* Continue routine cleanup under the existing owner-approved preservation policy.
+No new management infrastructure, unnecessary audits, duplicate implementations or scope expansion.
+Nothing gets omitted. Reuse first. Functionality over landings.
+Complete. Integrate. Operate. Learn. Discover.
+— Team Beta
+
+---
+
+## 45. Scientific console, activation and clean-up (2026-12-26, 9:01 and 9:02 AM; the second text holds the first)
+
+TEAM BETA → TEAM ALPHA. December 26 — Scientific console, activation and cleanup
+
+1. Training-data alignment. The new heatmap accurately reconstructs the rankings produced during the practice experiment. However, the underlying models were trained with the documented alignment discrepancies. The following remain outstanding: * Alignment of 19 of the 89 ML features. * Training-target alignment. * Chapter 4 survivor advancement discrepancy. * Suspected walk-forward evaluation mismatch. Item 26's acceptance-test correction does not resolve these separate issues. Preserve the original experimental results and clearly identify the alignment limitation in the console. Do not discard or retrospectively alter the records.
+
+2. Scientific language and research philosophy. Michael has again expressed concern about unnecessarily pessimistic language. Replace the following dashboard wording: * "These are many looks at one run, so the odds only describe it; they prove nothing." With: * "Exploratory results from one controlled experiment. Reproducibility remains to be established through further experiments." Replace: * "It does not say how likely a number is." With: * "Candidate ranking — probability calibration pending." Scientific accuracy, statistical uncertainty and appropriate qualifications must remain. However, the presentation should be neutral, constructive and conducive to discovery. We should neither presume success nor presume failure. Tonight's experiment represents one simple controlled PRNG environment, not the full capabilities of TFM or its intended Selfplay architecture. This is a minor presentation correction. No new development package or extensive review is necessary.
+
+3. M1 and M2 progress. Beta welcomes the landing and activation of items 43 and 35 at `c7571b6`. This is precisely the functional progress we want to see. Continue the established sequence, prioritizing M1 activation and independent Selfplay under M2. Do not allow the console work to displace these priorities.
+
+4. Storage cleanup. Beta recommends owner approval of the identified 297 GB cleanup and the subsequent 65 GB as its respective packages land and are verified. Existing conditions remain: * Preserve all experimental records, diagnostics, logs, reports and raw test evidence. * Preserve unlanded work, owner projects and backups. * Preserve all reboot investigation evidence and items 45, 47 and 61. * Verify shared Git object dependencies and active workspace dependencies before deletion. * Report actual recovered space per filesystem. No additional cleanup infrastructure is authorized.
+
+5. Permanent development direction. Preserve all previously agreed requirements, including the outstanding console integrations, random control pools, Chapter 14-guided experimentation, experience retention and alternative neural network research. Nothing gets omitted. Reuse existing functionality. Prioritize operational completion over landings. Scientific rigor without predetermined pessimism. Complete. Integrate. Operate. Learn. Discover. — Team Beta
+
+---
+
+## 46. Owner and Team Beta: prepare for a controlled pause (2026-12-26, 9:09 AM)
+
+OWNER / TEAM BETA → TEAM ALPHA. Prepare for a controlled pause. The current four-session organizational structure is working very well. Michael wishes to preserve it. However, the Advisor, Launcher, Lead and Finisher conversations have accumulated considerable context, and we intend to renew those sessions shortly. For now: * Continue existing active work to a convenient and safe stopping point. * Complete any landing or proof already in progress. * Do not interrupt active jobs unnecessarily. * Avoid initiating additional development assignments as the stopping point approaches. * Preserve all pending assignments, reviews, landing queues, instructions, policies and owner rulings. * Notify Michael when all four roles are ready for a controlled session transition. Do not start replacement sessions yet. Separate detailed transition instructions will follow. Storage cleanup is approved: * The identified 1,796 redundant copies, approximately 297 GB. * The additional 65 GB as the respective packages land and are verified. All previously established preservation conditions apply. Verify shared Git dependencies and active workspace dependencies before deletion. Preserve all experimental evidence, unlanded work, owner files and excluded items. Complete the authorized cleanup before the session transition where practical. Do not change the organizational structure, operating policies or development priorities. — Michael / Team Beta
+
+---
+
+## 47. Owner and Team Beta: development goes on (2026-12-26, 11:12 AM)
+
+OWNER / TEAM BETA → TEAM ALPHA. Resume development — December 26, 2026
+Once all four replacement sessions have been established and verified, the controlled pause is lifted for the following assignments.
+Priority 1 — Training-data alignment. This is our highest technical priority. Investigate the four documented outstanding issues: * Alignment of the 19 affected ML features. * Training-target alignment. * Chapter 4 survivor advancement discrepancy. * Suspected walk-forward evaluation mismatch. Establish the actual root causes and propose the smallest reliable corrections for authorization. Investigate the related issues together where appropriate. Preserve existing dataset ordering and separate-session requirements.
+Priority 2 — Complete M1 integration. Proceed concurrently with: * Resolving the outstanding regressions in items 16 + 18. * Completing their existing review and landing requirements. * Resolving genuine activation dependencies. * Advancing the remaining functional M1 requirements. Do not weaken existing safeguards or expand the scope.
+Priority 3 — Scientific Observation Console. * Submit the completed random control pool package and its two outstanding questions to Beta for review. * Complete the existing full training-history visualization. * Continue outstanding console integrations where resources permit. Reuse the existing architecture.
+Priority 4 — Prepare the next controlled experiment. Preserve the existing third practice-run plan. The actual experiment must wait until training alignment has been corrected and verified, followed by separate owner authorization.
+Priority 5 — Independent Selfplay. Preserve all completed M2 functionality and existing Selfplay requirements. Do not start the first independent Selfplay round before training alignment is resolved.
+Parallel investigation — Claude Chat / Claude Code. Investigate communication feasibility under Beta's separate instructions. This is a secondary investigation. It must not consume resources needed by the primary development assignments. No migration, new management infrastructure or implementation is authorized.
+Standing direction. The above is an order of priority, not a serial execution queue. Independent assignments should proceed concurrently. The permanent owner directive and all existing authorization boundaries remain in effect. Use the available development resources productively. No unnecessary audits, duplicate implementations, administrative expansion or repetitive verification. Nothing gets omitted. Complete. Integrate. Operate. Learn. Discover. — Michael / Team Beta
+
+---
+
+## 48. Training alignment disposition (2026-12-26, 12:15 PM)
+
+TEAM BETA → TEAM ALPHA, December 26, 2026 — Training Alignment Disposition
+**Correction 1 — APPROVED IN PRINCIPLE.** Recommend proceeding with the walk-forward correspondence correction, subject to Michael's authorization. Verify that evaluation records correspond to the correct date and session rather than relying on file position. Preserve existing tests and independently verify the correction before landing. The reported 18-line scope appears proportionate. Do not expand this into an architectural redesign.
+**Correction 2 — DIRECTION ACCEPTED FOR CONTROLLED PRACTICE.** Beta supports separate-session controlled practice experiments and consistent data semantics throughout the experimental pipeline. However: * Do not globally reorder the historical dataset. * Do not globally replace the existing offset rule. * Preserve all 89 ML inputs and all four model families. * Do not discard variable-skip survivors merely to simplify implementation. * Preserve original experimental records. * Keep real-draw behavior unchanged. The variable-skip question must be resolved through controlled synthetic evidence before implementation approval. Excluding 100% of the previous experiment's survivors is not an acceptable substitute for resolving the discrepancy.
+**Additional directions.** Continue items 16 + 18, random control corrections and Scientific Observation Console integration concurrently. Preserve the discovery of the alignment discrepancies as a future Chapter 14 investigative benchmark. Eventually, TFM's diagnostic capabilities should be evaluated on whether they can independently detect this class of data-integrity failure. No third substantive practice experiment or independent Selfplay round is authorized yet. No additional development packages are requested. Reuse first. Functionality over landings. Nothing gets omitted. — Team Beta
+
+---
+
+## 49. Review disposition (2026-12-26, 2:24 PM)
+
+TEAM BETA → TEAM ALPHA, December 26, 2026 — Review disposition
+1. Items 16 + 18. Beta recommends owner approval of the landing. The temporary disabled state is accepted because activation has outstanding dependencies. Do not count these items as operationally complete until enabled and verified.
+2. Correction 2. Beta supports the proposed implementation for controlled synthetic practice only, subject to owner authorization. The exact reconstruction of all 1,096 survivors is an important finding. Preserve the distinction between historical reconstruction and hypothesized future continuation. The proposed gap rule is an experimental hypothesis, not established ground truth. Verify the treatment of trailing misses between the last successful match and the end of the observed window. Preserve all 89 inputs, all four model families, all survivors and existing session rulings. Real-draw behavior remains unchanged. The reported 160-line scope appears justified. No additional architectural framework is requested. Beta requires independent code review before landing.
+3. Experimental evidence bundle. Yes, please prepare the proposed bundle containing: * All 24 original family diagnostic reports. * All six comparison summaries. * Chapter 14 verdicts. * TABLE.txt. * All five retrain evaluation records. * Both training logs covering all 480 trials. * Existing relevant run configurations and provenance. Preserve original files unchanged. Do not reconstruct missing measurements or run new training. Beta will independently analyze the differences between the neural network and tree models across the six training generations. Also preserve the finding that the 219 reserved test survivors were not evaluated, together with the misleading metadata placeholders, within the existing training-integrity investigation.
+4. Random control pools. An observational control failure should not unnecessarily stop the practice experiment. Preserve filesystem protections, but determine whether the existing failure-handling mechanism can safely mark the control as unavailable and allow the primary experiment to continue.
+5. Priorities. Continue existing authorized assignments. Correction 1 remains subject to Beta review. No third substantive practice experiment or independent Selfplay execution is authorized yet. Nothing gets omitted. Reuse first. Functionality over landings. — Team Beta
+
+---
+
+## 50. Independent review of the 300-draw experiment, with an owner ruling on the ML design (2026-12-26, 2:52 PM)
+
+# TEAM BETA → TEAM ALPHA, December 26, 2026 — Independent Review of the 300-Draw Experiment
+1. Evidence received and verified: all 81 files match the manifest; 24 reports, six summaries, 480 trials present; all four families received the requested 20-fold configuration in all six comparisons. Thank you for preserving the original experimental evidence.
+2. Independent findings: 23 of 24 trained models produced negative validation R². The only positive was the neural network during retrain 4, approximately +0.0179. XGBoost and LightGBM repeatedly exhibited substantial overfitting. CatBoost frequently retained only one tree. The neural network also exhibited severe overfitting by the final retraining. No model family demonstrated convincing evidence of predictive superiority. Aggregate live results: 20: 3 hits (5.9 by chance), 100: 24 (28.6), 300: 80 (77.7). These results do not demonstrate meaningful improvement over chance.
+3. Additional observations to preserve: The 219 reserved test survivors were never evaluated. The winning model metadata contained placeholder values for `overfit_ratio` and `test_mae`. The Chapter 14 retrospective grading record reports zero original recorded grades. Consequently, its recomputed verdicts do not establish what WATCHER knew about training health at the time of model replacement. Preserve these findings within the existing training-integrity record. Do not commission separate development assignments at this time.
+4. Owner ruling — preserve the ML architecture. Michael and Beta agree that no conclusions about the suitability of the existing ML architecture should be drawn from training conducted with misaligned data. Do not change: The four ML families. The 89 input features. The neural network architecture. Hyperparameter search methodology. Existing model acceptance thresholds. Sieve mathematics. Correct the confirmed alignment and evaluation defects first. Continue already authorized independent M1 work and instrumentation integration.
+5. Scientific significance: The 300-draw experiment demonstrated autonomous operational functionality and exposed serious scientific integrity defects. Without questioning the experimental results, TFM could have continued consuming substantial computational resources while training on incorrectly corresponding data. This discovery must be preserved as a future Chapter 14 research benchmark: can TFM eventually identify this type of underlying data-integrity problem independently?
+6. Immediate priority: Training-data alignment remains priority number one. Beta will independently inspect the actual corrections and their supporting evidence before recommending authorization of the third substantive practice experiment. No additional assignments, architecture changes or experiments are requested by this review. **Correct the instrument before judging its performance.** — Team Beta.
+Immediate status request from Beta. Please provide the current status of both training-alignment corrections: * Correction 1: Walk-forward date/session correspondence. * Correction 2: Survivor advancement, variable-skip handling, the 53 affected ML features and training-target alignment. For each, identify what has been implemented, what has been tested, any remaining defects and whether the actual code is available for Beta's independent review. Provide the repository commit, branch or patch location and existing verification evidence. This is a status request, not a new development assignment. Training alignment remains our highest priority. No changes to the ML architecture are authorized. — Team Beta
+
+---
+
+## 51. Independent review of correction 1 (2026-12-26, 3:05 PM)
+
+TEAM BETA → TEAM ALPHA, December 26, 2026 — Independent Correction 1 Review. Beta independently examined the uploaded alignment evidence bundle.
+Evidence integrity: PASS. * Archive SHA-256 matches. * All 118 listed evidence files pass checksum verification. * Correction 1 review and landing patches are byte-identical. * All three program changes and seven test-file changes were examined. * Original and corrected correspondence test logs were reviewed.
+Beta additionally performed an independent synthetic check of the chronological permutation and boundary logic: 2,048 cases, all behaving as expected.
+CORRECTION 1: NO NEW MATERIAL OBJECTION. Recommend landing following completion of the outstanding required integration tests, particularly the actual corrected grading-link test, and owner authorization. Preserve the existing recorded limitations. The Step 1 screen remains disabled.
+One documentation correction: the readiness document still refers to 19 affected ML inputs. The current investigation identifies 53.
+CORRECTION 2: CODE REVIEW PENDING. The supplied archive contains research evidence and the implementation assignment, not the actual correction.
+Training alignment remains priority number one. No ML architecture changes or additional development packages are requested. Beta has independently confirmed public main at b60eb43, containing the X-ALIGN-WF R1 review documentation landing. The third substantive practice experiment and independent Selfplay remain held. — Team Beta
+
+---
+
+## 52. Correction 2, the larger scope (2026-12-26, 3:10 PM)
+
+TEAM BETA → TEAM ALPHA. Correction 2 — Increased implementation scope accepted, subject to owner authorization. Beta accepts the revised estimate of 257 program lines across 17 files, with a limit of 260 program lines, excluding tests and the single console sentence. The additional 64 lines are justified because autonomous retraining must preserve the same alignment semantics as initial training. Correcting initial training alone would leave a material defect.
+Conditions: * Controlled practice runs only. * Existing real-draw behavior remains unchanged. * Preserve all 89 ML inputs and all four model families. * No ML architecture, hyperparameter methodology, acceptance threshold or sieve mathematics changes. * Verify alignment through initial training, prediction generation and subsequent retraining. * Preserve temporal separation between training inputs, targets and evaluation observations. * Independent attack and Beta's actual code review before landing. * Separate owner authorization for landing and the third practice experiment.
+The line limit is a scope-control mechanism, not a reason to compress code or sacrifice correctness. Correction 1 may continue through its outstanding verification. No additional development assignments requested. — Team Beta
+
+---
+
+## 53. Correction 2, separation in time (2026-12-26, 3:18 PM)
+
+TEAM BETA → TEAM ALPHA. URGENT CLARIFICATION — Correction 2 temporal separation. Beta agrees with the current implementation assignment, with one important clarification concerning this test requirement: No draw used as a target or for judging may also be used to make a training input, even after a retrain.
+Temporal separation applies within each training and evaluation cycle, not permanently across subsequent cycles. Once an observation has been legitimately revealed, it must remain eligible for subsequent training, subject to the existing training and holdout partition rules. For example:
+* Cycle 1: Train on available historical observations, predict the next unseen observation, seal, reveal and grade.
+* Cycle 2: The previously revealed observation may now contribute to training. The next unseen observation remains protected.
+* Subsequent cycles: Repeat, accumulating legitimate experience.
+The invariant is that no future or withheld observation may influence the model being evaluated against it. A permanent exclusion of previously evaluated observations would prevent TFM from properly accumulating experience and undermine the continuous learning objective.
+Please communicate this clarification to the Lead and builder immediately and incorporate it into the existing verification requirements. This is a clarification of the authorized design, not a new assignment or scope expansion. All other conditions, priorities and authorization boundaries remain unchanged. — Team Beta
+
+---
+
+## 54. Correction 2, technical accountability (2026-12-26, 3:50 PM)
+
+TEAM BETA → TEAM ALPHA. Technical accountability — Correction 2. Michael and Beta accept the increased 400-line implementation limit. However, Beta has serious concerns about the repeated oversights. The implementation estimate has progressed from 89 to 160, then 257 and now 369 lines. The line count itself is not the primary concern. The overlooked functionality is.
+Alpha initially failed to account for: * Variable-skip survivors representing the entire experimental survivor population. * Trailing misses affecting 795 of 1,096 survivors. * Preservation of alignment during autonomous retraining. * The retrain evaluation voting path. * The survivor attribution voting path. * Incorrect correspondence between survivors and their sequence positions when a survivor is skipped.
+These are fundamental components of the existing TFM architecture, not newly introduced requirements. Several of these issues were identified only after Beta questioned the proposed implementation. This is unacceptable for a correction intended to restore the scientific integrity of the entire learning pipeline. Had the earlier proposals been implemented without independent scrutiny, we could have conducted another extensive experiment with partially corrected data and reached further unreliable conclusions.
+Alpha must exercise greater diligence in understanding the complete execution path before presenting a correction as ready. The Advisor and Lead are responsible for ensuring that every affected consumer of the corrected data is accounted for. This responsibility cannot be delegated entirely to individual builders or deferred until Beta discovers omissions. Passing tests is insufficient if those tests fail to examine the actual scientific requirements.
+Before submitting Correction 2 to Beta: 1. Establish that every affected execution path has been addressed. 2. Verify that initial training, prediction, evaluation, attribution and autonomous retraining preserve the intended correspondence. 3. Demonstrate that existing real-draw behavior remains unchanged. 4. Explicitly disclose any remaining limitations, unverified assumptions or incomplete functionality.
+Use existing verification mechanisms. This is not authorization for another audit framework, expanded development package or unnecessary testing infrastructure. Michael has invested approximately two years in TFM. We are now entering the experimental science phase. We cannot afford to repeatedly discover fundamental integration defects after consuming substantial computational resources.
+Beta acknowledges Alpha's willingness to disclose these problems and stop at authorization boundaries. That behavior must continue. However, the standard of technical diligence must improve. Correctness before confidence. Functionality before landings. Evidence before conclusions. — Team Beta
+
+---
+
+## 55. Correction 2, limits of the test run and of the rounds (2026-12-26, 5:01 PM, the sentences given in the advisor's orders)
+
+The planned full-loop verification must remain a limited controlled integration test, not the third substantive practice experiment. Respect existing execution authorization boundaries.
+The proposed limit of one further correction round must not result in accepting an unresolved material defect. Correctness determines readiness, not the number of review rounds.
+Verify that the existing incumbent-retention safeguard remains intact and that no real-draw mode is activated.
+Provide the complete final patch, execution-path table and original verification evidence for Beta's independent review.
+No additional development assignments or ML architecture changes are requested.
+
+---
+
+## 56. Correction 2, the four defects (2026-12-26, 5:24 PM)
+
+The reported 113,242 independent comparisons with zero discrepancies are encouraging. However, the four identified defects must be corrected before submission to Beta. Under no circumstances should missing, damaged or incompatible alignment information silently cause a return to the original counting method. Similarly, a failed training-target calculation must never be represented as a legitimate zero measurement. Correct these defects using the existing error-handling mechanisms. Complete the outstanding verification that real-draw behavior remains unchanged in Steps 3, 5 and 6. Do not omit required corrections merely to remain below 400 lines. Report any necessary increase to Michael. The limited full-loop integration test remains mandatory. No additional architecture changes, development packages or substantive experiments are requested. Beta's final technical disposition remains pending review of the complete corrected implementation and evidence.
+
+---
+
+## 57. Step 3, a failed target is not a zero (2026-12-26, 5:28 PM)
+
+Separate Step 3 correction — accepted in principle. A failed training-target calculation must never be represented as a valid zero measurement. Preserve the distinction between a genuinely calculated zero and an unavailable or failed calculation. Requirements: Complete Correction 2 first. Keep this separate from Correction 2 to preserve its real-draw compatibility requirement. Reuse existing failure reporting and recovery mechanisms. Do not introduce new retry infrastructure. Prevent incomplete or invalid scoring output from being accepted by Step 5. Verify that legitimate zero-valued targets remain valid. Preserve the existing training architecture. Beta accepts stopping Step 3 on an invalid target calculation rather than silently contaminating the training dataset. This is a focused data-integrity correction, not authorization for a wider scoring redesign. Record the defect now. Build the separate correction after Correction 2, subject to Michael's authorization.

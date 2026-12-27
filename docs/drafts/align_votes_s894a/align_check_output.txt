@@ -1,0 +1,69 @@
+
+## 1 evening stored first: block [40, 120), 80 draws
+vote t | Step 6 votes for | harness names | grader counts against | hit
+40 | 01-21 midday | 01-21 evening | 01-21 evening | 0
+41 | 01-21 evening | 01-21 midday | 01-21 midday | 0
+42 | 01-22 midday | 01-22 evening | 01-22 evening | 0
+119 | 03-01 evening | 03-01 midday | 03-01 midday | 0
+counted against another draw than Step 6 voted for: 80 of 80 (of these the other session of the same date: 80)
+hits as the grader reports them: midday 0 of 40, evening 0 of 40, pooled 0 of 80
+hits when vote t goes to the draw at place t in time: 80 of 80
+joins of this harness and grader that the live grader's own rule (pool_contract._target_follows) refuses: 80 of 80
+dates split by the seal b=40: []
+counted, although earlier in time than place b: none; in the history [0, b), although at or after place b in time: none
+
+## 2 midday stored first: block [40, 120), 80 draws
+vote t | Step 6 votes for | harness names | grader counts against | hit
+40 | 01-21 midday | 01-21 midday | 01-21 midday | 1
+41 | 01-21 evening | 01-21 evening | 01-21 evening | 1
+42 | 01-22 midday | 01-22 midday | 01-22 midday | 1
+119 | 03-01 evening | 03-01 evening | 03-01 evening | 1
+counted against another draw than Step 6 voted for: 0 of 80 (of these the other session of the same date: 0)
+hits as the grader reports them: midday 40 of 40, evening 40 of 40, pooled 80 of 80
+hits when vote t goes to the draw at place t in time: 80 of 80
+joins of this harness and grader that the live grader's own rule (pool_contract._target_follows) refuses: 0 of 80
+dates split by the seal b=40: []
+counted, although earlier in time than place b: none; in the history [0, b), although at or after place b in time: none
+
+## 3 mixed (even days evening first): block [40, 120), 80 draws
+vote t | Step 6 votes for | harness names | grader counts against | hit
+40 | 01-21 midday | 01-21 evening | 01-21 evening | 0
+41 | 01-21 evening | 01-21 midday | 01-21 midday | 0
+42 | 01-22 midday | 01-22 midday | 01-22 midday | 1
+119 | 03-01 evening | 03-01 evening | 03-01 evening | 1
+counted against another draw than Step 6 voted for: 40 of 80 (of these the other session of the same date: 40)
+hits as the grader reports them: midday 20 of 40, evening 20 of 40, pooled 40 of 80
+hits when vote t goes to the draw at place t in time: 80 of 80
+joins of this harness and grader that the live grader's own rule (pool_contract._target_follows) refuses: 40 of 80
+dates split by the seal b=40: []
+counted, although earlier in time than place b: none; in the history [0, b), although at or after place b in time: none
+
+## 4 evening first, last date midday only: block [40, 121), 81 draws
+vote t | Step 6 votes for | harness names | grader counts against | hit
+40 | 01-21 midday | 01-21 evening | 01-21 evening | 0
+41 | 01-21 evening | 01-21 midday | 01-21 midday | 0
+42 | 01-22 midday | 01-22 evening | 01-22 evening | 0
+120 | 03-02 midday | 03-02 midday | 03-02 midday | 1
+counted against another draw than Step 6 voted for: 80 of 81 (of these the other session of the same date: 80)
+hits as the grader reports them: midday 1 of 41, evening 0 of 40, pooled 1 of 81
+hits when vote t goes to the draw at place t in time: 81 of 81
+joins of this harness and grader that the live grader's own rule (pool_contract._target_follows) refuses: 80 of 81
+dates split by the seal b=40: []
+counted, although earlier in time than place b: none; in the history [0, b), although at or after place b in time: none
+
+## 5 evening first, both edges between the sessions of one date: block [41, 119), 78 draws
+vote t | Step 6 votes for | harness names | grader counts against | hit
+41 | 01-21 evening | 01-21 midday | 01-21 midday | 0
+42 | 01-22 midday | 01-22 evening | 01-22 evening | 0
+43 | 01-22 evening | 01-22 midday | 01-22 midday | 0
+118 | 03-01 midday | 03-01 evening | 03-01 evening | 0
+counted against another draw than Step 6 voted for: 78 of 78 (of these the other session of the same date: 78)
+hits as the grader reports them: midday 0 of 39, evening 0 of 39, pooled 0 of 78
+hits when vote t goes to the draw at place t in time: 78 of 78
+joins of this harness and grader that the live grader's own rule (pool_contract._target_follows) refuses: 78 of 78
+dates split by the seal b=41: ['2030-01-21']
+counted, although earlier in time than place b: ['01-21 midday']; in the history [0, b), although at or after place b in time: ['01-21 evening']
+
+Step 1 screen, 1 evening stored first: selection block [40, 120], hits 0 of 80
+Step 1 screen, 2 midday stored first: selection block [40, 120], hits 80 of 80
+Step 1 screen, 3 mixed (even days evening first): selection block [40, 120], hits 40 of 80
