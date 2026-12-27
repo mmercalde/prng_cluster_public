@@ -831,11 +831,11 @@ def test_opt_in_no_importer():
              ":!scripts/practice/practice_streams.py", ":!tests/test_practice_streams.py",
              ":!tests/test_practice_loop_item54.py", ":!tests/test_why_report_flags.py",
              ":!tests/test_stage_release_k3.py",
-             ":!tests/test_play_once.py",
+             ":!tests/test_play_once.py", ":!tests/test_practice_random_control.py",
              ":!data", ":!logs", ":!inputs_launcher")
     A(p.returncode in (0, 1), "A-OPTIN", p.stderr)
     A(p.stdout.split() == ["agents/watcher_agent.py", "agents/watcher_loop.py",
-                           "scripts/practice/play_once.py", runner],
+                           "scripts/practice/play_once.py", "scripts/practice/random_control.py", runner],
       "A-OPTIN", f"named by: {p.stdout.split()}")
     tree = ast.parse((REPO / runner).read_text())
     for node in ast.walk(tree):
@@ -924,7 +924,7 @@ def test_default_path_unchanged():
     under = p.stdout.split()
     if _r_mut("PR2"):                         # an extra module added beside the library
         under = under + ["scripts/practice/extra_tool.py"]
-    extra = sorted(f for f in under if f not in (*landing, "scripts/practice/play_once.py",
+    extra = sorted(f for f in under if f not in (*landing, "scripts/practice/play_once.py", "scripts/practice/random_control.py",
                                                      "scripts/practice/run_practice_loop.py"))
     A(extra == [], "A-PRISTINE", f"files under scripts/practice/ not on the landing list: {extra}")
 

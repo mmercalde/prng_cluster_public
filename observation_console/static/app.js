@@ -173,7 +173,7 @@ function setQ1Headline(d) {
 function historyChart(h, w, ht) {
   const box = el("div");
   const real = h.real_grades === true;     // l191a: real grades hold no estimate; only the marks and chance are drawn
-  box.appendChild(el("h3", null, real ? "Each graded draw and chance (pool of " + h.pool_size_k + ", synthetic practice draws)" :
+  box.appendChild(el("h3", null, real ? "Each graded draw and the reference rate (pool of " + h.pool_size_k + ", synthetic practice draws)" :
     "What the pool-hit percentage said vs whether the pool hit (pool of " + h.pool_size_k + ")"));
   if (!real) box.appendChild(el("div", "prob-calib", h.calibration_label));
   const ent = h.entries || [];
@@ -196,6 +196,14 @@ function historyChart(h, w, ht) {
   if (typeof h.luck_probability === "number") line([[x(0), y(h.luck_probability)], [x(n - 1), y(h.luck_probability)]], "series-base", true);
   ent.forEach((e, i) => {
     if (e.outcome === "not graded") return;
+    if (real) {                              // up to 300 draws in one row: a hit is a tall bar, a miss a small dot below it
+      const m = document.createElementNS(SVGNS, "rect"), hit = e.outcome === "hit", wide = hit ? Math.min(3, Math.max(1, (w - 20) / n * 0.7)) : 1;
+      m.setAttribute("x", x(i) - wide / 2); m.setAttribute("width", wide);
+      m.setAttribute("y", hit ? ht - 16 : ht - 3); m.setAttribute("height", hit ? 11 : 1);
+      m.style.fill = hit ? "var(--series-2)" : "var(--muted)";
+      svg.appendChild(m);
+      return;
+    }
     const c = document.createElementNS(SVGNS, "circle");
     c.setAttribute("cx", x(i)); c.setAttribute("cy", ht - 6); c.setAttribute("r", 3);
     c.style.stroke = "var(--series-2)";
@@ -204,8 +212,8 @@ function historyChart(h, w, ht) {
   });
   box.appendChild(svg);
   const legend = el("div", "note");
-  [["series-1", "said (pool-hit percentage)"], ["series-base", (real ? "chance = " : "luck k/1000 = ") + h.luck_pct + " (dashed)"],
-   ["series-2", "graded draw: filled = hit, open = miss"]].slice(real ? 1 : 0).forEach(([c, t]) => {
+  [["series-1", "said (pool-hit percentage)"], ["series-base", (real ? "reference rate = " : "luck k/1000 = ") + h.luck_pct + " (dashed)"],
+   ["series-2", real ? "graded draw: small grey dot below = miss; tall bar = hit" : "graded draw: filled = hit, open = miss"]].slice(real ? 1 : 0).forEach(([c, t]) => {
     const sw = el("span", "swatch"); sw.style.background = "var(--" + c + ")";
     legend.appendChild(sw); legend.appendChild(document.createTextNode(t + " (" + COLOUR_WORD[c] + ")"));
   });
@@ -3742,13 +3750,13 @@ async function initO2() {
 
   if (offered.length) {
     sel.addEventListener("change", () => loadRecord(Number(sel.value)));
-    loadRecord(0);
+    await loadRecord(0);
   } else {
-    loadRecord(-1);
+    await loadRecord(-1);
   }
 }
 
-initO2();
+const o2Shown = initO2();
 
 // ------------------------------------------------------------ l191a: practice runs (/api/o2/practice)
 // Finished records of synthetic practice runs, on their own list. The older records above or below are not touched.
@@ -3853,6 +3861,26 @@ function practiceUngraded(q) {
       (u.state !== "ERROR_MISSING" ? "" : u.lost ? " A pool is missing here." : " " + early));
   });
 }
+// TFM, the really random pools and mathematical chance, over the same draws; the coverage stands by itself.
+function practiceControl(q) {
+  const box = el("div"), c = q.control || {}, left = (c.left_out || []).flatMap(l => l.draws),
+    none = (c.without_control || []).filter(d => !left.includes(d));      // a draw named as left out is not named again
+  if (!c.tfm) box.appendChild(el("p", "note", "Random control: " + practiceText(c.status ? c : null)));
+  else if (c.tfm.graded) box.appendChild(table(["over the same draws", "draws", "hits", "hit rate"], [
+    ["TFM", c.tfm.graded, c.tfm.hits, c.tfm.hit_rate_pct],
+    ["random control (numbers picked at random)", c.random.graded, c.random.hits, c.random.hit_rate_pct],
+    ["mathematical chance (calculated)", c.tfm.graded, c.tfm.expected_hits.toFixed(2), c.tfm.chance_pct]]));
+  else box.appendChild(el("p", "note", "TFM and random control: no draw has a comparable grade of both."));
+  if (typeof c.played === "number") box.appendChild(el("p", "note", "Coverage: draws played " + c.played + ", with a TFM prediction " + c.with_tfm +
+    ", with a random control " + (c.tfm ? c.with_control : PRACTICE_NONE) + "."));
+  if (!c.tfm) return box;
+  (c.left_out || []).forEach(l => box.appendChild(el("p", "note", "Random control left out for " + l.draws.join(", ") + ": " + l.reason + ".")));
+  if (none.length) box.appendChild(el("p", "note", "No counted random control for: " + none.join(", ") + "."));
+  box.appendChild(el("p", "note", "A single random control fluctuates by itself."));
+  return box;
+}
+// Every practice run trained by the programs of 2026-12-26 has it; the package that corrects the alignment says from which run on it no longer stands here.
+const PRACTICE_LIMITATION = "These rankings are shown as the experiment produced them. The models were trained with a documented alignment discrepancy: 19 of the 89 input features and the training target. The records are unchanged.";
 function practicePools(x) {
   const box = el("div"), p = x.progress || {};
   box.appendChild(el("h3", null, "Pools of 20, 100 and 300: class practice (synthetic practice draws)"));
@@ -3860,7 +3888,7 @@ function practicePools(x) {
     box.appendChild(el("p", "note", PRACTICE_NONE + ": " + (p.pools_reason || "no pool grades were imported")));
     return box;
   }
-  box.appendChild(el("p", "note", "A pool can hold fewer different numbers than its name says; chance is counted from the different numbers."));
+  box.appendChild(el("p", "note", "A pool can hold fewer different numbers than its name says; the reference rate is the count of different numbers out of 1000."));
   const pct = v => v || "not available";
   p.pools.forEach(q => {
     const card = el("div", "prob-tile");
@@ -3869,16 +3897,17 @@ function practicePools(x) {
     card.appendChild(probFigure("prob-main", q.estimate));
     if (!q.graded) card.appendChild(el("p", "note", PRACTICE_NONE + ": " + q.reason));
     else {
-      card.appendChild(table(["draws", "graded", "hits", "hit rate", "chance", "hits by chance", "lift", "lift, 95% interval", "odds of as many by chance alone"],
+      card.appendChild(table(["draws", "graded", "hits", "hit rate", "reference rate", "expected at the reference rate", "lift", "lift, 95% interval", "probability of at least this many hits at the reference rate"],
         q.parts.map(r => r.graded ? [r.label, r.graded, r.hits, pct(r.hit_rate_pct), pct(r.chance_pct), r.expected_hits.toFixed(2), r.lift.toFixed(2),
           r.lift_low.toFixed(2) + " to " + (r.lift_high === null ? "no upper limit" : r.lift_high.toFixed(2)), pct(r.odds_pct)] :
           [r.label, "none yet", ...Array(7).fill(PRACTICE_NONE)])));
       card.appendChild(historyChart(q.history, 520, 90));
     }
+    card.appendChild(practiceControl(q));
     practiceUngraded(q).forEach(n => card.appendChild(n));
     box.appendChild(card);
   });
-  box.appendChild(el("p", "note", "These are many looks at one run, so the odds only describe it; they prove nothing."));
+  box.appendChild(el("p", "note", "Exploratory results from one controlled experiment. Reproducibility remains to be established through further experiments."));
   return box;
 }
 // ---- l207a: what a cycle's model leaned on, from the cycle's own attribution record
@@ -3902,7 +3931,7 @@ function practiceCompared(r) {
   box.appendChild(el("p", "note", "Over all " + r.graded_draws + " graded draws of this model's pools, not over the chosen draw alone. On draws with a hit: " +
     "the survivors of the pool that named the drawn number. On draws without one: all survivors that named it. The number is how far apart the " +
     "two groups lie in what the model took from an input (the signed amount behind the share), in standard deviations between survivors. The pool holds the top ranks, so a part of the distance is there for any draw: " +
-    "the last column. An interval that includes 0 shows no difference. Shown are the largest differences of many inputs; some intervals leave out 0 by luck."));
+    "the last column. An interval that includes 0 does not separate the two groups. Shown are the largest differences of many inputs; with this many inputs some intervals exclude 0 without a lasting difference."));
   r.hits_and_misses.forEach(c => {
     const what = c.session + (c.k ? ", pool of " + c.k + ": " + c.hits + " draws with a hit, " + c.misses + " without" : "");
     if (!c.rows) { box.appendChild(el("p", "note", what + ": " + PRACTICE_NONE + ": " + c.reason)); return; }
@@ -3983,7 +4012,8 @@ function practiceMap(x, d) {
     "Its first votes equal the sealed pools, vote for vote; the sealed pools stay the record. Places after the sealed pool of " + big +
     " have no sealed record to compare with." :
     "Only the sealed pool is shown. The ranking of all numbers: " + practiceText(r.ranking) + "."));
-  box.appendChild(el("p", "note", "Not yet calibrated: a rank or a raw score only orders the numbers. It does not say how likely a number is."));
+  box.appendChild(el("p", "note", "Candidate ranking — probability calibration pending. A rank or a raw score gives the model's order of the numbers; it is not a probability."));
+  box.appendChild(el("p", "note", PRACTICE_LIMITATION));
   const read = i => {
     const at = order.indexOf(i), first = pool.indexOf(i), inside = sizes.filter(k => r.pools[k].pool.includes(i));
     const score = r.raw_scores.status !== "recorded" ? practiceText(r.raw_scores) :
@@ -4101,6 +4131,7 @@ async function initPractice() {
     sec.appendChild(el("p", null, "So far: draws graded " + (typeof p.draws_graded === "number" ? p.draws_graded : PRACTICE_NONE) +
       (p.planned_draws ? " (planned " + p.planned_draws + ")" : "") + "; finished retrains " + x.retrains.length + ": new model live " + live +
       ", refused " + refused + ", other " + (x.retrains.length - live - refused) + ". Imported " + na(p.imported_at) + "."));
+    sec.appendChild(el("p", "note", PRACTICE_LIMITATION));
     (p.left_out || []).forEach(l => sec.appendChild(el("p", "note", "Not shown: " + l.what + ". " + l.reason)));
     part(sec, extra, "retrains", () => sec.appendChild(practiceRetrains(x)));
     part(sec, extra, "pools", () => sec.appendChild(practicePools(x)));
@@ -4129,4 +4160,8 @@ async function initPractice() {
   });
 }
 
-initPractice();
+// /training#practice-root: the browser looked for the practice part before it was there, so it is opened once both parts stand.
+Promise.allSettled([o2Shown, initPractice()]).then(() => {
+  const host = document.getElementById("practice-root");
+  if (host && typeof location !== "undefined" && location.hash === "#practice-root") host.scrollIntoView();
+});

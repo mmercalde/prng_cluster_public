@@ -904,9 +904,10 @@ def _practice_pools(progress):
     for pool in progress.get("pools", []):
         k = pool.get("k")
         pool["estimate"] = dict(probability_view(None, k, "no calibration exists for these pools"),
-                                pool_hit_probability_pct="Not yet calibrated")
+                                pool_hit_probability_pct="Candidate ranking — probability calibration pending")
         entries = [{"draw_id": e.get("draw_id"), "said": None, "hit": e.get("hit")} for e in pool.pop("entries", [])]
-        for p in pool.get("parts", []):
+        both = pool.get("control") or {}
+        for p in pool.get("parts", []) + [both[who] for who in ("tfm", "random") if who in both]:
             p.update({n + "_pct": pct_text(_probability(p.get(n))) for n in ("hit_rate", "chance", "odds")})
         whole = (pool.get("parts") or [{}])[0]       # "all draws": chance from the different numbers each pool holds
         pool["history"] = dict(_summarise_q4_probability({"pool_size_k": k, "entries": entries}), real_grades=True,
@@ -940,7 +941,7 @@ def _practice_landscape(rec):
         values[number] = -place
     out = _summarise_q1_landscape({"synthetic_practice_landscape": {"values": values}})["synthetic_practice_landscape"]
     lg, shared = out["legend"], 1000 - len(order)
-    lg.update(ticks=["rank %d" % -t for t in lg["ticks"]], unit="rank (1 is first). Not yet calibrated",
+    lg.update(ticks=["rank %d" % -t for t in lg["ticks"]], unit="rank (1 is first). Candidate ranking — probability calibration pending",
               cell="One cell is one number from 000 to 999. A brighter cell means a better rank: a survivor higher in the model's order named it.",
               ties="The %d numbers that no survivor named share the last place and one colour." % shared if full and shared else None,
               not_available_text=None if full else "%d numbers are drawn blank: outside the sealed pool of %s, and no ranking of them is recorded."

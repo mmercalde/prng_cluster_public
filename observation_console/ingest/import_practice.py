@@ -103,7 +103,13 @@ class Source:
             raise LeftOut("%s is not a JSON object" % rel)
         return out
 
-    def lines(self, rel, growing=False):
+    def lines(self, rel, growing=False, skip_damaged=False):
+        if skip_damaged:                 # a line that a cut left damaged costs its own draw, not the whole run
+            rows = []
+            for x in self.read(rel, growing).decode("utf-8", "replace").splitlines():
+                with contextlib.suppress(ValueError):
+                    rows.append(json.loads(x))
+            return [r for r in rows if isinstance(r, dict)]
         try:
             rows = [json.loads(x) for x in self.read(rel, growing).decode("utf-8").splitlines() if x.strip()]
         except ValueError as exc:
@@ -355,6 +361,68 @@ def ungraded(PC, rows, arm, first_sealed):
     return [{"state": s, "reason": why, "lost": lost, "draws": d} for (s, why, lost), d in out.items()]
 
 
+def control_lines(src, ws, side):
+    """({record hash: sealed line of this experiment}, the grade lines) of the random control, or LeftOut with the reason."""
+    if not src.there(glob.escape(side), "sealed_pools.jsonl"):
+        policy = src.json(ws + "/watcher_policies.json") if src.there(ws, "watcher_policies.json") else {}
+        on = x5._as_dict(policy.get("random_control")).get("mode") == "practice"
+        raise LeftOut("this run sealed no random control pools" + (
+            ", though it is switched on" + ("" if src.there(glob.escape(side), "master_seed.json") else
+                                            ": no master seed can be read: its start failed, or its folder is gone or closed") if on else ""))
+    experiment = digest(src.json(ws + "/loop_workspace.json"))
+    if src.json(side + "master_seed.json").get("experiment") != experiment:
+        raise LeftOut("the random control is of another experiment than this run")
+    read = lambda name: src.lines(side + name, growing=True, skip_damaged=True)  # noqa: E731
+    return ({r.get("record_sha256"): r for r in read("sealed_pools.jsonl") if r.get("experiment") == experiment},
+            read("pool_grades.jsonl") if src.there(glob.escape(side), "pool_grades.jsonl") else [])
+
+
+def no_pair(own, grade, seal):
+    """Why this control grade does not count beside TFM's grade `own` of the same draw and size (None: TFM has none), or None."""
+    if seal is None or any(seal.get(n) != grade.get(n) for n in ("arm_id", "target")):
+        return "its own sealed line is missing or damaged, or is of another experiment"
+    if own and not (own.get("record_sha256") and own["record_sha256"] == seal.get("beside_record_sha256")):
+        return "it was sealed beside another line than TFM's graded one"
+    if own and own["k_distinct"] != grade.get("k_distinct"):
+        return "it has another count of different numbers than TFM's pool"
+    return None
+
+
+def random_control(src, ws, folder, PC, E, tfm):
+    """{k: the coverage, counted from TFM alone, and TFM's pool beside the really random one of the same size over the same
+    draws, or the reason why there is none}. Joined by experiment, date and session and by the hash of TFM's sealed line,
+    never by a line's place. `tfm`: the grade lines of TFM's own pools."""
+    key = lambda r: PC.draw_key(r["target"])  # noqa: E731
+    view = lambda lines: [r for r in PC.counted_view(lines) if PC.valid_target(  # noqa: E731
+        *(x5._as_dict(r.get("target")).get(n) for n in ("date", "session")))]
+    pick = lambda lines, arm: {key(r): r for r in lines if r.get("arm_id") == arm and r.get("state") in PC.IN_HIT_RATE}  # noqa: E731
+    named, sealed, rows, why = view(tfm), {}, [], None
+    first = min((key(r) for r in named if r.get("ledger_line") is not None), key=PC.time_order_key, default=None)
+    played = {key(r) for r in named if r["state"] != PC.PENDING and first and PC.time_order_key(key(r)) >= PC.time_order_key(first)}
+    try:
+        sealed, lines = control_lines(src, ws, folder + "/random_control/")
+        rows = view(lines)
+    except Exception as exc:       # noqa: BLE001 - it costs no figure of TFM's
+        why = x5.nr(str(exc))
+    out = {}
+    for k in POOLS:
+        a, b, left = pick(named, "step6_k%d" % k), pick(rows, "random_control_k%d" % k), {}
+        out[k] = {"played": len(played), "with_tfm": len(played & set(a))}
+        if why:
+            out[k].update(why)
+            continue
+        for d in sorted(b, key=PC.time_order_key):
+            reason = no_pair(a.get(d), b[d], sealed.get(b[d].get("record_sha256")))
+            if reason:
+                left.setdefault(reason, []).append("%s %s" % d)
+                del b[d]
+        both = sorted(set(a) & set(b), key=PC.time_order_key)
+        out[k].update(tfm=pool_part(E, "TFM", [a[d] for d in both]), random=pool_part(E, "random control", [b[d] for d in both]),
+                      with_control=len(played & set(b)), left_out=[{"reason": r, "draws": d} for r, d in left.items()],
+                      without_control=["%s %s" % d for d in sorted(played - set(b), key=PC.time_order_key)])
+    return out
+
+
 def pools(src, ws, retrains):
     """(pool figures, {draw: its number}). Pool sizes are never added together."""
     found = src.there(ws, "data", "practice", "*", "predictions", "pool_grades.jsonl")
@@ -373,6 +441,10 @@ def pools(src, ws, retrains):
     sealed = [PC.draw_key(r["target"]) for r in rows if r.get("ledger_line") is not None
               and {"date", "session"} <= set(x5._as_dict(r.get("target")))]
     first_sealed, out = min(sealed, key=PC.time_order_key) if sealed else None, []
+    try:
+        control = random_control(src, ws, os.path.dirname(found[0]), PC, E, rows)
+    except Exception as exc:       # noqa: BLE001 - it costs no figure of TFM's
+        control = dict.fromkeys(POOLS, x5.nr(str(exc)))
     for k in sorted(set(POOLS) | {int(a[7:]) for a in by_arm if re.fullmatch(r"step6_k\d+", str(a))}):
         arm = "step6_k%d" % k
         mine = [r for r in PC.counted_view(rows) if r.get("arm_id") == arm and r.get("state") in PC.IN_HIT_RATE]
@@ -395,6 +467,8 @@ def pools(src, ws, retrains):
         out.append({"k": k, "arm": arm, "graded": len(mine), "parts": parts, "first_sealed": "%s %s" % first_sealed if first_sealed else None,
                     "ungraded": ungraded(PC, rows, arm, first_sealed),
             "entries": [{"draw_id": order[at(r)], "hit": r["state"] == PC.GRADED_HIT} for r in mine]})
+    for q in out:
+        q["control"] = control.get(q["k"]) or x5.nr("a random control is made for the pools of 20, 100 and 300 only")
     return out, number
 
 

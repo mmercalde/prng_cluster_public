@@ -1,0 +1,3 @@
+Random control pools beside TFM's own, on in practice, never for real draws: every practice draw gets really random pools of the same size, sealed before the draw is revealed and graded by the same grader, and the console shows TFM, the random control and mathematical chance over the same draws; a link or a closed folder in the control's place costs the control alone, the run goes on (Claude l229a, s897a, s902a, s906a; reads l231a BREAK 0, s901a BREAK 0; Beta X-RANDOM-CONTROL R1, Q1, Q2 and Q3 LIVE, corrected; owner 2026-12-26; row B239; record docs/drafts/random_control_landing_set_s902a)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

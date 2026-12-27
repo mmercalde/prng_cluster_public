@@ -2058,7 +2058,7 @@ def masked(game):
 
     files = {}
     for path in sorted(game.out.rglob("*")):
-        if path.is_file() and "__pycache__" not in path.parts:
+        if path.is_file() and not {"__pycache__", "random_control"} & set(path.parts):  # random in every run
             files[mask(str(path.relative_to(game.out)))] = mask(path.read_bytes().decode("latin-1"))
     steps = [(row["step"], mask(json.dumps(row["cmd"])), {k: mask(v) for k, v in row["env"].items()})
              for row in game.started]

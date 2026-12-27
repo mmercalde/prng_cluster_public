@@ -56,9 +56,11 @@ def checked_path(value, *, missing=False, links=1):
     return path
 
 
-def check_tree(root, *, stage_root=None):
+def check_tree(root, *, stage_root=None, control=None):
     stage_links = []
     for folder, dirs, files in os.walk(root):
+        # `control`, the run's own random control folder and no other: it only watches, and its program refuses links there
+        dirs[:], files = ([n for n in names if Path(folder) / n != control] for names in (dirs, files))
         for name in dirs + files:
             path = Path(folder) / name
             info = path.lstat()
@@ -335,7 +337,8 @@ def receivers(out, *, stage_links=None):
             or not k3.STREAM_ID_RE.fullmatch(ws.stream_id)):
         raise Refused("workspace does not have a complete offline practice marker")
     stream_root = out / "data" / "practice" / ws.stream_id
-    linked = check_tree(out, stage_root=stream_root if stage_links is not None else None)
+    linked = check_tree(out, stage_root=stream_root if stage_links is not None else None,
+                        control=stream_root / "predictions" / "random_control")
     if stage_links is not None:
         stage_links.extend(linked)
     paths = k3.guard_root(stream_root, ws.stream_id)
@@ -544,6 +547,28 @@ def recover_stage_link(out, private, ws, paths, links, arm):
         PC._fsync_dir_strict(final)
 
 
+def random_control(out, action):
+    """Random pools beside TFM's own, in a folder and a program of their own (owner's order, 2026-12-26). They only watch: whatever goes wrong is one line, never the end of a cycle."""
+    for _ in range(2 if action == "start" else 1):      # a failed start once more: behind the first seal no master seed is made
+        done = False
+        try:
+            policy, _ = loop.read_owned_json(str(out / "watcher_policies.json"))
+            section = (policy or {}).get("random_control") or {}
+            if section.get("mode") != "practice":
+                return
+            p = subprocess.run([sys.executable, "-B", str(REPO / "scripts/practice/random_control.py"), action, str(out),
+                                str(os.getpid())], cwd=out, timeout=section["timeout_seconds"], stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, errors="replace")
+            done = p.returncode == 0
+            said = ((p.stdout if done else p.stderr).strip().splitlines() or ["no message"])[-1][:200]
+            said = said if done else f"not recorded (exit {p.returncode}: {said})"
+        except Exception as exc:  # noqa: BLE001 - see above
+            said = f"not recorded ({type(exc).__name__})"
+        print(f"[practice] random control, {action}: {said}")
+        if done:
+            return
+
+
 def grade_candidate(out, ws, paths, arm, options):
     with cwd(out):
         request = workspace.sha256_file(paths["candidate"])
@@ -618,6 +643,7 @@ def advance(a, out, private, ws, paths):
     if phase["state"] == "sealed" and (candidate is None or candidate.sha256 == cur.sha256):
         if request != phase["request"] or cur.sha256 != phase["predecessor"]:
             raise Refused("current changed before practice intake")
+        random_control(out, "seal")         # the last moment before the draw is revealed; a restart comes here too
         k3.do_stage(args)
         if not paths["candidate"].exists() or (
                 candidate := current_pointer(paths, ws, "candidate")).sha256 == cur.sha256:
@@ -664,6 +690,7 @@ def advance(a, out, private, ws, paths):
     k3.do_release(args)
     phase["state"] = "released" if grade["state"] in ACCEPTED else "stopped"
     workspace.write_json_atomic(phase_path, phase)
+    random_control(out, "grade")
     print(f"[practice] {phase['state']}: {grade['state']}")
     return None if phase["state"] == "released" else 1
 
@@ -691,6 +718,7 @@ def run(a):
             raise Refused("previous practice release was not settled for further learning")
         if not (out / PHASE).exists():
             prepare_retrains(out, private, ws, paths)
+        random_control(out, "start")
         while True:
             loop.require_practice_running(out)
             status = advance(a, out, private, ws, paths)

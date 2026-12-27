@@ -221,6 +221,11 @@
     "mode": "practice",
     "timeout_seconds": 120
   },
+  "random_control": {
+    "description": "Random pools sealed and graded beside TFM's own, for each draw of a practice run: scripts/practice/random_control.py, in predictions/random_control of the practice stream. They only watch; nothing that trains, decides, approves or releases reads them. practice: on in a practice run, never for other draws. off: nowhere.",
+    "mode": "practice",
+    "timeout_seconds": 20
+  },
   "trigger_approver": {
     "retrain": "person"
   },

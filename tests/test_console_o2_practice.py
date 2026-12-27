@@ -310,7 +310,7 @@ class Import(Base):
         import math
         self.assertAlmostEqual(whole["odds"], sum(math.comb(14, i) * .3 ** i * .7 ** (14 - i) for i in range(7, 15)))
         self.assertLess(whole["lift_low"], whole["lift"])
-        self.assertEqual(pools[20]["estimate"]["pool_hit_probability_pct"], "Not yet calibrated")
+        self.assertEqual(pools[20]["estimate"]["pool_hit_probability_pct"], "Candidate ranking — probability calibration pending")
         self.put("ws/data/practice/made-up/predictions/pool_grades.jsonl", "")
         self.run_import()
         self.assertEqual({p["graded"] for p in self.view()["progress"]["pools"]}, {0})
@@ -370,7 +370,7 @@ class Shown(Base):
             card = text[text.index("pool of %d\n" % k):]
             row = [c.strip() for c in re.search(r"all draws \|.*", card).group(0).split("|")]
             self.assertEqual(row[4], pct)
-            self.assertEqual(re.search(r"chance = (\S+) \(dashed\)", card).group(1), pct)
+            self.assertEqual(re.search(r"reference rate = (\S+) \(dashed\)", card).group(1), pct)
         self.assertNotIn("luck k/1000", text)
         self.assertEqual(text.count("fewer different numbers than its name"), 1)
         for pool in self.view()["progress"]["pools"]:
@@ -426,11 +426,26 @@ class Shown(Base):
         html = tv._run_node_app("training.html", {"/api/o2/practice": {"status": 200, "body": body}})["fullHtml"]
         text = re.sub(r"<[^>]+>", " ", html[html.index('id="practice-root"'):])
         for words in ("synthetic practice draws", "last 10 rounds saved of 20", "new 88, live 90 of 300", "accepted", "col_a",
-                      "Not yet calibrated", "class historical", "class live", "no records imported", "many looks at one run",
+                      "probability calibration pending", "documented alignment discrepancy", "class historical", "class live", "no records imported", "Reproducibility remains to be established",
                       "draws graded 14 (planned 300)", "Severe overfitting", "made at the import"):
             self.assertIn(words, text)
         self.assertNotIn("unreadable", text)
         self.assertRegex(text, r"not recorded: learn/catboost_diagnostics.json: No such file")
+
+    @unittest.skipUnless(tv.NODE, "node not available in this environment")
+    def test_the_address_opens_the_practice_part_and_a_hit_stands_out(self):
+        self.run_import()
+        body = json.dumps(serve._non_finite_to_none(serve.practice_view(), "", set()))
+        old = tv._NODE_HARNESS_JS
+        self.addCleanup(setattr, tv, "_NODE_HARNESS_JS", old)
+        for address, opened in (("#practice-root", 1), ("", 0)):
+            tv._NODE_HARNESS_JS = old.replace("const ctx = {", "NodeEl.prototype.scrollIntoView = function () { this.setAttribute("
+                                              "'data-opened', this.children.length); };\nconst ctx = {location: {hash: '%s'}," % address, 1)
+            html = tv._run_node_app("training.html", {"/api/o2/practice": {"status": 200, "body": body}})["fullHtml"]
+            self.assertEqual(len(re.findall(r'id="practice-root" data-opened="[1-9]', html)), opened)      # when it is filled
+        marks = re.findall(r'<rect x="[^"]*" width="[^"]*" y="(\d+)" height="(\d+)"', html)
+        self.assertEqual(marks.count(("74", "11")), 7)                  # the hits of the pool of 300: tall bars
+        self.assertEqual(marks.count(("87", "1")), 35)                  # every miss: a dot below them
 
 
 @unittest.skipIf(shutil.which("rsync") is None, "needs rsync")

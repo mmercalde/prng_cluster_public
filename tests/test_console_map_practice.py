@@ -351,9 +351,12 @@ class Outline(Base):
         self.assertIn("raw score 1; in the sealed pool of 20, 100, 300", said[str(best)])
         self.assertRegex(said[str(nobody)], r"shared by the \d+ numbers that no survivor named \(reconstructed\); votes 0 of 320.*in no sealed pool; not drawn")
         self.assertIn("this number was drawn", said[str(drawn)])
-        for words in ("Reconstructed:", "Not yet calibrated", "still open", "of the sealed pool of 100",
+        for words in ("Reconstructed:", "probability calibration pending", "documented alignment discrepancy", "still open", "of the sealed pool of 100",
                       "Places after the sealed pool of 300 have no sealed record to compare with"):
             self.assertIn(words, text)
+        # no estimate is called a probability: the word stands only in these three sentences
+        for words in ("probability calibration pending", "it is not a probability", "probability of at least this many hits at the reference rate"):
+            text = text.replace(words, "")
         for words in ("probability", "unreadable", "SYNTHETIC practice pool"):
             self.assertNotIn(words, text)
         self.assertNotIn("draw-%s-%s" % self.keys[4], html)
