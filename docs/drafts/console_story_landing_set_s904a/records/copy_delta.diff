@@ -1,0 +1,96 @@
+diff --git a/observation_console/ingest/import_practice.py b/observation_console/ingest/import_practice.py
+index c4d1c71..4b9b486 100644
+--- a/observation_console/ingest/import_practice.py
++++ b/observation_console/ingest/import_practice.py
+@@ -956,13 +956,24 @@ def story_verdict(src, sha):
+     return {"missing": [], "verdict": row["fixed"], "issues": [plain(t) for t in row.get("fixed_issues") or ()], "at": doc["generated_at"]}
+ 
+ 
++@contextlib.contextmanager
++def opened_copy(data):
++    """A temporary copy of a finished database, for reading. sqlite never opens the database itself: an open can write files beside it."""
++    with tempfile.TemporaryDirectory(prefix="tfm_search_") as tmp:
++        path = os.path.join(tmp, "search.db")
++        with open(path, "wb") as fh:
++            fh.write(data)
++        with contextlib.closing(sqlite3.connect("file:%s?mode=ro&immutable=1" % urllib.parse.quote(path), uri=True)) as db:
++            yield db
++
++
+ def story_search(src, rel, step):
+-    """One finished search from its database: opened for reading only, unchanged afterwards."""
++    """One finished search, read from a temporary copy of its database."""
+     if src.there(glob.escape(rel) + "-*"):
+         raise LeftOut("%s is still open: a journal lies beside it" % rel)
+-    src.read(rel)
++    data = src.read(rel)
+     try:
+-        with contextlib.closing(sqlite3.connect("file:%s?mode=ro&immutable=1" % urllib.parse.quote(os.path.join(src.root, rel)), uri=True)) as db:
++        with opened_copy(data) as db:
+             goals = [r[0] for r in db.execute("SELECT direction FROM study_directions")]
+             trials = db.execute("SELECT t.number, t.state, v.value, t.trial_id FROM trials t LEFT JOIN trial_values v ON v.trial_id = t.trial_id "
+                                 "ORDER BY t.number").fetchall()
+@@ -974,7 +985,7 @@ def story_search(src, rel, step):
+             best = (min if goals[0] == "MINIMIZE" else max)(ended, key=lambda t: t[2], default=None)
+             rows = db.execute("SELECT param_name, param_value, distribution_json FROM trial_params WHERE trial_id = ? ORDER BY param_id",
+                               (best[3],)).fetchall() if best else []
+-    except sqlite3.Error as exc:
++    except (sqlite3.Error, OSError) as exc:
+         raise LeftOut("%s could not be read: %s" % (rel, exc))
+     sha = src.used[rel]["sha256"]
+     src.read(rel)
+diff --git a/tests/test_console_run_story_more.py b/tests/test_console_run_story_more.py
+index fdca7f6..7e9494c 100644
+--- a/tests/test_console_run_story_more.py
++++ b/tests/test_console_run_story_more.py
+@@ -55,6 +55,27 @@ class More(rs.Story):
+             self.assertIn("Its settings: depth 4, rate 0.5000, kind b", text)
+             self.assertNotIn("unreadable", text)
+ 
++    def test_sqlite_opens_only_a_copy_of_a_search(self):
++        self.study(last="FAIL")
++        home, asked, real = os.path.join(self.root, os.path.dirname(DB)), [], sqlite3.connect
++
++        def connect(name, **k):
++            asked.append(ip.urllib.parse.unquote(name[len("file:"):name.index("?")]))
++            with open(asked[-1] + "-shm", "wb"):  # what a sqlite open can leave beside the file
++                return real(name, **k)
++
++        def state():
++            return {n: rs.ip.hashlib.sha256(open(os.path.join(home, n), "rb").read()).hexdigest() for n in sorted(os.listdir(home))}
++        before = state()
++        self.addCleanup(setattr, ip.sqlite3, "connect", real)
++        ip.sqlite3.connect = connect
++        self.run_import()
++        self.assertEqual(state(), before)  # same files, same bytes
++        self.assertEqual(len(asked), 1)
++        self.assertNotEqual(os.path.commonpath([os.path.realpath(asked[0]), os.path.realpath(self.root)]), os.path.realpath(self.root))
++        self.assertFalse(os.path.exists(asked[0]))  # the copy is gone
++        self.assertEqual(self.view()["story"]["searches"]["scorer_meta_opt_1.db"]["best"]["value"], 0.4)
++
+     def test_the_familys_own_curve_is_taken_only_if_it_is_the_reports(self):
+         home = "learn/s5/cmp-catboost/"
+         body = op.report("catboost")
+diff --git a/tests/test_observation_console_o1.py b/tests/test_observation_console_o1.py
+index 86c3af9..86f0bb9 100644
+--- a/tests/test_observation_console_o1.py
++++ b/tests/test_observation_console_o1.py
+@@ -30,6 +30,9 @@ import serve  # noqa: E402
+ 
+ FORBIDDEN = ("gpu_monitor", "gpu_data_collector", "system_monitor", "ProgressWriter",
+              "cluster_status", "sqlite3", "optuna")
++# The one exception: the practice import reads a finished search from a temporary copy, never from the database itself
++# (O0_RECONCILIATION_20261130.md, "Never read live"); test_console_run_story_more.py holds it to that.
++COPIES_ONLY = ("sqlite3", os.path.join("ingest", "import_practice.py"))
+ 
+ # Audit hook: records every file the process opens while RECORDING is set.
+ RECORDING = threading.Event()
+@@ -653,6 +656,8 @@ class StaticChecks(unittest.TestCase):
+                 elif isinstance(node, ast.ImportFrom):
+                     names = [node.module or ""] + [a.name for a in node.names]
+                 for n in names:
++                    if (n, os.path.relpath(path, CONSOLE)) == COPIES_ONLY:
++                        continue
+                     for bad in FORBIDDEN:
+                         self.assertNotIn(bad, n, "%s imports %s" % (path, n))
+                 if isinstance(node, ast.Import):

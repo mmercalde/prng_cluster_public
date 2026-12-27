@@ -30,6 +30,9 @@ import serve  # noqa: E402
 
 FORBIDDEN = ("gpu_monitor", "gpu_data_collector", "system_monitor", "ProgressWriter",
              "cluster_status", "sqlite3", "optuna")
+# The one exception: the practice import reads a finished search from a temporary copy, never from the database itself
+# (O0_RECONCILIATION_20261130.md, "Never read live"); test_console_run_story_more.py holds it to that.
+COPIES_ONLY = ("sqlite3", os.path.join("ingest", "import_practice.py"))
 
 # Audit hook: records every file the process opens while RECORDING is set.
 RECORDING = threading.Event()
@@ -653,6 +656,8 @@ class StaticChecks(unittest.TestCase):
                 elif isinstance(node, ast.ImportFrom):
                     names = [node.module or ""] + [a.name for a in node.names]
                 for n in names:
+                    if (n, os.path.relpath(path, CONSOLE)) == COPIES_ONLY:
+                        continue
                     for bad in FORBIDDEN:
                         self.assertNotIn(bad, n, "%s imports %s" % (path, n))
                 if isinstance(node, ast.Import):

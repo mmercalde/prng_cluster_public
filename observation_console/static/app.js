@@ -487,7 +487,7 @@ applyTheme(getPref(THEME_KEY));
 const themeSel = document.getElementById("theme-select");
 if (themeSel) themeSel.addEventListener("change", () => setPref(THEME_KEY, applyTheme(themeSel.value)));
 
-const remembered = collapsedSet();
+const remembered = collapsedSet(), cardLoads = [];
 document.querySelectorAll(".card").forEach(card => {
   setCollapsed(card, remembered.has(card.dataset.card));
   card.querySelector(".card-toggle").addEventListener("click", ev => {
@@ -495,7 +495,7 @@ document.querySelectorAll(".card").forEach(card => {
     saveCollapsed();
   });
   const panels = [...card.querySelectorAll(".panel")];
-  Promise.all(panels.map(load)).then(lists => cardState(card, lists));
+  cardLoads.push(Promise.all(panels.map(load)).then(lists => { cardState(card, lists); return [card, panels, lists]; }));
 });
 [["collapse-all", true], ["expand-all", false]].forEach(([id, collapsed]) => {
   const b = document.getElementById(id);
@@ -3884,7 +3884,13 @@ function practiceHistory(box, h, kept, id) {
     gaps.map(([k, g]) => k + ": " + g.count + " steps, the first is step " + g.first_round).join("\n")));
   if (h.layers) practiceLayers(box, h, kept, id);
 }
-function practiceTraining(t, id) {
+// One chosen record from the server, which checks it first; without one, `error` says why.
+async function practiceFetch(kind, experiment, name) {
+  const res = await fetch("/api/o2/practice/" + kind + "/" + encodeURIComponent(experiment) + "/" + encodeURIComponent(name), {cache: "no-store"});
+  const d = JSON.parse(await res.text());
+  return d.record ? d : {error: d.error || "reply " + res.status};
+}
+function practiceTraining(t, id, x, name) {
   const box = el("div");
   if (!t.families.length) {
     box.appendChild(el("p", "note", "The four families: " + PRACTICE_NONE + ": " + t.reason));
@@ -3897,6 +3903,7 @@ function practiceTraining(t, id) {
   const val = (f, name) => { const m = one(f, name); return m && m.status === "recorded" ? m.value : null; };
   const err = (f, name) => num(f, name) + (val(f, name) !== null && val(f, "used_rounds") === null ? " (its last step)" : "");
   const keptAt = f => practiceFull(f) ? practiceKept(practiceFull(f), val(f, "used_rounds")) : null;
+  const win = practiceRequest(x, name.slice(8)).winner || {};
   const all = f => val(f, "rounds_run") || f.curve.of || "a number that is not recorded";
   box.appendChild(el("h4", null, "The four families side by side"));
   box.appendChild(table(["what"].concat(t.families.map(f => f.family + (f.family === t.winner ? " (best score)" : ""))), [
@@ -3907,17 +3914,22 @@ function practiceTraining(t, id) {
     ["training error of the kept model", ...t.families.map(f => err(f, "final_train_loss"))],
     ["validation error of the kept model", ...t.families.map(f => err(f, "final_val_loss"))],
     ["overfit gap (validation minus training)", ...t.families.map(f => err(f, "overfit_gap"))],
-    ["fit score (R squared)", ...t.families.map(f => num(f, "sidecar.r2"))],
+    ["fit score (R squared)", ...t.families.map(f => val(f, "sidecar.r2") === null && win.family === f.family && practiceNum(win.r2) || num(f, "sidecar.r2"))],
     ["Chapter 14's verdict", ...t.families.map(f => {
       const d = one(f, "chapter14_diagnosis");
       if (!d || d.status !== "recorded") return num(f, "chapter14_diagnosis");
       return d.value.severity + (d.value.issues.length ? ": " + d.value.issues.join("; ") : "");
     })],
+    ["Chapter 14's later verdict, not known during the training", ...t.families.map(f => {
+      const v = x.story ? x.story.verdicts[f.report.value] : null;
+      return !v ? PRACTICE_NONE + (x.story ? "" : " at this import") : v.missing.length ? practiceMissing(v) :
+        v.verdict + (v.issues.length ? ": " + v.issues.join("; ") : "") + " (made " + practiceTime(v.at) + " UTC)";
+    })],
     ["the family's own record", ...t.families.map(f => f.sidecar.status === "recorded" ? "recorded" : practiceText(f.sidecar))],
     ["model file", ...t.families.map(f => f.checkpoint.status === "recorded" ? "recorded" : practiceText(f.checkpoint))],
   ]));
   box.appendChild(el("p", "note", "The neural net's errors are on a standardized target, the trees' on the raw one: compare errors and gaps within a family, " +
-    "scores across them. The verdict is the one the training wrote itself."));
+    "scores across them. The first verdict is the one the training wrote itself; the later one was made by another check, at the time beside it."));
   const late = t.families.filter(f => val(f, "final_train_loss") !== null && val(f, "used_rounds") === null);
   if (late.length) box.appendChild(el("p", "note", late.some(f => keptAt(f) !== null) ?
     "\"its last step\": this is the error of the last step. The row \"steps kept\" names the step that the model kept, where the record says it." :
@@ -3933,13 +3945,28 @@ function practiceTraining(t, id) {
     if (h) {                                 // drawn when the fold is opened, not before
       const hold = el("div", "practice-history");
       d.appendChild(hold);
-      d.addEventListener("toggle", () => { if (d.open && !hold.children.length) part(hold, [], "full recording", () => practiceHistory(hold, h, keptAt(f), d.id)); });
+      d.addEventListener("toggle", async () => {
+        if (!d.open || hold.children.length) return;                    // asked for once
+        hold.appendChild(el("p", "note", "Loading."));
+        let got;
+        try { got = await practiceFetch(name.split("-")[0], x.id, name); } catch (e) { got = {error: "the record could not be loaded"}; }
+        const whole = got.record && got.record.training.families.find(q => q.family === f.family);
+        hold.textContent = "";
+        if (!whole) hold.appendChild(el("p", "note", "The full recording is not shown. Reason: " + got.error));
+        else part(hold, [], "full recording", () => practiceHistory(hold, practiceFull(whole), keptAt(f), d.id));
+      });
     } else if (f.training_history) d.appendChild(el("p", "note", "The full recording is not shown (" + f.training_history.status + "). Reason: " + f.training_history.reason));
     else if (some && f.report.status === "recorded") d.appendChild(el("p", "note", "The record holds no full recording of this family."));
     if (!h) ["train_loss", "val_loss"].forEach(n => {
       const m = one(f, n);
       d.appendChild(el("h4", null, O2_MEASUREMENT_LABELS[n] + " (" + practiceCurveWords(f.curve) + ")"));
       d.appendChild(m && m.status === "recorded" ? o2MeasurementSvg(m, 420, 110) : el("p", "note", num(f, n)));
+    });
+    const own = !h && name === "first" && x.story && x.story.curves[f.family];
+    if (own && own.missing.length) d.appendChild(el("p", "note", "All rounds from the family's own files: " + practiceMissing(own)));
+    else if (own) [["learn", "Training error"], ["test", "Validation error"]].forEach(([k, w]) => {
+      d.appendChild(el("h4", null, w + ", all " + own.rounds + " rounds (square root, RMSE, as the family wrote it)"));
+      d.appendChild(practiceCurve(own[k], own[k].map((_, i) => i), val(f, "used_rounds") === null ? null : val(f, "used_rounds") - 1, 420, 110));
     });
     const kept = val(f, "used_rounds"), steps = ((one(f, "train_loss") || {}).points || []).map(p => p.step);
     const later = h || kept === null ? [] : steps.filter(s => s >= kept);
@@ -3968,6 +3995,14 @@ function practiceRetrains(x) {
     box.appendChild(table(["retrain", "after draw", "request", "WATCHER's decision", "hits, pool of 20", "hits, pool of 100", "hits, pool of 300",
       "result", "reason"], x.retrains.map((r, i) => [i + 1, na(r.draw) + (at(r.id).after_draw ? " (draw " + at(r.id).after_draw + ")" : ""),
       r.request || PRACTICE_NONE, r.decision + ", by " + r.decided_by, pair(r.hits["20"]), pair(r.hits["100"]), pair(r.hits["300"]), r.answer, r.reason])));
+    const drawn = d => Array.isArray(d) ? d.join(" ") : PRACTICE_NONE, none = x.story ? PRACTICE_NONE : PRACTICE_NONE + " at this import";
+    box.appendChild(table(["retrain", "trigger", "approved (UTC)", "ended (UTC)", "draws judged", "draws the new model was made with", "draws the live model was made with",
+      "winner", "R squared of the winner", "settings of the winner"], x.retrains.map((r, i) => {
+      const q = practiceRequest(x, r.id), m = q.made_with || {}, w = q.winner;
+      return [i + 1, r.trigger || PRACTICE_NONE, practiceTime(r.decided_at), practiceTime(r.ended_at), r.judged ? r.judged + ", " + drawn(r.judged_from) + " to " + drawn(r.judged_to) : PRACTICE_NONE,
+        practiceNum(m.new) || none, practiceNum(m.live) || none, r.training.winner || PRACTICE_NONE, w ? practiceNum(w.r2) || none : none, w ? practiceSettings(w.settings) : none];
+    })));
+    x.retrains.forEach((r, i) => { const q = practiceRequest(x, r.id); if (q.missing && q.missing.length) box.appendChild(el("p", "note", "Retrain " + (i + 1) + ": " + practiceMissing(q))); });
     box.appendChild(el("p", "note", "Hits: the new model and the live one over the same judged draws. The pool sizes are never added together."));
   } else box.appendChild(el("p", "note", "No finished retrain has been imported."));
   (p.refused_requests || []).forEach(q => box.appendChild(el("p", "note", "Requests refused before any training: " + q.count + " (" +
@@ -4109,9 +4144,8 @@ function practiceChoice(box, id, words, options, kind, x, draw) {
     out.textContent = "";
     out.appendChild(el("p", "note", "Loading."));
     try {
-      const res = await fetch("/api/o2/practice/" + kind + "/" + encodeURIComponent(x.id) + "/" + encodeURIComponent(sel.value), {cache: "no-store"});
-      const d = JSON.parse(await res.text());
-      node = d.record ? draw(d) : el("p", "note", "Not shown: " + (d.error || "reply " + res.status));
+      const d = await practiceFetch(kind, x.id, sel.value);
+      node = d.record ? draw(d) : el("p", "note", "Not shown: " + d.error);
     } catch (e) {
       node = el("p", "note", "This record could not be loaded or drawn.");
     }
@@ -4238,18 +4272,127 @@ function practiceAttribution(x) {
     draws.length + " of " + all.length + " cycles") + " (pool for " + (draws.length > 3 ? draws[0] + " as the first, " + draws[draws.length - 1] + " as the last" : draws.join(", ")) + "): " + reason + ".")));
   return box;
 }
+// ---- l234a: the run's story (story.json): the cycles in their order, the requests, the searches. Nothing here is calculated but counts.
+const practiceTime = t => t ? String(t).replace(/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)(\.\d+)?(Z|\+00:00)$/, "$1 $2") : PRACTICE_NONE;
+const practiceMissing = e => PRACTICE_NONE + ": " + e.missing.join("; ");
+const practiceSettings = s => Object.entries(s).map(([k, v]) => k + " " + (practiceNum(v) || String(v))).join(", ");
+const practiceRequest = (x, id) => Object.values((x.story || {}).requests || {}).find(q => q.retrain === id) || {};
+const practiceWord = w => String(w === null || w === undefined ? PRACTICE_NONE : w).replace(/_/g, " ").toLowerCase();
+const practiceProgram = p => p === "grade" ? "Chapter 13's check" : p === "vote_harness" ? "the count of a model's hits" : "Step " + p;
+const PRACTICE_SWITCH = {CLONE: "a working copy was made", CHECK: "the new model was compared with the live one", COPIES: "the new model's files were laid ready",
+  PROMOTING: "the switch began", PROMOTED: "the new model is live", REFUSED: "the new model was refused", REMOVED: "the working copy was removed", STEP6: "Step 6 ended"};
+function practiceCycles(x) {
+  const s = x.story, asked = {};
+  Object.values(s.requests).forEach(q => { const id = q.cycle || "no cycle named"; (asked[id] = asked[id] || []).push(q); });
+  return Array.from(new Set(Object.keys(s.cycles).concat(Object.keys(asked)))).sort().map(id => {
+    const c = s.cycles[id] || {missing: ["the folder of this cycle was not there at the import"]}, requests = asked[id] || [];
+    const n = x.retrains.findIndex(r => r.id === id || requests.some(q => q.retrain === r.id));
+    const plain = !c.missing.length && !requests.length && n < 0 && c.state === "COMPLETE" && c.reason === "sealed" && c.c13.answer === "no_action_needed" &&
+      c.programs.every(p => p[1] && p[2] && p[3] === 0);
+    return {id, c, requests, n, plain, draw: practiceDraw(c.draw || (requests[0] || {}).draw)};
+  });
+}
+function practiceDay(k, x) {
+  const c = k.c, rows = [], add = (t, what, shown) => { if (t) rows.push([t, shown || practiceTime(t), what]); };
+  const ran = (list, who) => (list || []).forEach(p => add(p[1] || c.started || c.ended, (who || "") + practiceProgram(p[0]) + (p[3] === "not started" ? " could not be started" : " ran" + (p[2] ? " until " + practiceTime(p[2]) : "; its end is " + PRACTICE_NONE) + (p[3] ? ", exit code " + p[3] : ""))));
+  add(c.started, "The cycle began. Draw " + k.draw + ", its sealed pool: " + practiceWord(c.grade));
+  ran(c.programs);
+  if (c.c13) add(c.c13.at, "Chapter 13: " + practiceWord(c.c13.answer) + (c.c13.trigger ? ", " + practiceWord(c.c13.trigger) : "") + (c.c13.why ? ". " + c.c13.why : ""));
+  k.requests.forEach(q => {
+    add(q.requested, "Request " + q.request + ": " + practiceWord(q.trigger) + (q.why ? ". " + q.why : ""));
+    add(q.decided, "WATCHER: " + q.decision + " (" + q.reason + ")");
+    ran(q.programs, "For the retrain: ");
+    if ((q.switch || []).length) add(q.ended, "The switch, step by step: " + q.switch.map(e => PRACTICE_SWITCH[e] || e).join("; "), "its journal holds no times");
+    add(q.ended, "The retrain ended: " + q.result);
+  });
+  add(c.ended, "The cycle ended: " + practiceWord(c.state) + ", " + c.reason + (c.pool_for ? ". Next draw: " + practiceDraw(c.pool_for) : ""));
+  const box = el("details"), what = [k.n >= 0 ? "retrain " + (k.n + 1) + " (" + x.retrains[k.n].answer + ")" : null, c.c13 ? "Chapter 13: " + practiceWord(c.c13.answer) : null]
+    .concat(k.requests.filter(q => q.decision !== "approved").map(q => "request " + q.decision + " (" + q.reason + ")"),
+      c.state && c.state !== "COMPLETE" ? ["the cycle ended: " + practiceWord(c.state)] : [],
+      (c.programs || []).concat(...k.requests.map(q => q.programs || [])).some(p => p[3] !== 0) ? ["a program did not end as usual"] : [], c.missing.length ? ["something is " + PRACTICE_NONE] : []);
+  box.appendChild(el("summary", null, "Draw " + k.draw + ": " + what.filter(Boolean).join("; ")));
+  rows.sort((a, b) => Date.parse(a[0]) - Date.parse(b[0]));
+  if (rows.length) box.appendChild(table(["time (UTC)", "what happened"], rows.map(r => r.slice(1))));
+  [c].concat(k.requests).filter(e => e.missing.length).forEach(e => box.appendChild(el("p", "note", practiceMissing(e))));
+  return box;
+}
+function practiceAnswers(cycles) {
+  const count = new Map();
+  cycles.forEach(k => { const a = k.c.c13 ? practiceWord(k.c.c13.answer) : PRACTICE_NONE; count.set(a, (count.get(a) || 0) + 1); });
+  return "Chapter 13's answers in " + cycles.length + " cycles: " + Array.from(count, ([a, n]) => a + " " + n).join(", ") + ".";
+}
+function practiceTimeline(x) {
+  const box = el("div"), cycles = practiceCycles(x), odd = cycles.filter(k => !k.plain), rest = cycles.filter(k => k.plain);
+  if (!cycles.length) { box.appendChild(el("p", "note", PRACTICE_NONE + ": this run has no cycle yet")); return box; }
+  box.appendChild(el("p", null, practiceAnswers(cycles)));
+  odd.forEach(k => { const d = practiceDay(k, x); if (k.n >= 0 || odd.length <= 20) d.setAttribute("open", ""); box.appendChild(d); });
+  const d = el("details"), hold = el("div");
+  d.appendChild(el("summary", null, "The other " + rest.length + " cycles: Chapter 13 saw no need to act, and the next pool was sealed"));
+  d.appendChild(hold);
+  d.addEventListener("toggle", () => { if (d.open && !hold.children.length) hold.appendChild(table(["draw", "sealed pool", "began (UTC)", "ended (UTC)", "Chapter 13's reason", "programs"],
+    rest.map(k => [k.draw, practiceWord(k.c.grade), practiceTime(k.c.started), practiceTime(k.c.ended), k.c.c13.why || PRACTICE_NONE,
+      k.c.programs.map(p => practiceProgram(p[0]) + " " + practiceTime(p[1]).slice(11) + " to " + practiceTime(p[2]).slice(11)).join(", ")]))); });
+  if (rest.length) box.appendChild(d);
+  return box;
+}
+function practiceChecks(x) {
+  const box = el("div"), cycles = practiceCycles(x), named = cycles.filter(k => !k.c.c13 || k.c.c13.answer !== "no_action_needed");
+  box.appendChild(el("p", null, practiceAnswers(cycles)));
+  if (named.length) box.appendChild(table(["draw", "time (UTC)", "answer", "trigger", "reason"], named.map(k => { const a = k.c.c13 || {};
+    return [k.draw, practiceTime(a.at), practiceWord(a.answer), practiceWord(a.trigger), a.why || (k.c.missing.length ? practiceMissing(k.c) : PRACTICE_NONE)]; })));
+  return box;
+}
+function practiceSearches(x) {
+  const box = el("div", "practice-layers");
+  Object.entries(x.story.searches).map(([file, q]) => [q.step || file, q]).sort((a, b) => a[0].localeCompare(b[0], "en")).forEach(([step, q]) => {
+    const card = el("div", "o2-series-card"), b = q.best;
+    card.appendChild(el("h4", null, step));
+    box.appendChild(card);
+    if (q.missing.length) { card.appendChild(el("p", "note", practiceMissing(q))); return; }
+    card.appendChild(el("p", null, "Trials: " + q.trials + (q.ended === q.trials ? "" : ", with a value " + q.ended) + ". " + (b ? "Best value (the " + q.goal + "): " + practiceNum(b.value, 6) + ", trial " + b.trial + "." : "No trial has a value.")));
+    if (!b) return;
+    card.appendChild(el("p", "note", "Its settings: " + practiceSettings(b.settings)));
+    card.appendChild(practiceCurve(q.values.map(v => v[1]), q.values.map(v => v[0]), b.trial, 300, 90));
+  });
+  return box;
+}
+function practiceStory(x) {
+  const box = el("div"), none = PRACTICE_NONE + " at this import; import the run again";
+  box.appendChild(el("h3", null, "The run's story: what was decided, when and why"));
+  box.appendChild(x.story ? practiceTimeline(x) : el("p", "note", none));
+  box.appendChild(el("h3", null, "What the searches before the first training tried"));
+  if (x.story) box.appendChild(el("p", "note", "One point is one trial, numbered from 0; the dashed line marks the best one. Each search has its own scale and its own measure."));
+  box.appendChild(x.story ? practiceSearches(x) : el("p", "note", none));
+  return box;
+}
+// The front page: the event timeline and Chapter 13 show the practice runs' records, once there are some; until then they stay as they are.
+async function practiceFront(d) {
+  const runs = (d.experiments || []).filter(x => x.story && Object.keys(x.story.cycles).length);
+  for (const [card, panels, lists] of runs.length ? await Promise.all(cardLoads) : []) panels.forEach((node, i) => {
+    const draw = {event_timeline: practiceTimeline, ch13_cycle_history: practiceChecks}[node.dataset.panel], extra = [];
+    if (!draw) return;
+    node.textContent = "";
+    runs.forEach(x => {
+      node.appendChild(el("h2", null, (draw === practiceChecks ? "Chapter 13: " : "Event timeline: ") + ((x.progress || {}).label || x.id) + ": synthetic practice draws"));
+      part(node, extra, "practice run", () => node.appendChild(draw(x)));
+    });
+    lists[i] = extra.length ? extra : ["ok"];
+    card.querySelector(".card-synthetic").textContent = "PRACTICE RUN";      // the page says: a card marked SYNTHETIC is invented
+    cardState(card, lists);
+  });
+}
 async function initPractice() {
   const host = document.getElementById("practice-root");
-  if (!host) return;
   let d;
   try {
     const r = await fetch("/api/o2/practice", {cache: "no-store"});
     if (!r.ok) throw new Error("reply " + r.status);
     d = JSON.parse(await r.text());
   } catch (e) {
-    host.appendChild(el("p", "note", "The practice records could not be loaded."));
+    if (host) host.appendChild(el("p", "note", "The practice records could not be loaded."));
     return;
   }
+  if (!host) return practiceFront(d);
   if (d.error) host.appendChild(el("p", "note", d.error));
   const extra = [];
   (d.experiments || []).forEach(x => {
@@ -4262,17 +4405,18 @@ async function initPractice() {
     sec.appendChild(el("p", "note", PRACTICE_LIMITATION));
     (p.left_out || []).forEach(l => sec.appendChild(el("p", "note", "Not shown: " + l.what + ". " + l.reason)));
     part(sec, extra, "retrains", () => sec.appendChild(practiceRetrains(x)));
+    part(sec, extra, "story", () => sec.appendChild(practiceStory(x)));
     part(sec, extra, "pools", () => sec.appendChild(practicePools(x)));
     part(sec, extra, "map", () => sec.appendChild(practiceDraws(x)));
     part(sec, extra, "neural nets", () => sec.appendChild(practiceNets(x)));
     part(sec, extra, "attribution", () => sec.appendChild(practiceAttribution(x)));
     sec.appendChild(el("h3", null, "First training"));
-    if (x.first) part(sec, extra, "first training", () => sec.appendChild(practiceTraining(x.first.training, x.id + "-first")));
+    if (x.first) part(sec, extra, "first training", () => sec.appendChild(practiceTraining(x.first.training, x.id + "-first", x, "first")));
     else sec.appendChild(el("p", "note", PRACTICE_NONE + ": see the reason above"));
     x.retrains.forEach((r, i) => {
       const t = el("details");
       t.appendChild(el("summary", null, "Training of retrain " + (i + 1) + " (" + r.answer + ")"));
-      part(t, extra, "retrain " + (i + 1), () => t.appendChild(practiceTraining(r.training, x.id + "-retrain-" + r.id)));
+      part(t, extra, "retrain " + (i + 1), () => t.appendChild(practiceTraining(r.training, x.id + "-retrain-" + r.id, x, "retrain-" + r.id)));
       sec.appendChild(t);
     });
     const names = [x.first && "first training"].concat(x.retrains.map((r, i) => "retrain " + (i + 1))).filter(Boolean);

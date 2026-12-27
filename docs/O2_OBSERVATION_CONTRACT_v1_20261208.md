@@ -134,8 +134,16 @@ the folder `practice/`; `schema_version`, contract version, pinned manifest and 
 - `practice/<experiment>/net-first.json`, `net-retrain-<id>.json` (l209a): layers and weight statistics (contract v1.3 blocks) of
   that training's neural net, from the model file whose sum the training's record names.
 - `GET /api/o2/practice` returns the trainings and the counts; `GET /api/o2/practice/<kind>/<experiment>/<name>` one chosen
-  record, kind `attribution`, `draw` or `net`. The page is `/training`. The production side stays totals only.
+  record, kind `attribution`, `draw`, `net`, `first` or `retrain`. The page is `/training`. The production side stays totals only.
 - `training_history` of a family (l232a): where the training ran with the full recording, the page draws every held round of that
   family in its fold, and for the neural net each layer's figures and weight histograms, one choice at a time. A step without a
   finite value stays open and is named; what was left out or refused stands there with its reason. A training without it keeps the
   last ten rounds and says so. The page calculates no figure; it places the 32 counts between the recorded smallest and largest value.
+  `GET /api/o2/practice` carries of it only what the closed fold says; the fold asks for the whole training when it is opened (l234a).
+- `practice/<experiment>/story.json` (l234a), the run's story, from the run's finished files: `cycles` (each cycle's draw, decision,
+  child programs with start and end, Chapter 13's answer from the cycle's own `c13_result.json`), `requests` (each request with
+  WATCHER's decision and, once its retrain is final, that retrain's programs, the steps of the switch, how many draws each model was
+  made with, and the winner's R squared and settings), `verdicts` (Chapter 14's verdict made after the run, by the sum of the report
+  it judges, with its own time; never shown as known during the training). Every entry has a list `missing`: what is not there, and
+  why. The file is new at every import, but an entry with nothing missing stays as first imported, with the sums of its sources.
+  A run imported before has none; the page says "not recorded at this import".

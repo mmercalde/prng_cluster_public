@@ -643,9 +643,11 @@ O2_RECEIPT_MAX_BYTES = 64 * 1024
 O2_MAX_FILES = 5000
 PRACTICE = "practice"                    # l191a: finished records of practice runs (ingest/import_practice.py)
 PRACTICE_SCHEMA = "o2.practice.v1"
-PRACTICE_KINDS = ("first", "retrain", "progress")
+PRACTICE_KINDS = ("first", "retrain", "progress", "story")
 # One record per cycle (l207a), released draw and training (l209a), read and checked when it is chosen: the key that names it.
 PRACTICE_CHOSEN = {"attribution": "cycle", "draw": "name", "net": "name"}
+PRACTICE_TRAININGS = ("first", "retrain")   # l234a: also asked for whole, when the fold with the training's history is opened
+HISTORY_CLOSED = ("status", "reason", "source", "states", "every_round", "rounds_run", "rounds_recorded", "rounds_limit", "round_stride")
 O2_HISTORICAL_FRESHNESS = "historical - an immutable completed record; freshness applies only to live channels"
 
 
@@ -958,14 +960,15 @@ def practice_record(kind, experiment, name):
         if not O2_CACHE_DIR:
             raise Unreadable("no records imported")
         sha = {path: sha for sha, path in _practice_list()[0]}.get(rel)
-        if kind not in PRACTICE_CHOSEN or sha is None:
+        if kind not in PRACTICE_CHOSEN and not (kind in PRACTICE_TRAININGS and name.split("-")[0] == kind) or sha is None:
             return 404, {"error": "no %s record of this name was imported" % kind, "states": [NOT_AVAILABLE]}
         data = _practice_read(rel, o2v.RECORD_MAX_BYTES)
         if hashlib.sha256(data).hexdigest() != sha:
             raise Unreadable("%s does not match its fingerprint" % rel)
         rec = _o2_strict_json(data, rel)
         if not (isinstance(rec, dict) and rec.get("schema") == PRACTICE_SCHEMA and rec.get("class") == "synthetic" and
-                (rec.get("kind"), rec.get("experiment"), rec.get(PRACTICE_CHOSEN[kind])) == (kind, experiment, name)):
+                (rec.get("kind"), rec.get("experiment"), rec.get(PRACTICE_CHOSEN[kind]) if kind in PRACTICE_CHOSEN else
+                 "retrain-%s" % rec.get("id") if kind == "retrain" else kind) == (kind, experiment, name)):
             raise Unreadable("%s is not the %s record of this name" % (rel, kind))
         more = {"landscape": _practice_landscape(rec)} if kind == "draw" else {}
     except Unreadable as exc:
@@ -1008,13 +1011,18 @@ def practice_view():
                 raise Unreadable("%s is not a practice record of this experiment" % rel)
             if rec["kind"] == "progress":
                 _practice_pools(rec)
+            if rec["kind"] == "story":                                  # the page shows no source; the list keeps them
+                rec["sources"] = len(rec["sources"])
+            for f in rec["training"]["families"] if rec["kind"] in PRACTICE_TRAININGS else ():
+                if f.get("training_history"):                           # the page asks for the rest when the fold is opened
+                    f["training_history"] = {k: v for k, v in f["training_history"].items() if k in HISTORY_CLOSED}
         except (Unreadable, OSError) as exc:
             out["excluded"].append({"path": rel, "reason": str(exc)})
             continue
         except (KeyError, TypeError, AttributeError, ValueError) as exc:
             out["excluded"].append({"path": rel, "reason": "damaged: %s: %s" % (type(exc).__name__, exc)})
             continue
-        exp = by_exp.setdefault(rec["experiment"], {"id": rec["experiment"], "first": None, "progress": None, "retrains": []})
+        exp = by_exp.setdefault(rec["experiment"], {"id": rec["experiment"], "first": None, "progress": None, "story": None, "retrains": []})
         if rec["kind"] == "retrain":
             exp["retrains"].append(rec)
         else:

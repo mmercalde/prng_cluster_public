@@ -130,6 +130,14 @@ class Base(unittest.TestCase):
                           hashlib.sha256(open(p, "rb").read()).hexdigest() if os.path.isfile(p) else sorted(os.listdir(p)))
         return out
 
+    HISTORY = "/api/o2/practice/first/made_up/first"
+
+    def histories(self, name):
+        with open(os.path.join(self.out, "practice", "made_up", name), "rb") as fh:
+            data = fh.read()
+        self.assertLessEqual(len(data), ip.o2v.RECORD_MAX_BYTES)
+        return {f["family"]: f.get("training_history") for f in json.loads(data)["training"]["families"]}
+
 
 class Import(Base):
     def test_a_repeated_import_adds_the_new_retrain_and_leaves_the_earlier_bytes(self):
@@ -202,12 +210,6 @@ class Import(Base):
                 curves.tree_rounds({"rounds": range(20), "train": [0.5] * 20, "val": [0.6] * 20, "rounds_run": 20, "stride": 1})
                 block = curves.block()
             self.put("%s/%s_diagnostics.json" % (folder, f), report(f, training_curves=block))
-
-    def histories(self, name):
-        with open(os.path.join(self.out, "practice", "made_up", name), "rb") as fh:
-            data = fh.read()
-        self.assertLessEqual(len(data), ip.o2v.RECORD_MAX_BYTES)
-        return {f["family"]: f.get("training_history") for f in json.loads(data)["training"]["families"]}
 
     def test_the_full_history_is_in_both_records(self):
         """X-B128C-CURVES R1 Q1: the first training and the retrain."""
@@ -488,7 +490,8 @@ class FullHistory(Base):
                 body["training_summary"].update(used_rounds=20, rounds_run=30)
             self.put("learn/%s_diagnostics.json" % f, body)
         self.run_import()
-        return {f["family"]: f.get("training_history") for f in self.view()["first"]["training"]["families"]}
+        self.view()
+        return self.histories("first.json")
 
     def fold(self, family):
         return "practice-family-made_up-first-" + family
@@ -496,7 +499,9 @@ class FullHistory(Base):
     def shown(self, *actions):
         """The page after the import, and after each action: the fold's HTML by the action's name."""
         body = json.dumps(serve._non_finite_to_none(serve.practice_view(), "", set()))
-        return tv._run_node_app("training.html", {"/api/o2/practice": {"status": 200, "body": body}}, list(actions))
+        code, first = serve.practice_record("first", "made_up", "first")
+        return tv._run_node_app("training.html", {"/api/o2/practice": {"status": 200, "body": body}, self.HISTORY: {
+            "status": code, "body": json.dumps(first)}}, list(actions))
 
     def opened(self, family):
         return {"type": "open", "id": self.fold(family), "name": family}

@@ -10,6 +10,8 @@ card, is one process at the lowest priority. Writes only <build>/practice/ (buil
   <experiment>/draw-<date>-<session>.json   one released draw (l209a): its sealed pools, the raw scores saved with it, the drawn number and,
                                    made with --rankings, the ranking of all numbers, kept only if it begins with the sealed pools
   <experiment>/net-<training>.json the layers and weight statistics of one training's neural net (l209a)
+  <experiment>/story.json          the run's story (l234a): each cycle with its programs and Chapter 13's answer, each request with WATCHER's decision and the
+                                   retrain it led to, Chapter 14's later verdicts, the searches; it grows, and a part that is whole stays as it is
   <experiment>/progress.json       the counts so far, for each cycle whether it has such a record and if not why, the pool grades, and what was left out, by name and reason
   SOURCES_SHA256SUMS.txt           the sha256 list of the source files, made at the import (the old list stays as it is)
   SHA256SUMS                       the fingerprints of all files above
@@ -31,8 +33,10 @@ import io
 import json
 import os
 import re
+import sqlite3
 import sys
 import tempfile
+import urllib.parse
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -839,6 +843,233 @@ def net_record(src, name, body):
             "source_identity": {"checkpoint_file": os.path.basename(path)}, "sources": src.take()}
 
 
+# ------------------------------------------------------------------------------------------------- the run's story (l234a)
+# Every part is one entry with the list "missing": what of it is not there and why. An entry without one is whole and stays.
+
+SEARCHES = [("window_opt_", "Step 1"), ("scorer_meta_opt_", "Step 2")] + [("step5_%s_" % f, "Step 5, %s" % f) for f in o2v.FAMILIES]
+
+
+def plain(text):
+    """A record's sentence without the folders of the machine: only the last name of a path stays."""
+    return None if text is None else re.sub(r"(?<![\w.])/(?:[^\s/:'\"]+/)+", "", str(text))
+
+
+def programs(rows):
+    """[[program, started, ended, exit code]] of a journal of child programs, in the order they were begun. Without a line that it
+    started, the time is that of the intent; one that could not be started has "not started" for its exit code."""
+    out = collections.OrderedDict()
+    for r in rows:
+        p = out.setdefault(str(r.get("key")), [None, None, None, None])
+        p[0] = str(r["step"]) if r.get("step") is not None else p[0]
+        if r.get("event") in ("intent", "started", "ended", "launch_failed"):
+            p[1 if r["event"] in ("intent", "started") else 2] = r.get("time_utc")
+            p[3] = "not started" if r["event"] == "launch_failed" else r.get("rc", p[3])
+    return list(out.values())
+
+
+def story_cycle(src, folder):
+    """One cycle, from its own files. One that has not ended gives its draw and its start only."""
+    cycle, out = os.path.basename(folder), {"missing": []}
+    day = lambda d: "%s:%s" % (d["date"], d["session"]) if x5._as_dict(d).get("date") else None  # noqa: E731
+
+    def get(name, key="cycle_id"):
+        try:
+            body = src.json("%s/%s.json" % (folder, name))
+            if body.get(key) != cycle:
+                raise LeftOut("%s.json is not of this cycle" % name)
+            return body
+        except LeftOut as exc:
+            out["missing"].append(str(exc))
+            return {}
+    ctx = get("context")
+    out.update(draw=day(ctx.get("graded_draw")), pool_for=day(ctx.get("target_draw")), started=ctx.get("started_utc"))
+    if not src.there(glob.escape(folder), "cycle.json"):
+        out["missing"].append("the cycle has not ended (as of this import)")
+        return out
+    end, dec, c13 = get("cycle"), get("decision"), get("c13_result", "loop_cycle_id")
+    if c13 and dec and src.used[folder + "/c13_result.json"]["sha256"] != dec.get("c13_result_sha256"):
+        out["missing"].append("c13_result.json is not the file that the cycle's decision names")
+        c13 = {}
+    result = x5._as_dict(c13.get("result"))
+    trigger = x5._as_dict(x5._as_dict(result.get("steps")).get("triggers"))
+    out.update(ended=end.get("time_utc"), state=end.get("state"), reason=plain(end.get("reason")),
+               grade=x5._as_dict(end.get("due_grade")).get("state"), steps=dec.get("steps"), origin=dec.get("origin"),
+               c13=c13 and {"answer": c13.get("outcome"), "at": result.get("started_at"), "trigger": trigger.get("trigger_type"),
+                            "why": plain(c13.get("error") or trigger.get("reasoning") or trigger.get("reason"))})
+    try:
+        out["programs"] = programs(src.lines(folder + "/children.jsonl", growing=True))
+    except LeftOut as exc:
+        out["missing"].append(str(exc))
+    return out
+
+
+def story_request(src, ws, row, final):
+    """One request with WATCHER's decision and, once its retrain is final, that retrain's own facts."""
+    ev, launch, out = x5._as_dict(row.get("evidence")), x5._as_dict(row.get("launch")), {"missing": []}
+    rid, check, store = str(row.get("approval_id")), x5._as_dict(launch.get("check")), "%s/%s/" % (ws, STORE)
+    out.update(cycle=ev.get("cycle_id"), draw=ev.get("draw_id"), request=row.get("request_id"), trigger=row.get("trigger_type"),
+               decision=row.get("outcome"), reason=plain(row.get("reason")), by=row.get("approver"), decided=row.get("time_utc"),
+               approved=row.get("approved_at"), retrain=rid if launch else None)
+
+    def get(read, rel, sha=None):
+        try:
+            body = read(rel)
+            if sha and src.used[rel]["sha256"] != sha:
+                raise LeftOut("%s is not the file that WATCHER's record names" % rel)
+            return body
+        except LeftOut as exc:
+            out["missing"].append(str(exc))
+            return {}
+    req = get(src.json, store + "requests/" + os.path.basename(str(row.get("request_path"))), row.get("request_sha256"))
+    out.update(requested=req.get("created_at"), why=plain(x5._as_dict(req.get("evaluation")).get("reasoning")))
+    if row.get("outcome") == "pending":
+        out["missing"].append("WATCHER has not decided yet (as of this import)")
+    if launch and not final:
+        out["missing"].append("its retrain is still open (as of this import)")
+    if not launch or not final:
+        return out
+    out.update(result=launch.get("outcome"), ended=launch.get("time_utc"), judged=[check.get("first_held_back"), check.get("last_held_back")],
+               made_with={who: x5._as_dict(check.get(who + "_model")).get("made_with_draws") for who in ("new", "live")},
+               programs=programs(get(src.lines, "%schildren-%s.jsonl" % (store, rid))),
+               switch=[str(r.get("event")) for r in get(src.lines, "%sswap-%s.jsonl" % (store, rid))])
+    found = src.there(ws, "loop_runs", "*", "swap-" + glob.escape(rid), "best_model.meta.json")
+    if len(found) != 1:
+        out["missing"].append("the winner's own record: %d copies of it are here (a run keeps one of a model that went in)" % len(found))
+        return out
+    meta, model = get(src.json, found[0]), x5._as_dict(x5._as_dict(check.get("new_model")).get("files")).get("model")
+    if meta and not (model and x5._as_dict(meta.get("step5_identity")).get("checkpoint_sha256") == model):
+        out["missing"].append("%s is not the record of the model file that WATCHER's record names" % found[0])     # its own sum
+    elif meta:                                      # differs from the one WATCHER saw: the loop wrote the new folder into it
+        out["winner"] = {"family": meta.get("model_type"), "r2": x5._as_dict(meta.get("training_metrics")).get("r2"),
+                         "settings": x5._as_dict(meta.get("hyperparameters"))}
+    return out
+
+
+def story_verdict(src, sha):
+    """What the check after the run (training_health_check.py, chapter14_verdicts.json) says of one report, found by its sum."""
+    doc = src.json("chapter14_verdicts.json")
+    if not str(doc.get("schema")).startswith("ch14_regrade/"):
+        raise LeftOut("chapter14_verdicts.json is not a list of later verdicts")
+    row = next((r for r in doc["rows"] if r.get("sha256") == sha), None)
+    if not row:
+        raise LeftOut("chapter14_verdicts.json does not name this report")
+    return {"missing": [], "verdict": row["fixed"], "issues": [plain(t) for t in row.get("fixed_issues") or ()], "at": doc["generated_at"]}
+
+
+@contextlib.contextmanager
+def opened_copy(data):
+    """A temporary copy of a finished database, for reading. sqlite never opens the database itself: an open can write files beside it."""
+    with tempfile.TemporaryDirectory(prefix="tfm_search_") as tmp:
+        path = os.path.join(tmp, "search.db")
+        with open(path, "wb") as fh:
+            fh.write(data)
+        with contextlib.closing(sqlite3.connect("file:%s?mode=ro&immutable=1" % urllib.parse.quote(path), uri=True)) as db:
+            yield db
+
+
+def story_search(src, rel, step):
+    """One finished search, read from a temporary copy of its database."""
+    if src.there(glob.escape(rel) + "-*"):
+        raise LeftOut("%s is still open: a journal lies beside it" % rel)
+    data = src.read(rel)
+    try:
+        with opened_copy(data) as db:
+            goals = [r[0] for r in db.execute("SELECT direction FROM study_directions")]
+            trials = db.execute("SELECT t.number, t.state, v.value, t.trial_id FROM trials t LEFT JOIN trial_values v ON v.trial_id = t.trial_id "
+                                "ORDER BY t.number").fetchall()
+            if len(goals) != 1 or len({t[0] for t in trials}) != len(trials):
+                raise LeftOut("%s does not hold one search with one goal" % rel)
+            if any(t[1] in ("RUNNING", "WAITING") for t in trials):
+                raise LeftOut("%s is still open: a trial has not ended" % rel)
+            ended = [t for t in trials if t[1] == "COMPLETE" and t[2] is not None]
+            best = (min if goals[0] == "MINIMIZE" else max)(ended, key=lambda t: t[2], default=None)
+            rows = db.execute("SELECT param_name, param_value, distribution_json FROM trial_params WHERE trial_id = ? ORDER BY param_id",
+                              (best[3],)).fetchall() if best else []
+    except (sqlite3.Error, OSError) as exc:
+        raise LeftOut("%s could not be read: %s" % (rel, exc))
+    sha = src.used[rel]["sha256"]
+    src.read(rel)
+    if src.used[rel]["sha256"] != sha:
+        raise LeftOut("%s changed while it was read" % rel)
+    settings = {}
+    for name, value, dist in rows:
+        d = json.loads(dist)
+        settings[name] = d["attributes"]["choices"][int(value)] if d["name"].startswith("Categorical") else int(value) if d["name"].startswith("Int") else value
+    return {"missing": [], "step": step, "goal": "smallest" if goals[0] == "MINIMIZE" else "largest", "trials": len(trials), "ended": len(ended),
+            "values": [[t[0], t[2] if t[1] == "COMPLETE" else None] for t in trials], "best": best and {"trial": best[0], "value": best[2], "settings": settings}}
+
+
+def story_curve(src, folder, family):
+    """CatBoost's own files of the first training, taken only if they are of the fit whose report the kept model has."""
+    if family["report"]["status"] != "recorded" or family["checkpoint"]["status"] != "recorded":
+        raise LeftOut("the report or the model file of this family is not recorded")
+    rel, sides = family["report"]["source"], {}
+    diag = src.json(rel)
+    if src.used[rel]["sha256"] != family["report"]["value"]:
+        raise LeftOut("%s is not the report of this training any more" % rel)
+    for side in ("learn", "test"):
+        name = "%s/%s_error.tsv" % (folder, side)
+        rows = [line.split("\t") for line in src.read(name).decode("utf-8", "replace").splitlines()]
+        try:
+            sides[side] = [float(v) for _n, v in rows[1:]]
+            if rows[0] != ["iter", "RMSE"] or [int(n) for n, _v in rows[1:]] != list(range(len(rows) - 1)):
+                raise ValueError
+        except ValueError:
+            raise LeftOut("%s is not a whole list of rounds" % name)
+    last, total = diag["round_data_sample"], diag["training_summary"]["rounds_captured"]
+    if not last or len(sides["learn"]) != total or len(sides["test"]) != total or any(
+            abs(sides[side][r["round"]] ** 2 - r[loss]) > 1e-8 * r[loss] for r in last for side, loss in (("learn", "train_loss"), ("test", "val_loss"))):
+        raise LeftOut("%s: its rounds are not those of the kept model's report" % folder)
+    return {"missing": [], "rounds": total, "compared": len(last), "learn": sides["learn"], "test": sides["test"]}
+
+
+def story(src, exp, rows, files):
+    """(story.json, lines for the terminal). A part that an earlier import has whole stays; the others are read again."""
+    ws, was = exp.get("workspace"), json.loads(files.get("story.json", b"{}"))
+    out, sources, lines, trained = {}, [], [], {n: json.loads(d) for n, d in files.items() if n == "first.json" or n.startswith("retrain-")}
+    first = trained.get("first.json")
+    near = os.path.join(os.path.dirname(exp.get("first") or ""), "")
+
+    def take(section, makers):
+        old, out[section] = x5._as_dict(was.get(section)), {}
+        for name in sorted(set(old) | set(makers)):
+            try:
+                new = makers[name]() if name in makers else {"missing": ["it is not there any more"]}
+                x5.canonical(new)
+            except (LeftOut, KeyError, TypeError, ValueError, AttributeError) as exc:
+                new = {"missing": [str(exc) if isinstance(exc, LeftOut) else "damaged: %s: %s" % (type(exc).__name__, exc)]}
+            used, part, had = src.take(), "%s/%s" % (section, name), old.get(name)
+            if had and (not had["missing"] or len(new["missing"]) > len(had["missing"]) or set(new) < set(had)):   # never fewer facts
+                if had != new and not new["missing"]:
+                    lines.append("%s/story.json: %s: kept as first imported; its source reads differently now" % (exp["id"], part))
+                new, used = had, [s for s in was["sources"] if s["part"] == part]
+            out[section][name] = new
+            sources.extend({"path": s["path"], "sha256": s["sha256"], "part": part} for s in used)
+        lines.append("%s: story: %s: %d, of them with something missing: %d" % (
+            exp["id"], section, len(out[section]), sum(bool(v["missing"]) for v in out[section].values())))
+    take("cycles", {os.path.basename(f): (lambda f=f: story_cycle(src, f)) for f in (src.there(ws, "loop_runs", "cyc_*") if ws else ())})
+    take("requests", {k: (lambda r=r: story_request(src, ws, r, "retrain-%s.json" % r.get("approval_id") in trained)) for k, r in rows.items()})
+    reports = {f["report"]["value"] for r in trained.values() for f in r["training"]["families"] if f["report"]["status"] == "recorded"}
+    take("verdicts", {sha: (lambda sha=sha: story_verdict(src, sha)) for sha in reports})
+    dbs, was["searches"] = {}, {n: v for n, v in x5._as_dict(was.get("searches")).items() if n.endswith(".db")}
+    for prefix, step in SEARCHES:
+        found = src.there(glob.escape(near + "optuna_studies"), prefix + "*.db")
+        for rel in found if first else ():
+            dbs[os.path.basename(rel)] = lambda rel=rel, step=step: story_search(src, rel, step)
+        if (not found or not first) and not any(n.startswith(prefix) for n in was["searches"]):
+            why = "no database of this search is here" if not found else "still open: the first training has not ended"
+            dbs[prefix] = lambda step=step, why=why: {"missing": [why], "step": step}
+    take("searches", dbs)
+    kept = next((f for f in first["training"]["families"] if f["family"] == "catboost"), None) if first else None
+    take("curves", {"catboost": lambda: story_curve(src, near + "catboost_info", kept)}
+         if kept and x5._as_dict(kept.get("training_history")).get("status") != "recorded" else {})
+    body = dict({"schema": SCHEMA, "experiment": exp["id"], "class": "synthetic", "words": WORDS, "kind": "story", "sources": sources}, **out)
+    data = (json.dumps(body, separators=(",", ":"), allow_nan=False) + "\n").encode()
+    if len(data) > o2v.RECORD_MAX_BYTES:
+        raise LeftOut("it has %d bytes, a record may have %d; an earlier one stays as it is" % (len(data), o2v.RECORD_MAX_BYTES))
+    return data, lines
+
+
 # ------------------------------------------------------------------------------------------------- one experiment
 
 def experiment(exp, listed, room=(o2v.CACHE_MAX_BYTES, MAX_FILES), with_rankings=False):
@@ -875,7 +1106,7 @@ def experiment(exp, listed, room=(o2v.CACHE_MAX_BYTES, MAX_FILES), with_rankings
         leave("first training", exc)
     progress = {"kind": "progress", "label": exp["label"], "imported_at": x5.now_iso(), "root": src.root, "workspace": ws,
                 "planned_draws": exp.get("planned_draws"), "refused_requests": [], "waiting_requests": 0}
-    opened = []
+    opened, rows = [], {}
     store = "%s/%s/state.json" % (ws, STORE)
     refused = {}
     try:
@@ -886,7 +1117,8 @@ def experiment(exp, listed, room=(o2v.CACHE_MAX_BYTES, MAX_FILES), with_rankings
             if digest({k: v for k, v in state.items() if k != "payload_sha256"}) != state.get("payload_sha256"):
                 raise LeftOut("%s does not match its own fingerprint" % store)
             src.take()
-            for row in x5._as_dict(state.get("decisions")).values():
+            rows = {str(k): x5._as_dict(r) for k, r in x5._as_dict(state.get("decisions")).items()}
+            for row in rows.values():
                 if row.get("launch"):
                     opened.append((row["approval_id"], row, approver_retrain))
                 elif row.get("outcome") == "refused":
@@ -959,6 +1191,11 @@ def experiment(exp, listed, room=(o2v.CACHE_MAX_BYTES, MAX_FILES), with_rankings
         cycles = attributions(src, ws, room, files, give) if ws else []
     except LeftOut as exc:
         leave("attribution records", exc)
+    try:
+        files["story.json"], told = story(src, exp, rows, files)
+        lines += told
+    except LeftOut as exc:
+        leave("the run's story", exc)
     left = [x for x in left if "%s.json" % x["what"].replace("first training", "first").replace(" ", "-") not in files]
     records = {n: json.loads(d) for n, d in files.items()}
     done = sorted((r for r in records.values() if r["kind"] == "retrain"), key=lambda r: str(r["ended_at"]))

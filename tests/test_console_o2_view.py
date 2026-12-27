@@ -1035,6 +1035,8 @@ vm.runInContext(appCode, ctx);
       if (!fold) throw new Error('missing #' + action.id);
       fold.open = true;
       (fold.listeners.toggle || []).forEach(fn => fn({}));
+      for (let i = 0; i < 40; i++) await Promise.resolve();
+      await new Promise(r => setTimeout(r, 15));
       snapshots[action.name] = fold.toHtml();
     } else if (action.type === 'click_cell') {     // l209a: a number of the 000-999 map
       (root.querySelectorAll('.heat-cell')[action.index].listeners.click || []).forEach(fn => fn({}));
