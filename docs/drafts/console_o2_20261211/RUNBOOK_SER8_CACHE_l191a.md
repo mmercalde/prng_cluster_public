@@ -111,3 +111,7 @@ Each time:
    ```
 
    Expect `44 0`, then the second fingerprint and `0`, then the line of today's run.
+
+5. The full recording of a training: open "First training" or "Training of retrain n", then the fold of a family. The charts are drawn when the fold is
+   opened. For the neural net, "Figure" chooses what is shown for each layer and "Step" chooses the weight histograms. A training that ran without the
+   recording says so in one sentence and shows its last ten rounds.

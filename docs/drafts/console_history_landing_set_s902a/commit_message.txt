@@ -1,0 +1,3 @@
+The console draws the full training history of a practice training: every held round of all four families with the step the model kept, and for the neural net each layer's figures and weight histograms; it only reads, and no real draw is touched (Claude l232a; read l233a BREAK 0, its corrections taken in; owner 2026-12-26; rows B111, B128 noted; record docs/drafts/console_history_landing_set_s902a)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

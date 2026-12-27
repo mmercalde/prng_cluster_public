@@ -1,0 +1,525 @@
+diff --git a/docs/O2_OBSERVATION_CONTRACT_v1_20261208.md b/docs/O2_OBSERVATION_CONTRACT_v1_20261208.md
+index 3adb430..2a9a22d 100644
+--- a/docs/O2_OBSERVATION_CONTRACT_v1_20261208.md
++++ b/docs/O2_OBSERVATION_CONTRACT_v1_20261208.md
+@@ -135,3 +135,7 @@ the folder `practice/`; `schema_version`, contract version, pinned manifest and
+   that training's neural net, from the model file whose sum the training's record names.
+ - `GET /api/o2/practice` returns the trainings and the counts; `GET /api/o2/practice/<kind>/<experiment>/<name>` one chosen
+   record, kind `attribution`, `draw` or `net`. The page is `/training`. The production side stays totals only.
++- `training_history` of a family (l232a): where the training ran with the full recording, the page draws every held round of that
++  family in its fold, and for the neural net each layer's figures and weight histograms, one choice at a time. A step without a
++  finite value stays open and is named; what was left out or refused stands there with its reason. A training without it keeps the
++  last ten rounds and says so. The page calculates no figure; it places the 32 counts between the recorded smallest and largest value.
+diff --git a/docs/drafts/console_o2_20261211/RUNBOOK_SER8_CACHE_l191a.md b/docs/drafts/console_o2_20261211/RUNBOOK_SER8_CACHE_l191a.md
+index 2b04d21..7568b7e 100644
+--- a/docs/drafts/console_o2_20261211/RUNBOOK_SER8_CACHE_l191a.md
++++ b/docs/drafts/console_o2_20261211/RUNBOOK_SER8_CACHE_l191a.md
+@@ -111,3 +111,7 @@ Each time:
+    ```
+ 
+    Expect `44 0`, then the second fingerprint and `0`, then the line of today's run.
++
++5. The full recording of a training: open "First training" or "Training of retrain n", then the fold of a family. The charts are drawn when the fold is
++   opened. For the neural net, "Figure" chooses what is shown for each layer and "Step" chooses the weight histograms. A training that ran without the
++   recording says so in one sentence and shows its last ten rounds.
+diff --git a/observation_console/static/app.js b/observation_console/static/app.js
+index f7c02a2..cf1219a 100644
+--- a/observation_console/static/app.js
++++ b/observation_console/static/app.js
+@@ -3004,7 +3004,7 @@ const O2_PLAIN_POINTS = {
+   bad: "Some saved points are broken or were never saved; they are not drawn.",
+ };
+ 
+-function o2MeasurementSvg(m, w, h) {
++function o2MeasurementSvg(m, w, h, mark) {      // mark: a step that gets a dashed line, where the chart reaches it
+   const box = el("div");
+   const pts = Array.isArray(m.points) ? m.points : [];
+   const stepCounts = new Map();
+@@ -3085,6 +3085,13 @@ function o2MeasurementSvg(m, w, h) {
+   svg.setAttribute("width", w);
+   svg.setAttribute("height", h);
+ 
++  if (typeof mark === "number" && mark >= loStep && mark <= hiStep) {
++    const line = document.createElementNS(SVGNS, "line");
++    [["x1", xOf(mark).toFixed(1)], ["x2", xOf(mark).toFixed(1)], ["y1", 2], ["y2", h - 2], ["stroke-dasharray", "4 3"]].forEach(([k, v]) => line.setAttribute(k, v));
++    line.style.stroke = "var(--series-2)";
++    svg.appendChild(line);
++  }
++
+   const segments = [];
+   let cur = [];
+   let prevStep = null;
+@@ -3146,7 +3153,8 @@ function o2MeasurementSvg(m, w, h) {
+     "steps " + loStep + ".." + hiStep + " (" + o2FormatVal(uniqueValid[0].step_kind) + "); range " +
+     loVal.toPrecision(5) + " - " + hiVal.toPrecision(5) + " (gaps left unplotted)"));
+   if (uniqueValid.length > O2_MAX_POINT_CIRCLES) {
+-    box.appendChild(o2PlainTech("div", "note", "There are many points, so only the line is drawn.",
++    box.appendChild(o2PlainTech("div", "note", mark !== undefined && segments.some(q => q.length === 1) ?
++      "There are many points: neighbours are drawn as a line, a point without a neighbour as a dot." : "There are many points, so only the line is drawn.",
+       "Point markers omitted above " + O2_MAX_POINT_CIRCLES + " points (" + uniqueValid.length + " plotted on polyline, bounded per O2-I)."));
+   }
+   if (wasOutOfOrder) {
+@@ -3774,7 +3782,109 @@ function practiceCurveWords(c) {
+   if (c.saved === c.of) return "all " + c.of + " rounds saved" + step;
+   return "last " + c.saved + " rounds saved of " + (c.of === null ? "a number that is not recorded" : c.of) + step;
+ }
+-function practiceTraining(t) {
++// The full recording of one family (training_history, row B128 c): drawn as it is held; what is not there is said in words.
++const PRACTICE_FIGURES = Object.fromEntries([["output_grad", "Output gradient"], ["weight_grad", "Weight gradient"], ["bias_grad", "Bias gradient"]].flatMap(([k, w]) =>
++  [[k + "_l2", w + ", overall size (L2 norm)"], [k + "_mean_abs", w + ", average size"], [k + "_batch_max_abs", w + ", largest size in a batch (average over the batches)"]]).concat([
++  ["train_output_mean", "Activation (the layer's output), mean"], ["train_output_std", "Activation (the layer's output), spread"],
++  ["train_output_zero_fraction", "Activation (the layer's output), share of zeros (0 to 1)"], ["dead_unit_pct", "Dead units (percent)"]],
++  [["weight", "Weights"], ["bias", "Bias"]].flatMap(([k, w]) => [[k + "_l2", w + ", overall size (L2 norm)"], [k + "_mean", w + ", mean"],
++    [k + "_std", w + ", spread"], [k + "_min", w + ", smallest value"], [k + "_max", w + ", largest value"]])));
++const practiceFull = f => o2IsPlainObject(f.training_history) && f.training_history.status === "recorded" ? f.training_history : null;
++// The step whose model was kept, counted from 0; null where the record does not say it.
++function practiceKept(h, used) {
++  if (h.states) return h.states.restored_best.status ? null : h.states.restored_best.round;
++  return used === null ? null : used - 1;
++}
++function practiceHeld(h) {
++  if (h.every_round) return h.rounds_run + " rounds ran, all are held";
++  return h.rounds_run + " rounds ran, " + h.rounds_recorded + " are held (at most " + h.rounds_limit + "): " + (h.round_stride > 1 ? "one for every " + h.round_stride + " rounds" :
++    h.rounds_recorded >= h.rounds_limit ? "the first " + h.rounds_recorded : "the others are missing");
++}
++// A series as [step, value]; a step that the record names as a gap has the value null.
++function practiceSeries(s, steps) {
++  if (Array.isArray(s)) return steps.map((r, i) => [r, s[i]]);
++  const gone = new Set(s.gap_rounds);
++  let i = 0;
++  return steps.map(r => [r, gone.has(r) ? null : s.values[i++]]);
++}
++function practiceCurve(s, steps, kept, w, h) {
++  const rows = practiceSeries(s, steps), gone = rows.filter(r => r[1] === null).map(r => r[0]);
++  const box = o2MeasurementSvg({points: rows.map(([step, value]) => value === null ? {step, valid: false, status: "not_recorded", reason: "no finite value"} :
++    {step, value, valid: true, step_kind: "round"})}, w, h, kept);
++  const svg = box.querySelector("svg");
++  if (svg) svg.setAttribute("viewBox", "0 0 " + w + " " + h);       // so that it can shrink in a narrow window
++  if (gone.length) box.appendChild(el("p", "note", "No finite value at " + (gone.length > 1 ? gone.length + " steps: " : "step ") + gone.slice(0, 20).join(", ") +
++    (gone.length > 20 ? " and later ones, the last " + gone[gone.length - 1] : "") + ". Nothing is drawn there."));
++  const there = rows.filter(r => r[1] !== null).map(r => r[0]);
++  if (kept !== null && there.length && kept <= steps[steps.length - 1] && (kept < there[0] || kept > there[there.length - 1]))
++    box.appendChild(el("p", "note", "No dashed line here: this chart does not reach step " + kept + "."));
++  return box;
++}
++function practicePick(box, id, words, options, start, draw) {
++  const sel = el("select"), out = el("div"), label = el("label", null, words);
++  sel.id = label.htmlFor = id;
++  options.forEach(([value, text]) => { const o = el("option", null, text); o.value = value; sel.appendChild(o); });
++  sel.value = start;
++  const show = () => { out.textContent = ""; part(out, [], "this choice", () => out.appendChild(draw(sel.value))); };
++  sel.addEventListener("change", show);
++  [label, sel, out].forEach(n => box.appendChild(n));
++  show();
++}
++function practiceLayers(box, h, kept, id) {
++  const names = Object.keys(h.layers).sort((a, b) => a.localeCompare(b, "en", {numeric: true})), order = Object.keys(PRACTICE_FIGURES);
++  const gone = h.layer_figures_left_out, hist = h.weight_histograms, last = h.states.terminal.round;
++  const grid = fill => { const g = el("div", "practice-layers"); names.forEach((n, i) => {
++    const card = el("div", "o2-series-card");
++    card.appendChild(el("h4", null, "Layer " + (i + 1) + " of " + names.length + " (" + n + ")"));
++    fill(card, n);
++    g.appendChild(card);
++  }); return g; };
++  const held = (n, stride) => n === h.rounds_recorded ? "Held for every recorded step." : "Held for " + n + " of the " + h.rounds_recorded + " recorded steps: one for every " +
++    stride + ", with the kept and the last one where they were recorded. The steps between are not held.";
++  box.appendChild(el("h4", null, "Each layer, step by step"));
++  box.appendChild(el("p", "note", held(h.layer_rounds.length, h.layer_stride) + (h.layer_stride > 1 ? " Points that are not neighbours are not joined." : "") + " Each chart has its own scale."));
++  if (gone) box.appendChild(el("p", "note", "Not held for any layer: the weight and bias gradients. Reason: " + gone.reason + "."));
++  practicePick(box, id + "-figure", "Figure ", Object.keys(h.layer_figures).sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(k => [k, PRACTICE_FIGURES[k] || k]), "output_grad_l2", k => {
++    const out = el("div"), missing = gone && gone.figures.includes(k);
++    out.appendChild(missing ? el("p", "note", (PRACTICE_FIGURES[k] || k) + ": not held. Reason: " + gone.reason + ".") : grid((card, n) =>
++      card.appendChild(h.layers[n][k] ? practiceCurve(h.layers[n][k], h.layer_rounds, kept, 300, 90) : el("p", "note", "This layer has no such figure" +
++        (k === "dead_unit_pct" ? ": no activation follows it." : k.startsWith("bias_") ? ": it has no bias." : ".")))));
++    out.appendChild(o2TechDetails(k + ": " + h.layer_figures[k]));
++    return out;
++  });
++  box.appendChild(el("h4", null, "How the weights were spread, layer by layer"));
++  box.appendChild(o2PlainTech("div", "note", held(hist.rounds.length, hist.stride) + " Each picture counts the values in " + hist.bins + " equal bins from the smallest to the largest value of " +
++    "that step, so the range differs from step to step; where all values are equal, it is that value plus and minus one half.", "edges: " + hist.edges));
++  practicePick(box, id + "-epoch", "Step ", hist.rounds.map(r => [r, r + (r === kept ? ", the step the model kept" : "") + (r === last ? ", the last step" : "")]),
++    hist.rounds.includes(kept) ? kept : hist.rounds[hist.rounds.length - 1], value => grid((card, n) => ["weight", "bias"].forEach(p => {
++      const word = p === "weight" ? "Weights" : "Bias", s = hist.counts[n][p], at = (x, steps) => (practiceSeries(x, steps).find(q => q[0] === Number(value)) || [0, null])[1];
++      if (!s) return card.appendChild(el("p", "note", word + ": this layer has none."));
++      card.appendChild(el("p", null, word + ", " + hist.elements[n][p] + " values"));
++      const text = at(s, hist.rounds);
++      if (text === null) return card.appendChild(el("p", "note", "No histogram was recorded at this step."));
++      let [lo, hi] = ["_min", "_max"].map(e => at(h.layers[n][p + e], h.layer_rounds));
++      if (lo === null || hi === null) return card.appendChild(o2PlainTech("div", "note", "Not drawn: the smallest and largest value of this step are not held.", "counts: " + text));
++      if (lo === hi) [lo, hi] = [lo - 0.5, hi + 0.5];
++      card.appendChild(o2WeightHistogramSvg({tensorKey: n + "." + p, counts: text.split(" ").map(Number), bins: Array.from({length: hist.bins + 1}, (_, i) => lo + (hi - lo) * i / hist.bins)},
++        280, 84, "step " + value));
++    })));
++}
++function practiceHistory(box, h, kept, id) {
++  const last = h.round[h.round.length - 1], gaps = Object.entries(h.gaps || {});
++  box.appendChild(el("p", "note", practiceHeld(h) + ". Steps are numbered from 0." + (h.round_stride > 1 ? " The steps between are not held, so the points are not joined." : "")));
++  box.appendChild(el("p", "note", kept === null ? "Which step the model kept: " + PRACTICE_NONE + (h.states ? ": " + h.states.restored_best.reason : "") + "." :
++    (kept > last ? "No dashed line, because this step is not held: step " : "Dashed line: step ") + kept + (h.states ? ", the step whose weights the model kept (lowest validation error)." : ", the last step in the model.") +
++    (kept < last ? " The later steps are not in the model." : "")));
++  ["train_loss", "val_loss", "learning_rate"].filter(k => h[k]).forEach(k => {
++    box.appendChild(el("h4", null, O2_MEASUREMENT_LABELS[k]));
++    box.appendChild(practiceCurve(h[k], h.round, kept, 420, 110));
++  });
++  Object.entries(h.faults || {}).forEach(([k, f]) => box.appendChild(el("p", "note", "The recording had a fault in " + k + ", " + f.count + " times. The first: " + f.first_error)));
++  if (gaps.length) box.appendChild(o2PlainTech("div", "note", "Some steps have no finite value in " + gaps.length + " of the recorded series. They are named here and left open in the charts.",
++    gaps.map(([k, g]) => k + ": " + g.count + " steps, the first is step " + g.first_round).join("\n")));
++  if (h.layers) practiceLayers(box, h, kept, id);
++}
++function practiceTraining(t, id) {
+   const box = el("div");
+   if (!t.families.length) {
+     box.appendChild(el("p", "note", "The four families: " + PRACTICE_NONE + ": " + t.reason));
+@@ -3786,12 +3896,14 @@ function practiceTraining(t) {
+   // The report's errors belong to the kept model where it says how many steps that has; otherwise to the last step.
+   const val = (f, name) => { const m = one(f, name); return m && m.status === "recorded" ? m.value : null; };
+   const err = (f, name) => num(f, name) + (val(f, name) !== null && val(f, "used_rounds") === null ? " (its last step)" : "");
++  const keptAt = f => practiceFull(f) ? practiceKept(practiceFull(f), val(f, "used_rounds")) : null;
+   const all = f => val(f, "rounds_run") || f.curve.of || "a number that is not recorded";
+   box.appendChild(el("h4", null, "The four families side by side"));
+   box.appendChild(table(["what"].concat(t.families.map(f => f.family + (f.family === t.winner ? " (best score)" : ""))), [
+     ["ended", ...t.families.map(f => f.returncode === 0 ? "yes" : "failed (exit code " + f.returncode + ")")],
+     ["score (Step 5)", ...t.families.map(f => practiceText(f.score))],
+-    ["steps kept", ...t.families.map(f => val(f, "used_rounds") === null ? num(f, "used_rounds") : val(f, "used_rounds") + " of " + all(f))],
++    ["steps kept", ...t.families.map(f => val(f, "used_rounds") === null ? keptAt(f) !== null ? "the weights of step " + keptAt(f) + ", counted from 0; " +
++      practiceFull(f).rounds_run + " steps ran" : num(f, "used_rounds") : val(f, "used_rounds") + " of " + all(f))],
+     ["training error of the kept model", ...t.families.map(f => err(f, "final_train_loss"))],
+     ["validation error of the kept model", ...t.families.map(f => err(f, "final_val_loss"))],
+     ["overfit gap (validation minus training)", ...t.families.map(f => err(f, "overfit_gap"))],
+@@ -3806,20 +3918,31 @@ function practiceTraining(t) {
+   ]));
+   box.appendChild(el("p", "note", "The neural net's errors are on a standardized target, the trees' on the raw one: compare errors and gaps within a family, " +
+     "scores across them. The verdict is the one the training wrote itself."));
+-  if (t.families.some(f => val(f, "final_train_loss") !== null && val(f, "used_rounds") === null)) box.appendChild(el("p", "note",
++  const late = t.families.filter(f => val(f, "final_train_loss") !== null && val(f, "used_rounds") === null);
++  if (late.length) box.appendChild(el("p", "note", late.some(f => keptAt(f) !== null) ?
++    "\"its last step\": this is the error of the last step. The row \"steps kept\" names the step that the model kept, where the record says it." :
+     "\"its last step\": the report gives the error of the last step and does not say which steps the model kept. " +
+     "The neural net keeps the step with the lowest validation error, which can be an earlier one."));
++  const some = t.families.some(f => f.training_history);
++  if (!some && t.families.some(f => f.report.status === "recorded")) box.appendChild(el("p", "note", "This training ran without the full recording of every round."));
+   t.families.forEach(f => {
+-    const d = el("details", "practice-family");
+-    d.appendChild(el("summary", null, f.family + ": curves (" + practiceCurveWords(f.curve) + ") and inputs"));
++    const d = el("details", "practice-family"), h = practiceFull(f);
++    d.id = "practice-family-" + id + "-" + f.family;
++    d.appendChild(el("summary", null, f.family + ": curves (" + (h ? practiceHeld(h) : practiceCurveWords(f.curve)) + ") and inputs"));
+     if (f.report.status !== "recorded") d.appendChild(el("p", "note", practiceText(f.report)));
+-    ["train_loss", "val_loss"].forEach(n => {
++    if (h) {                                 // drawn when the fold is opened, not before
++      const hold = el("div", "practice-history");
++      d.appendChild(hold);
++      d.addEventListener("toggle", () => { if (d.open && !hold.children.length) part(hold, [], "full recording", () => practiceHistory(hold, h, keptAt(f), d.id)); });
++    } else if (f.training_history) d.appendChild(el("p", "note", "The full recording is not shown (" + f.training_history.status + "). Reason: " + f.training_history.reason));
++    else if (some && f.report.status === "recorded") d.appendChild(el("p", "note", "The record holds no full recording of this family."));
++    if (!h) ["train_loss", "val_loss"].forEach(n => {
+       const m = one(f, n);
+       d.appendChild(el("h4", null, O2_MEASUREMENT_LABELS[n] + " (" + practiceCurveWords(f.curve) + ")"));
+       d.appendChild(m && m.status === "recorded" ? o2MeasurementSvg(m, 420, 110) : el("p", "note", num(f, n)));
+     });
+     const kept = val(f, "used_rounds"), steps = ((one(f, "train_loss") || {}).points || []).map(p => p.step);
+-    const later = kept === null ? [] : steps.filter(s => s >= kept);
++    const later = h || kept === null ? [] : steps.filter(s => s >= kept);
+     if (later.length) d.appendChild(el("p", "note", (later.length === steps.length ? "These later steps (" + later[0] + " to " +
+       later[later.length - 1] + ") are not in the model" : "The steps from " + later[0] + " on are not in the model") +
+       ": it keeps the first " + kept + " of " + all(f) + ", and steps are numbered from 0."));
+@@ -4087,7 +4210,12 @@ function practiceNets(x) {
+     ["o2-effective-architecture", "o2-layer-inspector"].forEach(id => out.querySelectorAll("." + (id === "o2-layer-inspector" ? "o2-inspector-card" : "o2-section"))
+       .forEach(n => { if (n.id === id) n.id = "practice-" + id; }));      // the older records above use these ids
+     if (problems.length) out.appendChild(el("p", "note", "This record has faults: " + problems.join("; ")));
+-    out.appendChild(el("p", "note", "Activations: " + PRACTICE_NONE + ". Gradients for each epoch: " + PRACTICE_NONE + ". Weights during the training: " + PRACTICE_NONE +
++    const own = r.name === "net-first" ? x.first : x.retrains.find(q => "net-retrain-" + q.id === r.name);
++    const nn = own && own.training.families.find(f => f.family === "neural_net"), h = nn && nn.training_history;
++    if (h) out.appendChild(el("p", "note", "The lines above speak of the finished model file, which holds no history. " + (practiceFull(nn) ?
++      "What each layer did during the training was recorded: open neural_net under " + (own === x.first ? "\"First training\"" : "\"Training of " + words(r.name.slice(4)) + "\"") + " below." :
++      "The full recording of the training is not shown (" + h.status + "). Reason: " + h.reason)));
++    else out.appendChild(el("p", "note", "Activations: " + PRACTICE_NONE + ". Gradients for each epoch: " + PRACTICE_NONE + ". Weights during the training: " + PRACTICE_NONE +
+       ". The run saved only the finished model file."));
+     out.appendChild(o2TechDetails("model file sha256 " + r.checkpoint_sha256 + "\nthis record sha256 " + d.sha256));
+     return out;
+@@ -4139,12 +4267,12 @@ async function initPractice() {
+     part(sec, extra, "neural nets", () => sec.appendChild(practiceNets(x)));
+     part(sec, extra, "attribution", () => sec.appendChild(practiceAttribution(x)));
+     sec.appendChild(el("h3", null, "First training"));
+-    if (x.first) part(sec, extra, "first training", () => sec.appendChild(practiceTraining(x.first.training)));
++    if (x.first) part(sec, extra, "first training", () => sec.appendChild(practiceTraining(x.first.training, x.id + "-first")));
+     else sec.appendChild(el("p", "note", PRACTICE_NONE + ": see the reason above"));
+     x.retrains.forEach((r, i) => {
+       const t = el("details");
+       t.appendChild(el("summary", null, "Training of retrain " + (i + 1) + " (" + r.answer + ")"));
+-      part(t, extra, "retrain " + (i + 1), () => t.appendChild(practiceTraining(r.training)));
++      part(t, extra, "retrain " + (i + 1), () => t.appendChild(practiceTraining(r.training, x.id + "-retrain-" + r.id)));
+       sec.appendChild(t);
+     });
+     const names = [x.first && "first training"].concat(x.retrains.map((r, i) => "retrain " + (i + 1))).filter(Boolean);
+diff --git a/observation_console/static/style.css b/observation_console/static/style.css
+index 5f973d6..d6b59ed 100644
+--- a/observation_console/static/style.css
++++ b/observation_console/static/style.css
+@@ -207,3 +207,7 @@ svg { background: var(--chart-bg); border: 1px solid var(--row-line); }
+ .o2-tech-body { font-family: ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; padding: 2px 0 2px 12px; }
+ .o2-plain-block { margin: 2px 0 6px; }
+ .o2-glossary table { margin-top: 4px; }
++/* The full recording of a practice training: the charts shrink with a narrow window. */
++.practice-layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 8px; margin: 6px 0; }
++.practice-history svg { max-width: 100%; height: auto; }
++.practice-history select { max-width: 100%; }
+diff --git a/tests/test_console_map_practice.py b/tests/test_console_map_practice.py
+index 74fa8eb..71605fa 100644
+--- a/tests/test_console_map_practice.py
++++ b/tests/test_console_map_practice.py
+@@ -387,6 +387,21 @@ class Inside(Base):
+         self.run_import()                                                           # an earlier record stays
+         self.assertEqual(open(os.path.join(self.out, "practice/made_up/net-first.json"), "rb").read(), first)
+ 
++    @unittest.skipUnless(tv.NODE, "node not available in this environment")
++    def test_the_net_does_not_deny_a_history_that_the_training_has(self):
++        """l232a: with the full recording the page names its place; an invalid one is named with its reason."""
++        import test_training_curves as tc
++        stage = "learn/s5/cmp-neural_net/"
++        shutil.copytree(os.path.join(self.root, HOME), os.path.join(self.root, stage))
++        for block, words in ((tc.made_up_curves(5).block(), "What each layer did during the training was recorded: open neural_net under"),
++                             ({"schema": "x"}, "The full recording of the training is not shown (invalid). Reason: ")):
++            self.put(stage + "neural_net_diagnostics.json", practice.report("neural_net", training_curves=block))
++            shutil.rmtree(self.out, ignore_errors=True)
++            self.run_import()
++            _html, text, _said = self.page()
++            self.assertIn(words, text)
++            self.assertNotIn("Gradients for each epoch: not recorded", text)
++
+ 
+ if __name__ == "__main__":
+     unittest.main(verbosity=2)
+diff --git a/tests/test_console_o2_practice.py b/tests/test_console_o2_practice.py
+index 07513ae..a19110b 100644
+--- a/tests/test_console_o2_practice.py
++++ b/tests/test_console_o2_practice.py
+@@ -448,6 +448,208 @@ class Shown(Base):
+         self.assertEqual(marks.count(("87", "1")), 35)                  # every miss: a dot below them
+ 
+ 
++@unittest.skipUnless(tv.NODE, "node not available in this environment")
++class FullHistory(Base):
++    """l232a: the full recording (training_history) on the page. The recorder writes it, the importer takes it in."""
++    EPOCHS = 14
++
++    def net(self, epochs=EPOCHS, bad=(), max_bytes=None):
++        """The recorder on a very small made-up net: no optimiser step, losses made up; `bad`: epochs without a finite validation error."""
++        import torch
++        import test_training_curves as tc
++        net = torch.nn.Sequential()
++        net.add_module("network", tc.small_net())                                     # the layer names of the real net
++        diag = tc.nn_with_curves(net)
++        diag._curves.max_bytes = max_bytes or diag._curves.max_bytes
++        diag._curves.loss = {"function": "MSELoss", "reduction": "mean"}
++        for e in range(epochs):
++            net.train()
++            net.zero_grad()
++            torch.nn.functional.mse_loss(net(torch.rand(6, 3) - 0.5).squeeze(-1), torch.rand(6)).backward()
++            diag.on_backward_end()
++            net.eval()
++            with torch.no_grad():
++                net(torch.full((2, 3), 3.0))
++            diag.on_round_end(e, 2.0 / (e + 1), float("nan") if e in bad else 1.0 + abs(e - 5) / 8, learning_rate=0.1 / (e + 1))
++        return diag._curves.block()
++
++    def tree(self, family, rounds=30):
++        import test_training_curves as tc
++        curves, k = tc.td.TrainingCurves(), FAMILIES.index(family)
++        curves.tree_rounds({"rounds": range(rounds), "train": [(k + 2) / (r + 1) for r in range(rounds)],
++                            "val": [(k + 3) / (r + 2) for r in range(rounds)], "rounds_run": rounds, "stride": 1})
++        return curves.block()
++
++    def history(self, **blocks):
++        """Reports with these blocks, imported; the record's histories by family."""
++        for f, block in blocks.items():
++            body = report(f, training_curves=block)
++            if f != "neural_net":
++                body["training_summary"].update(used_rounds=20, rounds_run=30)
++            self.put("learn/%s_diagnostics.json" % f, body)
++        self.run_import()
++        return {f["family"]: f.get("training_history") for f in self.view()["first"]["training"]["families"]}
++
++    def fold(self, family):
++        return "practice-family-made_up-first-" + family
++
++    def shown(self, *actions):
++        """The page after the import, and after each action: the fold's HTML by the action's name."""
++        body = json.dumps(serve._non_finite_to_none(serve.practice_view(), "", set()))
++        return tv._run_node_app("training.html", {"/api/o2/practice": {"status": 200, "body": body}}, list(actions))
++
++    def opened(self, family):
++        return {"type": "open", "id": self.fold(family), "name": family}
++
++    def picked(self, what, value):
++        return {"type": "select_record", "id": self.fold("neural_net") + "-" + what, "index": value, "of": self.fold("neural_net"),
++                "name": "%s %s" % (what, value)}
++
++    @staticmethod
++    def text(html):
++        return re.sub(r"<[^>]+>", "", re.sub(r"</(tr|p|h\d|table|summary|div|option)>", "\n", html))
++
++    def curves(self, html):
++        """The charts that draw a series: for each the points, and the number of separate lines."""
++        svgs = [g for g in re.findall(r"<svg.*?</svg>", html, re.S) if "<circle" in g]
++        return [([tuple(map(float, p)) for p in re.findall(r'<circle cx="([^"]+)" cy="([^"]+)"', g)], g.count("<polyline")) for g in svgs]
++
++    def same(self, curve, values, height):
++        """Every value is a point, at its own height: the first, the last and all between."""
++        points, (lo, hi) = curve[0], (min(values), max(values))
++        self.assertEqual(len(points), len(values))
++        for (_x, y), v in zip(points, values):
++            self.assertAlmostEqual(y, height - 14 - (v - lo) / ((hi - lo) or 1) * (height - 28), delta=0.0501)
++
++    def test_every_held_round_is_a_point_in_all_four_families(self):
++        held = self.history(neural_net=self.net(), **{f: self.tree(f) for f in FAMILIES if f != "neural_net"})
++        out = self.shown(*map(self.opened, FAMILIES))
++        self.assertNotIn("Learning rate, step by step", out["fullHtml"])              # nothing is drawn before a fold is opened
++        for f in FAMILIES:
++            html, h = out["snapshots"][f], held[f]
++            series = [h[k] for k in ("train_loss", "val_loss", "learning_rate") if k in h]
++            self.assertEqual(len(series), 3 if f == "neural_net" else 2)
++            for curve, values in zip(self.curves(html), series):
++                self.same(curve, values, 110)
++                self.assertEqual(curve[1], 1)
++            self.assertIn("(%d rounds ran, all are held)" % len(h["round"]), html)
++            self.assertIn("Dashed line: step %d" % (5 if f == "neural_net" else 19), html)
++            self.assertEqual(len(re.findall(r"<svg[^>]*><line ", html)), len(self.curves(html)))
++        self.assertIn("the weights of step 5, counted from 0; 14 steps ran", out["fullHtml"])
++        self.assertNotIn("ran without the full recording", out["fullHtml"])
++        self.assertNotIn("does not say which steps the model kept", out["fullHtml"])
++
++    def test_a_gap_breaks_the_line_and_is_named(self):
++        h = self.history(neural_net=self.net(bad=(3, 9)))["neural_net"]
++        self.assertEqual(h["val_loss"]["gap_rounds"], [3, 9])
++        out = self.shown(self.opened("neural_net"), self.picked("figure", "dead_unit_pct"))["snapshots"]
++        train, val = self.curves(out["neural_net"])[:2]
++        self.assertEqual((train[1], len(train[0])), (1, 14))
++        self.assertEqual(val[1], 3)
++        self.same(val, h["val_loss"]["values"], 110)
++        self.assertEqual(out["neural_net"].count("No finite value at 2 steps: 3, 9. Nothing is drawn there."), 1)
++        self.assertIn("lowest 1.0000", self.text(out["neural_net"]).split("Validation error, step by step")[1][:80])      # no zero
++        self.assertIn("val_loss: 2 steps, the first is step 3", out["neural_net"])
++        dead = self.curves(out["figure dead_unit_pct"])[3:]                            # one layer has the figure, the other has not
++        self.assertEqual([(len(points), lines) for points, lines in dead], [(12, 3)])
++        self.assertIn("This layer has no such figure: no activation follows it.", out["figure dead_unit_pct"])
++
++    def test_what_was_left_out_and_an_invalid_history_are_named_with_their_reason(self):
++        import test_training_curves as tc
++        whole = self.net(60)
++        block = self.net(60, max_bytes=int(len(json.dumps({"training_curves": whole}, indent=2)) * 0.6))
++        broken = {"schema": tc.td.TRAINING_CURVES_SCHEMA, "every_round": False, "faults": {}}
++        held = self.history(neural_net=block, xgboost=broken)
++        why = held["neural_net"]["layer_figures_left_out"]["reason"]
++        self.assertEqual(held["xgboost"]["status"], "invalid")
++        out = self.shown(self.opened("neural_net"), self.picked("figure", "bias_grad_l2"))
++        self.assertIn("Not held for any layer: the weight and bias gradients. Reason: " + why, out["snapshots"]["neural_net"])
++        left = out["snapshots"]["figure bias_grad_l2"]
++        self.assertIn("Bias gradient, overall size (L2 norm): not held. Reason: " + why, left)
++        self.assertEqual(len(self.curves(left)), 3)                                   # the losses and the learning rate only
++        text = self.text(out["fullHtml"]).replace("&quot;", '"')
++        self.assertIn("The full recording is not shown (invalid). Reason: " + held["xgboost"]["reason"], text)
++        self.assertEqual(text.count("The record holds no full recording of this family."), 2)
++        self.assertEqual(text.count("last 10 rounds saved of 20"), 9)                 # those three as before: summary and two curves
++
++    def test_a_training_without_the_history_is_todays_page_and_one_sentence(self):
++        self.history()
++        out = self.shown(*map(self.opened, FAMILIES))
++        text = self.text(out["fullHtml"])
++        self.assertEqual(text.count("This training ran without the full recording of every round."), 1)
++        self.assertEqual(text.count("last 10 rounds saved of 20"), 12)
++        self.assertEqual([len(c[0]) for c in self.curves(out["fullHtml"])], [10] * 8)
++        self.assertEqual(out["finalHtml"], out["fullHtml"])                           # opening a fold adds nothing
++        for word in ("Dashed line", "are held", "practice-history", "The full recording is not shown", "The record holds no full recording"):
++            self.assertNotIn(word, out["fullHtml"])
++
++    def test_each_layer_each_figure_and_each_epoch_can_be_chosen(self):
++        import test_training_curves as tc
++        curves = tc.made_up_curves(12)
++        rng = tc.np.random.RandomState(1)
++        for parts in curves.histograms.values():                                      # other counts at every step
++            for part in parts:
++                parts[part] = [" ".join(map(str, rng.multinomial(99999, [1 / 32] * 32))) for _ in range(12)]
++        h = self.history(neural_net=curves.block())["neural_net"]
++        names = ["network.0", "network.4", "network.8", "network.12"]
++        opened = self.shown(self.opened("neural_net"))["snapshots"]["neural_net"]
++        offered = re.findall(r'<option value="([^"]+)">([^<]+)<', opened)
++        figures = [k for k, _ in offered if k in h["layer_figures"]]
++        self.assertEqual(sorted(figures), sorted(h["layer_figures"]))
++        self.assertFalse([k for k, words in offered if k == words and k in h["layer_figures"]])          # each has plain words
++        steps = [(k, words) for k, words in offered if k not in h["layer_figures"]]
++        self.assertEqual([int(k) for k, _ in steps], h["weight_histograms"]["rounds"])
++        self.assertEqual([words for _, words in steps if "," in words], ["7, the step the model kept", "11, the last step"])
++        out = self.shown(self.opened("neural_net"), *[self.picked("figure", k) for k in figures], *[self.picked("epoch", k) for k, _ in steps])
++        for k in figures:
++            html = out["snapshots"]["figure " + k]
++            self.assertEqual(re.findall(r"Layer \d of 4 \(([^)]+)\)", html), names * 2)
++            for name, curve in zip(names, self.curves(html)[3:]):
++                self.same(curve, h["layers"][name][k], 90)
++            self.assertIn(k + ": " + h["layer_figures"][k], html.replace("&lt;", "<"))
++        curves.rounds_run, curves._last, curves._best, curves.max_rounds = 20, 19, 15, 12      # stopped at its limit: neither step is held
++        shutil.rmtree(self.out)
++        self.history(neural_net=curves.block())
++        cut = self.shown(self.opened("neural_net"))["snapshots"]["neural_net"]
++        self.assertIn("No dashed line, because this step is not held: step 15,", cut)
++        self.assertIn("20 rounds ran, 12 are held (at most 12): the first 12", cut)
++        self.assertIn('id="%s-epoch" value="11"' % self.fold("neural_net"), cut)
++        for k, _ in steps:
++            drawn = [" ".join(re.findall(r"[\])]: (\d+)</title>", g)) for g in re.findall(r"<svg.*?</svg>", out["snapshots"]["epoch " + k], re.S) if "<title" in g]
++            self.assertEqual(drawn, [h["weight_histograms"]["counts"][n][p][int(k)] for n in names for p in ("weight", "bias")])
++
++    def test_histogram_ranges_the_opening_choice_and_one_drawing(self):
++        """l233a: each part has its own range, equal ends are widened, the list opens at the kept step, a fold draws once."""
++        h = self.history(neural_net=self.net())["neural_net"]
++        out = self.shown(self.opened("neural_net"), dict(self.opened("neural_net"), name="again"))["snapshots"]
++        html = out["neural_net"]
++        self.assertEqual(out["again"], html)
++        self.assertIn('id="%s-epoch" value="5"' % self.fold("neural_net"), html)
++        drawn = [re.findall(r"<title>\[([^,]+), ([^\])]+)[\])]", g) for g in re.findall(r"<svg.*?</svg>", html, re.S) if "<title" in g]
++        parts = [(h["layers"][n][p + "_min"][5], h["layers"][n][p + "_max"][5]) for n in ("network.0", "network.2") for p in ("weight", "bias")]
++        self.assertEqual(parts[3][0], parts[3][1])                                    # one bias only: its range is widened
++        parts[3] = (parts[3][0], parts[3][0] + 1 / 32)                                # the one filled bin of value - 0.5 to value + 0.5
++        self.assertEqual(len(drawn), 4)
++        for bins, (lo, hi) in zip(drawn, parts):
++            self.assertAlmostEqual(float(bins[0][0]), lo, delta=0.002)
++            self.assertAlmostEqual(float(bins[-1][1]), hi, delta=0.002)
++
++    def test_thinned_points_and_a_chart_that_ends_before_the_kept_step_say_so(self):
++        import test_training_curves as tc
++        curves, rounds = tc.td.TrainingCurves(), list(range(2, 1800, 3))
++        curves.tree_rounds({"rounds": rounds, "train": [1.0 if r < 1198 else None for r in rounds], "val": [1.0] * len(rounds),
++                            "rounds_run": 1800, "stride": 3})
++        self.put("learn/lightgbm_diagnostics.json", report("lightgbm", training_curves=curves.block()))
++        body = json.load(open(os.path.join(self.root, "learn/lightgbm_diagnostics.json")))
++        body["training_summary"].update(used_rounds=1200, rounds_run=1800)
++        self.put("learn/lightgbm_diagnostics.json", body)
++        self.run_import()
++        html = self.shown(self.opened("lightgbm"))["snapshots"]["lightgbm"]
++        self.assertNotIn("only the line is drawn", html)
++        self.assertEqual(html.count("a point without a neighbour as a dot"), 1)       # the validation chart: 600 points
++        self.assertEqual(html.count("No dashed line here: this chart does not reach step 1199."), 1)
++
++
+ @unittest.skipIf(shutil.which("rsync") is None, "needs rsync")
+ class Copied(Base):
+     def setUp(self):
+diff --git a/tests/test_console_o2_view.py b/tests/test_console_o2_view.py
+index eb7d8e2..4425726 100644
+--- a/tests/test_console_o2_view.py
++++ b/tests/test_console_o2_view.py
+@@ -1028,8 +1028,14 @@ vm.runInContext(appCode, ctx);
+       (sel.listeners.change || []).forEach(fn => fn({currentTarget: sel}));
+       for (let i = 0; i < 40; i++) await Promise.resolve();
+       await new Promise(r => setTimeout(r, 15));
+-      const det = document.getElementById('o2-record-detail');
++      const det = document.getElementById(action.of || 'o2-record-detail');
+       snapshots[action.name] = det ? det.toHtml() : '';
++    } else if (action.type === 'open') {           // l232a: a fold, by its id
++      const fold = document.getElementById(action.id);
++      if (!fold) throw new Error('missing #' + action.id);
++      fold.open = true;
++      (fold.listeners.toggle || []).forEach(fn => fn({}));
++      snapshots[action.name] = fold.toHtml();
+     } else if (action.type === 'click_cell') {     // l209a: a number of the 000-999 map
+       (root.querySelectorAll('.heat-cell')[action.index].listeners.click || []).forEach(fn => fn({}));
+       snapshots[action.name] = root.querySelector('.heat-readout').textContent;

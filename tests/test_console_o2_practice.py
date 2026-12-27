@@ -448,6 +448,208 @@ class Shown(Base):
         self.assertEqual(marks.count(("87", "1")), 35)                  # every miss: a dot below them
 
 
+@unittest.skipUnless(tv.NODE, "node not available in this environment")
+class FullHistory(Base):
+    """l232a: the full recording (training_history) on the page. The recorder writes it, the importer takes it in."""
+    EPOCHS = 14
+
+    def net(self, epochs=EPOCHS, bad=(), max_bytes=None):
+        """The recorder on a very small made-up net: no optimiser step, losses made up; `bad`: epochs without a finite validation error."""
+        import torch
+        import test_training_curves as tc
+        net = torch.nn.Sequential()
+        net.add_module("network", tc.small_net())                                     # the layer names of the real net
+        diag = tc.nn_with_curves(net)
+        diag._curves.max_bytes = max_bytes or diag._curves.max_bytes
+        diag._curves.loss = {"function": "MSELoss", "reduction": "mean"}
+        for e in range(epochs):
+            net.train()
+            net.zero_grad()
+            torch.nn.functional.mse_loss(net(torch.rand(6, 3) - 0.5).squeeze(-1), torch.rand(6)).backward()
+            diag.on_backward_end()
+            net.eval()
+            with torch.no_grad():
+                net(torch.full((2, 3), 3.0))
+            diag.on_round_end(e, 2.0 / (e + 1), float("nan") if e in bad else 1.0 + abs(e - 5) / 8, learning_rate=0.1 / (e + 1))
+        return diag._curves.block()
+
+    def tree(self, family, rounds=30):
+        import test_training_curves as tc
+        curves, k = tc.td.TrainingCurves(), FAMILIES.index(family)
+        curves.tree_rounds({"rounds": range(rounds), "train": [(k + 2) / (r + 1) for r in range(rounds)],
+                            "val": [(k + 3) / (r + 2) for r in range(rounds)], "rounds_run": rounds, "stride": 1})
+        return curves.block()
+
+    def history(self, **blocks):
+        """Reports with these blocks, imported; the record's histories by family."""
+        for f, block in blocks.items():
+            body = report(f, training_curves=block)
+            if f != "neural_net":
+                body["training_summary"].update(used_rounds=20, rounds_run=30)
+            self.put("learn/%s_diagnostics.json" % f, body)
+        self.run_import()
+        return {f["family"]: f.get("training_history") for f in self.view()["first"]["training"]["families"]}
+
+    def fold(self, family):
+        return "practice-family-made_up-first-" + family
+
+    def shown(self, *actions):
+        """The page after the import, and after each action: the fold's HTML by the action's name."""
+        body = json.dumps(serve._non_finite_to_none(serve.practice_view(), "", set()))
+        return tv._run_node_app("training.html", {"/api/o2/practice": {"status": 200, "body": body}}, list(actions))
+
+    def opened(self, family):
+        return {"type": "open", "id": self.fold(family), "name": family}
+
+    def picked(self, what, value):
+        return {"type": "select_record", "id": self.fold("neural_net") + "-" + what, "index": value, "of": self.fold("neural_net"),
+                "name": "%s %s" % (what, value)}
+
+    @staticmethod
+    def text(html):
+        return re.sub(r"<[^>]+>", "", re.sub(r"</(tr|p|h\d|table|summary|div|option)>", "\n", html))
+
+    def curves(self, html):
+        """The charts that draw a series: for each the points, and the number of separate lines."""
+        svgs = [g for g in re.findall(r"<svg.*?</svg>", html, re.S) if "<circle" in g]
+        return [([tuple(map(float, p)) for p in re.findall(r'<circle cx="([^"]+)" cy="([^"]+)"', g)], g.count("<polyline")) for g in svgs]
+
+    def same(self, curve, values, height):
+        """Every value is a point, at its own height: the first, the last and all between."""
+        points, (lo, hi) = curve[0], (min(values), max(values))
+        self.assertEqual(len(points), len(values))
+        for (_x, y), v in zip(points, values):
+            self.assertAlmostEqual(y, height - 14 - (v - lo) / ((hi - lo) or 1) * (height - 28), delta=0.0501)
+
+    def test_every_held_round_is_a_point_in_all_four_families(self):
+        held = self.history(neural_net=self.net(), **{f: self.tree(f) for f in FAMILIES if f != "neural_net"})
+        out = self.shown(*map(self.opened, FAMILIES))
+        self.assertNotIn("Learning rate, step by step", out["fullHtml"])              # nothing is drawn before a fold is opened
+        for f in FAMILIES:
+            html, h = out["snapshots"][f], held[f]
+            series = [h[k] for k in ("train_loss", "val_loss", "learning_rate") if k in h]
+            self.assertEqual(len(series), 3 if f == "neural_net" else 2)
+            for curve, values in zip(self.curves(html), series):
+                self.same(curve, values, 110)
+                self.assertEqual(curve[1], 1)
+            self.assertIn("(%d rounds ran, all are held)" % len(h["round"]), html)
+            self.assertIn("Dashed line: step %d" % (5 if f == "neural_net" else 19), html)
+            self.assertEqual(len(re.findall(r"<svg[^>]*><line ", html)), len(self.curves(html)))
+        self.assertIn("the weights of step 5, counted from 0; 14 steps ran", out["fullHtml"])
+        self.assertNotIn("ran without the full recording", out["fullHtml"])
+        self.assertNotIn("does not say which steps the model kept", out["fullHtml"])
+
+    def test_a_gap_breaks_the_line_and_is_named(self):
+        h = self.history(neural_net=self.net(bad=(3, 9)))["neural_net"]
+        self.assertEqual(h["val_loss"]["gap_rounds"], [3, 9])
+        out = self.shown(self.opened("neural_net"), self.picked("figure", "dead_unit_pct"))["snapshots"]
+        train, val = self.curves(out["neural_net"])[:2]
+        self.assertEqual((train[1], len(train[0])), (1, 14))
+        self.assertEqual(val[1], 3)
+        self.same(val, h["val_loss"]["values"], 110)
+        self.assertEqual(out["neural_net"].count("No finite value at 2 steps: 3, 9. Nothing is drawn there."), 1)
+        self.assertIn("lowest 1.0000", self.text(out["neural_net"]).split("Validation error, step by step")[1][:80])      # no zero
+        self.assertIn("val_loss: 2 steps, the first is step 3", out["neural_net"])
+        dead = self.curves(out["figure dead_unit_pct"])[3:]                            # one layer has the figure, the other has not
+        self.assertEqual([(len(points), lines) for points, lines in dead], [(12, 3)])
+        self.assertIn("This layer has no such figure: no activation follows it.", out["figure dead_unit_pct"])
+
+    def test_what_was_left_out_and_an_invalid_history_are_named_with_their_reason(self):
+        import test_training_curves as tc
+        whole = self.net(60)
+        block = self.net(60, max_bytes=int(len(json.dumps({"training_curves": whole}, indent=2)) * 0.6))
+        broken = {"schema": tc.td.TRAINING_CURVES_SCHEMA, "every_round": False, "faults": {}}
+        held = self.history(neural_net=block, xgboost=broken)
+        why = held["neural_net"]["layer_figures_left_out"]["reason"]
+        self.assertEqual(held["xgboost"]["status"], "invalid")
+        out = self.shown(self.opened("neural_net"), self.picked("figure", "bias_grad_l2"))
+        self.assertIn("Not held for any layer: the weight and bias gradients. Reason: " + why, out["snapshots"]["neural_net"])
+        left = out["snapshots"]["figure bias_grad_l2"]
+        self.assertIn("Bias gradient, overall size (L2 norm): not held. Reason: " + why, left)
+        self.assertEqual(len(self.curves(left)), 3)                                   # the losses and the learning rate only
+        text = self.text(out["fullHtml"]).replace("&quot;", '"')
+        self.assertIn("The full recording is not shown (invalid). Reason: " + held["xgboost"]["reason"], text)
+        self.assertEqual(text.count("The record holds no full recording of this family."), 2)
+        self.assertEqual(text.count("last 10 rounds saved of 20"), 9)                 # those three as before: summary and two curves
+
+    def test_a_training_without_the_history_is_todays_page_and_one_sentence(self):
+        self.history()
+        out = self.shown(*map(self.opened, FAMILIES))
+        text = self.text(out["fullHtml"])
+        self.assertEqual(text.count("This training ran without the full recording of every round."), 1)
+        self.assertEqual(text.count("last 10 rounds saved of 20"), 12)
+        self.assertEqual([len(c[0]) for c in self.curves(out["fullHtml"])], [10] * 8)
+        self.assertEqual(out["finalHtml"], out["fullHtml"])                           # opening a fold adds nothing
+        for word in ("Dashed line", "are held", "practice-history", "The full recording is not shown", "The record holds no full recording"):
+            self.assertNotIn(word, out["fullHtml"])
+
+    def test_each_layer_each_figure_and_each_epoch_can_be_chosen(self):
+        import test_training_curves as tc
+        curves = tc.made_up_curves(12)
+        rng = tc.np.random.RandomState(1)
+        for parts in curves.histograms.values():                                      # other counts at every step
+            for part in parts:
+                parts[part] = [" ".join(map(str, rng.multinomial(99999, [1 / 32] * 32))) for _ in range(12)]
+        h = self.history(neural_net=curves.block())["neural_net"]
+        names = ["network.0", "network.4", "network.8", "network.12"]
+        opened = self.shown(self.opened("neural_net"))["snapshots"]["neural_net"]
+        offered = re.findall(r'<option value="([^"]+)">([^<]+)<', opened)
+        figures = [k for k, _ in offered if k in h["layer_figures"]]
+        self.assertEqual(sorted(figures), sorted(h["layer_figures"]))
+        self.assertFalse([k for k, words in offered if k == words and k in h["layer_figures"]])          # each has plain words
+        steps = [(k, words) for k, words in offered if k not in h["layer_figures"]]
+        self.assertEqual([int(k) for k, _ in steps], h["weight_histograms"]["rounds"])
+        self.assertEqual([words for _, words in steps if "," in words], ["7, the step the model kept", "11, the last step"])
+        out = self.shown(self.opened("neural_net"), *[self.picked("figure", k) for k in figures], *[self.picked("epoch", k) for k, _ in steps])
+        for k in figures:
+            html = out["snapshots"]["figure " + k]
+            self.assertEqual(re.findall(r"Layer \d of 4 \(([^)]+)\)", html), names * 2)
+            for name, curve in zip(names, self.curves(html)[3:]):
+                self.same(curve, h["layers"][name][k], 90)
+            self.assertIn(k + ": " + h["layer_figures"][k], html.replace("&lt;", "<"))
+        curves.rounds_run, curves._last, curves._best, curves.max_rounds = 20, 19, 15, 12      # stopped at its limit: neither step is held
+        shutil.rmtree(self.out)
+        self.history(neural_net=curves.block())
+        cut = self.shown(self.opened("neural_net"))["snapshots"]["neural_net"]
+        self.assertIn("No dashed line, because this step is not held: step 15,", cut)
+        self.assertIn("20 rounds ran, 12 are held (at most 12): the first 12", cut)
+        self.assertIn('id="%s-epoch" value="11"' % self.fold("neural_net"), cut)
+        for k, _ in steps:
+            drawn = [" ".join(re.findall(r"[\])]: (\d+)</title>", g)) for g in re.findall(r"<svg.*?</svg>", out["snapshots"]["epoch " + k], re.S) if "<title" in g]
+            self.assertEqual(drawn, [h["weight_histograms"]["counts"][n][p][int(k)] for n in names for p in ("weight", "bias")])
+
+    def test_histogram_ranges_the_opening_choice_and_one_drawing(self):
+        """l233a: each part has its own range, equal ends are widened, the list opens at the kept step, a fold draws once."""
+        h = self.history(neural_net=self.net())["neural_net"]
+        out = self.shown(self.opened("neural_net"), dict(self.opened("neural_net"), name="again"))["snapshots"]
+        html = out["neural_net"]
+        self.assertEqual(out["again"], html)
+        self.assertIn('id="%s-epoch" value="5"' % self.fold("neural_net"), html)
+        drawn = [re.findall(r"<title>\[([^,]+), ([^\])]+)[\])]", g) for g in re.findall(r"<svg.*?</svg>", html, re.S) if "<title" in g]
+        parts = [(h["layers"][n][p + "_min"][5], h["layers"][n][p + "_max"][5]) for n in ("network.0", "network.2") for p in ("weight", "bias")]
+        self.assertEqual(parts[3][0], parts[3][1])                                    # one bias only: its range is widened
+        parts[3] = (parts[3][0], parts[3][0] + 1 / 32)                                # the one filled bin of value - 0.5 to value + 0.5
+        self.assertEqual(len(drawn), 4)
+        for bins, (lo, hi) in zip(drawn, parts):
+            self.assertAlmostEqual(float(bins[0][0]), lo, delta=0.002)
+            self.assertAlmostEqual(float(bins[-1][1]), hi, delta=0.002)
+
+    def test_thinned_points_and_a_chart_that_ends_before_the_kept_step_say_so(self):
+        import test_training_curves as tc
+        curves, rounds = tc.td.TrainingCurves(), list(range(2, 1800, 3))
+        curves.tree_rounds({"rounds": rounds, "train": [1.0 if r < 1198 else None for r in rounds], "val": [1.0] * len(rounds),
+                            "rounds_run": 1800, "stride": 3})
+        self.put("learn/lightgbm_diagnostics.json", report("lightgbm", training_curves=curves.block()))
+        body = json.load(open(os.path.join(self.root, "learn/lightgbm_diagnostics.json")))
+        body["training_summary"].update(used_rounds=1200, rounds_run=1800)
+        self.put("learn/lightgbm_diagnostics.json", body)
+        self.run_import()
+        html = self.shown(self.opened("lightgbm"))["snapshots"]["lightgbm"]
+        self.assertNotIn("only the line is drawn", html)
+        self.assertEqual(html.count("a point without a neighbour as a dot"), 1)       # the validation chart: 600 points
+        self.assertEqual(html.count("No dashed line here: this chart does not reach step 1199."), 1)
+
+
 @unittest.skipIf(shutil.which("rsync") is None, "needs rsync")
 class Copied(Base):
     def setUp(self):

@@ -3004,7 +3004,7 @@ const O2_PLAIN_POINTS = {
   bad: "Some saved points are broken or were never saved; they are not drawn.",
 };
 
-function o2MeasurementSvg(m, w, h) {
+function o2MeasurementSvg(m, w, h, mark) {      // mark: a step that gets a dashed line, where the chart reaches it
   const box = el("div");
   const pts = Array.isArray(m.points) ? m.points : [];
   const stepCounts = new Map();
@@ -3085,6 +3085,13 @@ function o2MeasurementSvg(m, w, h) {
   svg.setAttribute("width", w);
   svg.setAttribute("height", h);
 
+  if (typeof mark === "number" && mark >= loStep && mark <= hiStep) {
+    const line = document.createElementNS(SVGNS, "line");
+    [["x1", xOf(mark).toFixed(1)], ["x2", xOf(mark).toFixed(1)], ["y1", 2], ["y2", h - 2], ["stroke-dasharray", "4 3"]].forEach(([k, v]) => line.setAttribute(k, v));
+    line.style.stroke = "var(--series-2)";
+    svg.appendChild(line);
+  }
+
   const segments = [];
   let cur = [];
   let prevStep = null;
@@ -3146,7 +3153,8 @@ function o2MeasurementSvg(m, w, h) {
     "steps " + loStep + ".." + hiStep + " (" + o2FormatVal(uniqueValid[0].step_kind) + "); range " +
     loVal.toPrecision(5) + " - " + hiVal.toPrecision(5) + " (gaps left unplotted)"));
   if (uniqueValid.length > O2_MAX_POINT_CIRCLES) {
-    box.appendChild(o2PlainTech("div", "note", "There are many points, so only the line is drawn.",
+    box.appendChild(o2PlainTech("div", "note", mark !== undefined && segments.some(q => q.length === 1) ?
+      "There are many points: neighbours are drawn as a line, a point without a neighbour as a dot." : "There are many points, so only the line is drawn.",
       "Point markers omitted above " + O2_MAX_POINT_CIRCLES + " points (" + uniqueValid.length + " plotted on polyline, bounded per O2-I)."));
   }
   if (wasOutOfOrder) {
@@ -3774,7 +3782,109 @@ function practiceCurveWords(c) {
   if (c.saved === c.of) return "all " + c.of + " rounds saved" + step;
   return "last " + c.saved + " rounds saved of " + (c.of === null ? "a number that is not recorded" : c.of) + step;
 }
-function practiceTraining(t) {
+// The full recording of one family (training_history, row B128 c): drawn as it is held; what is not there is said in words.
+const PRACTICE_FIGURES = Object.fromEntries([["output_grad", "Output gradient"], ["weight_grad", "Weight gradient"], ["bias_grad", "Bias gradient"]].flatMap(([k, w]) =>
+  [[k + "_l2", w + ", overall size (L2 norm)"], [k + "_mean_abs", w + ", average size"], [k + "_batch_max_abs", w + ", largest size in a batch (average over the batches)"]]).concat([
+  ["train_output_mean", "Activation (the layer's output), mean"], ["train_output_std", "Activation (the layer's output), spread"],
+  ["train_output_zero_fraction", "Activation (the layer's output), share of zeros (0 to 1)"], ["dead_unit_pct", "Dead units (percent)"]],
+  [["weight", "Weights"], ["bias", "Bias"]].flatMap(([k, w]) => [[k + "_l2", w + ", overall size (L2 norm)"], [k + "_mean", w + ", mean"],
+    [k + "_std", w + ", spread"], [k + "_min", w + ", smallest value"], [k + "_max", w + ", largest value"]])));
+const practiceFull = f => o2IsPlainObject(f.training_history) && f.training_history.status === "recorded" ? f.training_history : null;
+// The step whose model was kept, counted from 0; null where the record does not say it.
+function practiceKept(h, used) {
+  if (h.states) return h.states.restored_best.status ? null : h.states.restored_best.round;
+  return used === null ? null : used - 1;
+}
+function practiceHeld(h) {
+  if (h.every_round) return h.rounds_run + " rounds ran, all are held";
+  return h.rounds_run + " rounds ran, " + h.rounds_recorded + " are held (at most " + h.rounds_limit + "): " + (h.round_stride > 1 ? "one for every " + h.round_stride + " rounds" :
+    h.rounds_recorded >= h.rounds_limit ? "the first " + h.rounds_recorded : "the others are missing");
+}
+// A series as [step, value]; a step that the record names as a gap has the value null.
+function practiceSeries(s, steps) {
+  if (Array.isArray(s)) return steps.map((r, i) => [r, s[i]]);
+  const gone = new Set(s.gap_rounds);
+  let i = 0;
+  return steps.map(r => [r, gone.has(r) ? null : s.values[i++]]);
+}
+function practiceCurve(s, steps, kept, w, h) {
+  const rows = practiceSeries(s, steps), gone = rows.filter(r => r[1] === null).map(r => r[0]);
+  const box = o2MeasurementSvg({points: rows.map(([step, value]) => value === null ? {step, valid: false, status: "not_recorded", reason: "no finite value"} :
+    {step, value, valid: true, step_kind: "round"})}, w, h, kept);
+  const svg = box.querySelector("svg");
+  if (svg) svg.setAttribute("viewBox", "0 0 " + w + " " + h);       // so that it can shrink in a narrow window
+  if (gone.length) box.appendChild(el("p", "note", "No finite value at " + (gone.length > 1 ? gone.length + " steps: " : "step ") + gone.slice(0, 20).join(", ") +
+    (gone.length > 20 ? " and later ones, the last " + gone[gone.length - 1] : "") + ". Nothing is drawn there."));
+  const there = rows.filter(r => r[1] !== null).map(r => r[0]);
+  if (kept !== null && there.length && kept <= steps[steps.length - 1] && (kept < there[0] || kept > there[there.length - 1]))
+    box.appendChild(el("p", "note", "No dashed line here: this chart does not reach step " + kept + "."));
+  return box;
+}
+function practicePick(box, id, words, options, start, draw) {
+  const sel = el("select"), out = el("div"), label = el("label", null, words);
+  sel.id = label.htmlFor = id;
+  options.forEach(([value, text]) => { const o = el("option", null, text); o.value = value; sel.appendChild(o); });
+  sel.value = start;
+  const show = () => { out.textContent = ""; part(out, [], "this choice", () => out.appendChild(draw(sel.value))); };
+  sel.addEventListener("change", show);
+  [label, sel, out].forEach(n => box.appendChild(n));
+  show();
+}
+function practiceLayers(box, h, kept, id) {
+  const names = Object.keys(h.layers).sort((a, b) => a.localeCompare(b, "en", {numeric: true})), order = Object.keys(PRACTICE_FIGURES);
+  const gone = h.layer_figures_left_out, hist = h.weight_histograms, last = h.states.terminal.round;
+  const grid = fill => { const g = el("div", "practice-layers"); names.forEach((n, i) => {
+    const card = el("div", "o2-series-card");
+    card.appendChild(el("h4", null, "Layer " + (i + 1) + " of " + names.length + " (" + n + ")"));
+    fill(card, n);
+    g.appendChild(card);
+  }); return g; };
+  const held = (n, stride) => n === h.rounds_recorded ? "Held for every recorded step." : "Held for " + n + " of the " + h.rounds_recorded + " recorded steps: one for every " +
+    stride + ", with the kept and the last one where they were recorded. The steps between are not held.";
+  box.appendChild(el("h4", null, "Each layer, step by step"));
+  box.appendChild(el("p", "note", held(h.layer_rounds.length, h.layer_stride) + (h.layer_stride > 1 ? " Points that are not neighbours are not joined." : "") + " Each chart has its own scale."));
+  if (gone) box.appendChild(el("p", "note", "Not held for any layer: the weight and bias gradients. Reason: " + gone.reason + "."));
+  practicePick(box, id + "-figure", "Figure ", Object.keys(h.layer_figures).sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(k => [k, PRACTICE_FIGURES[k] || k]), "output_grad_l2", k => {
+    const out = el("div"), missing = gone && gone.figures.includes(k);
+    out.appendChild(missing ? el("p", "note", (PRACTICE_FIGURES[k] || k) + ": not held. Reason: " + gone.reason + ".") : grid((card, n) =>
+      card.appendChild(h.layers[n][k] ? practiceCurve(h.layers[n][k], h.layer_rounds, kept, 300, 90) : el("p", "note", "This layer has no such figure" +
+        (k === "dead_unit_pct" ? ": no activation follows it." : k.startsWith("bias_") ? ": it has no bias." : ".")))));
+    out.appendChild(o2TechDetails(k + ": " + h.layer_figures[k]));
+    return out;
+  });
+  box.appendChild(el("h4", null, "How the weights were spread, layer by layer"));
+  box.appendChild(o2PlainTech("div", "note", held(hist.rounds.length, hist.stride) + " Each picture counts the values in " + hist.bins + " equal bins from the smallest to the largest value of " +
+    "that step, so the range differs from step to step; where all values are equal, it is that value plus and minus one half.", "edges: " + hist.edges));
+  practicePick(box, id + "-epoch", "Step ", hist.rounds.map(r => [r, r + (r === kept ? ", the step the model kept" : "") + (r === last ? ", the last step" : "")]),
+    hist.rounds.includes(kept) ? kept : hist.rounds[hist.rounds.length - 1], value => grid((card, n) => ["weight", "bias"].forEach(p => {
+      const word = p === "weight" ? "Weights" : "Bias", s = hist.counts[n][p], at = (x, steps) => (practiceSeries(x, steps).find(q => q[0] === Number(value)) || [0, null])[1];
+      if (!s) return card.appendChild(el("p", "note", word + ": this layer has none."));
+      card.appendChild(el("p", null, word + ", " + hist.elements[n][p] + " values"));
+      const text = at(s, hist.rounds);
+      if (text === null) return card.appendChild(el("p", "note", "No histogram was recorded at this step."));
+      let [lo, hi] = ["_min", "_max"].map(e => at(h.layers[n][p + e], h.layer_rounds));
+      if (lo === null || hi === null) return card.appendChild(o2PlainTech("div", "note", "Not drawn: the smallest and largest value of this step are not held.", "counts: " + text));
+      if (lo === hi) [lo, hi] = [lo - 0.5, hi + 0.5];
+      card.appendChild(o2WeightHistogramSvg({tensorKey: n + "." + p, counts: text.split(" ").map(Number), bins: Array.from({length: hist.bins + 1}, (_, i) => lo + (hi - lo) * i / hist.bins)},
+        280, 84, "step " + value));
+    })));
+}
+function practiceHistory(box, h, kept, id) {
+  const last = h.round[h.round.length - 1], gaps = Object.entries(h.gaps || {});
+  box.appendChild(el("p", "note", practiceHeld(h) + ". Steps are numbered from 0." + (h.round_stride > 1 ? " The steps between are not held, so the points are not joined." : "")));
+  box.appendChild(el("p", "note", kept === null ? "Which step the model kept: " + PRACTICE_NONE + (h.states ? ": " + h.states.restored_best.reason : "") + "." :
+    (kept > last ? "No dashed line, because this step is not held: step " : "Dashed line: step ") + kept + (h.states ? ", the step whose weights the model kept (lowest validation error)." : ", the last step in the model.") +
+    (kept < last ? " The later steps are not in the model." : "")));
+  ["train_loss", "val_loss", "learning_rate"].filter(k => h[k]).forEach(k => {
+    box.appendChild(el("h4", null, O2_MEASUREMENT_LABELS[k]));
+    box.appendChild(practiceCurve(h[k], h.round, kept, 420, 110));
+  });
+  Object.entries(h.faults || {}).forEach(([k, f]) => box.appendChild(el("p", "note", "The recording had a fault in " + k + ", " + f.count + " times. The first: " + f.first_error)));
+  if (gaps.length) box.appendChild(o2PlainTech("div", "note", "Some steps have no finite value in " + gaps.length + " of the recorded series. They are named here and left open in the charts.",
+    gaps.map(([k, g]) => k + ": " + g.count + " steps, the first is step " + g.first_round).join("\n")));
+  if (h.layers) practiceLayers(box, h, kept, id);
+}
+function practiceTraining(t, id) {
   const box = el("div");
   if (!t.families.length) {
     box.appendChild(el("p", "note", "The four families: " + PRACTICE_NONE + ": " + t.reason));
@@ -3786,12 +3896,14 @@ function practiceTraining(t) {
   // The report's errors belong to the kept model where it says how many steps that has; otherwise to the last step.
   const val = (f, name) => { const m = one(f, name); return m && m.status === "recorded" ? m.value : null; };
   const err = (f, name) => num(f, name) + (val(f, name) !== null && val(f, "used_rounds") === null ? " (its last step)" : "");
+  const keptAt = f => practiceFull(f) ? practiceKept(practiceFull(f), val(f, "used_rounds")) : null;
   const all = f => val(f, "rounds_run") || f.curve.of || "a number that is not recorded";
   box.appendChild(el("h4", null, "The four families side by side"));
   box.appendChild(table(["what"].concat(t.families.map(f => f.family + (f.family === t.winner ? " (best score)" : ""))), [
     ["ended", ...t.families.map(f => f.returncode === 0 ? "yes" : "failed (exit code " + f.returncode + ")")],
     ["score (Step 5)", ...t.families.map(f => practiceText(f.score))],
-    ["steps kept", ...t.families.map(f => val(f, "used_rounds") === null ? num(f, "used_rounds") : val(f, "used_rounds") + " of " + all(f))],
+    ["steps kept", ...t.families.map(f => val(f, "used_rounds") === null ? keptAt(f) !== null ? "the weights of step " + keptAt(f) + ", counted from 0; " +
+      practiceFull(f).rounds_run + " steps ran" : num(f, "used_rounds") : val(f, "used_rounds") + " of " + all(f))],
     ["training error of the kept model", ...t.families.map(f => err(f, "final_train_loss"))],
     ["validation error of the kept model", ...t.families.map(f => err(f, "final_val_loss"))],
     ["overfit gap (validation minus training)", ...t.families.map(f => err(f, "overfit_gap"))],
@@ -3806,20 +3918,31 @@ function practiceTraining(t) {
   ]));
   box.appendChild(el("p", "note", "The neural net's errors are on a standardized target, the trees' on the raw one: compare errors and gaps within a family, " +
     "scores across them. The verdict is the one the training wrote itself."));
-  if (t.families.some(f => val(f, "final_train_loss") !== null && val(f, "used_rounds") === null)) box.appendChild(el("p", "note",
+  const late = t.families.filter(f => val(f, "final_train_loss") !== null && val(f, "used_rounds") === null);
+  if (late.length) box.appendChild(el("p", "note", late.some(f => keptAt(f) !== null) ?
+    "\"its last step\": this is the error of the last step. The row \"steps kept\" names the step that the model kept, where the record says it." :
     "\"its last step\": the report gives the error of the last step and does not say which steps the model kept. " +
     "The neural net keeps the step with the lowest validation error, which can be an earlier one."));
+  const some = t.families.some(f => f.training_history);
+  if (!some && t.families.some(f => f.report.status === "recorded")) box.appendChild(el("p", "note", "This training ran without the full recording of every round."));
   t.families.forEach(f => {
-    const d = el("details", "practice-family");
-    d.appendChild(el("summary", null, f.family + ": curves (" + practiceCurveWords(f.curve) + ") and inputs"));
+    const d = el("details", "practice-family"), h = practiceFull(f);
+    d.id = "practice-family-" + id + "-" + f.family;
+    d.appendChild(el("summary", null, f.family + ": curves (" + (h ? practiceHeld(h) : practiceCurveWords(f.curve)) + ") and inputs"));
     if (f.report.status !== "recorded") d.appendChild(el("p", "note", practiceText(f.report)));
-    ["train_loss", "val_loss"].forEach(n => {
+    if (h) {                                 // drawn when the fold is opened, not before
+      const hold = el("div", "practice-history");
+      d.appendChild(hold);
+      d.addEventListener("toggle", () => { if (d.open && !hold.children.length) part(hold, [], "full recording", () => practiceHistory(hold, h, keptAt(f), d.id)); });
+    } else if (f.training_history) d.appendChild(el("p", "note", "The full recording is not shown (" + f.training_history.status + "). Reason: " + f.training_history.reason));
+    else if (some && f.report.status === "recorded") d.appendChild(el("p", "note", "The record holds no full recording of this family."));
+    if (!h) ["train_loss", "val_loss"].forEach(n => {
       const m = one(f, n);
       d.appendChild(el("h4", null, O2_MEASUREMENT_LABELS[n] + " (" + practiceCurveWords(f.curve) + ")"));
       d.appendChild(m && m.status === "recorded" ? o2MeasurementSvg(m, 420, 110) : el("p", "note", num(f, n)));
     });
     const kept = val(f, "used_rounds"), steps = ((one(f, "train_loss") || {}).points || []).map(p => p.step);
-    const later = kept === null ? [] : steps.filter(s => s >= kept);
+    const later = h || kept === null ? [] : steps.filter(s => s >= kept);
     if (later.length) d.appendChild(el("p", "note", (later.length === steps.length ? "These later steps (" + later[0] + " to " +
       later[later.length - 1] + ") are not in the model" : "The steps from " + later[0] + " on are not in the model") +
       ": it keeps the first " + kept + " of " + all(f) + ", and steps are numbered from 0."));
@@ -4087,7 +4210,12 @@ function practiceNets(x) {
     ["o2-effective-architecture", "o2-layer-inspector"].forEach(id => out.querySelectorAll("." + (id === "o2-layer-inspector" ? "o2-inspector-card" : "o2-section"))
       .forEach(n => { if (n.id === id) n.id = "practice-" + id; }));      // the older records above use these ids
     if (problems.length) out.appendChild(el("p", "note", "This record has faults: " + problems.join("; ")));
-    out.appendChild(el("p", "note", "Activations: " + PRACTICE_NONE + ". Gradients for each epoch: " + PRACTICE_NONE + ". Weights during the training: " + PRACTICE_NONE +
+    const own = r.name === "net-first" ? x.first : x.retrains.find(q => "net-retrain-" + q.id === r.name);
+    const nn = own && own.training.families.find(f => f.family === "neural_net"), h = nn && nn.training_history;
+    if (h) out.appendChild(el("p", "note", "The lines above speak of the finished model file, which holds no history. " + (practiceFull(nn) ?
+      "What each layer did during the training was recorded: open neural_net under " + (own === x.first ? "\"First training\"" : "\"Training of " + words(r.name.slice(4)) + "\"") + " below." :
+      "The full recording of the training is not shown (" + h.status + "). Reason: " + h.reason)));
+    else out.appendChild(el("p", "note", "Activations: " + PRACTICE_NONE + ". Gradients for each epoch: " + PRACTICE_NONE + ". Weights during the training: " + PRACTICE_NONE +
       ". The run saved only the finished model file."));
     out.appendChild(o2TechDetails("model file sha256 " + r.checkpoint_sha256 + "\nthis record sha256 " + d.sha256));
     return out;
@@ -4139,12 +4267,12 @@ async function initPractice() {
     part(sec, extra, "neural nets", () => sec.appendChild(practiceNets(x)));
     part(sec, extra, "attribution", () => sec.appendChild(practiceAttribution(x)));
     sec.appendChild(el("h3", null, "First training"));
-    if (x.first) part(sec, extra, "first training", () => sec.appendChild(practiceTraining(x.first.training)));
+    if (x.first) part(sec, extra, "first training", () => sec.appendChild(practiceTraining(x.first.training, x.id + "-first")));
     else sec.appendChild(el("p", "note", PRACTICE_NONE + ": see the reason above"));
     x.retrains.forEach((r, i) => {
       const t = el("details");
       t.appendChild(el("summary", null, "Training of retrain " + (i + 1) + " (" + r.answer + ")"));
-      part(t, extra, "retrain " + (i + 1), () => t.appendChild(practiceTraining(r.training)));
+      part(t, extra, "retrain " + (i + 1), () => t.appendChild(practiceTraining(r.training, x.id + "-retrain-" + r.id)));
       sec.appendChild(t);
     });
     const names = [x.first && "first training"].concat(x.retrains.map((r, i) => "retrain " + (i + 1))).filter(Boolean);

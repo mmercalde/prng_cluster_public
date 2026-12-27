@@ -135,3 +135,7 @@ the folder `practice/`; `schema_version`, contract version, pinned manifest and 
   that training's neural net, from the model file whose sum the training's record names.
 - `GET /api/o2/practice` returns the trainings and the counts; `GET /api/o2/practice/<kind>/<experiment>/<name>` one chosen
   record, kind `attribution`, `draw` or `net`. The page is `/training`. The production side stays totals only.
+- `training_history` of a family (l232a): where the training ran with the full recording, the page draws every held round of that
+  family in its fold, and for the neural net each layer's figures and weight histograms, one choice at a time. A step without a
+  finite value stays open and is named; what was left out or refused stands there with its reason. A training without it keeps the
+  last ten rounds and says so. The page calculates no figure; it places the 32 counts between the recorded smallest and largest value.

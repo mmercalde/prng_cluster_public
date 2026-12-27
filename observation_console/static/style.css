@@ -207,3 +207,7 @@ svg { background: var(--chart-bg); border: 1px solid var(--row-line); }
 .o2-tech-body { font-family: ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; padding: 2px 0 2px 12px; }
 .o2-plain-block { margin: 2px 0 6px; }
 .o2-glossary table { margin-top: 4px; }
+/* The full recording of a practice training: the charts shrink with a narrow window. */
+.practice-layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 8px; margin: 6px 0; }
+.practice-history svg { max-width: 100%; height: auto; }
+.practice-history select { max-width: 100%; }

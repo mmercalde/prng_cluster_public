@@ -387,6 +387,21 @@ class Inside(Base):
         self.run_import()                                                           # an earlier record stays
         self.assertEqual(open(os.path.join(self.out, "practice/made_up/net-first.json"), "rb").read(), first)
 
+    @unittest.skipUnless(tv.NODE, "node not available in this environment")
+    def test_the_net_does_not_deny_a_history_that_the_training_has(self):
+        """l232a: with the full recording the page names its place; an invalid one is named with its reason."""
+        import test_training_curves as tc
+        stage = "learn/s5/cmp-neural_net/"
+        shutil.copytree(os.path.join(self.root, HOME), os.path.join(self.root, stage))
+        for block, words in ((tc.made_up_curves(5).block(), "What each layer did during the training was recorded: open neural_net under"),
+                             ({"schema": "x"}, "The full recording of the training is not shown (invalid). Reason: ")):
+            self.put(stage + "neural_net_diagnostics.json", practice.report("neural_net", training_curves=block))
+            shutil.rmtree(self.out, ignore_errors=True)
+            self.run_import()
+            _html, text, _said = self.page()
+            self.assertIn(words, text)
+            self.assertNotIn("Gradients for each epoch: not recorded", text)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
