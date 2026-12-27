@@ -306,6 +306,9 @@ class ScreenPlan:
     def _skips(self, records):
         from prediction_generator import PredictionGenerator
         fb = self.settings["default_skip"]
+        if any("sequence_alignment" in r for r in records):
+            raise Step1ScreenError("screen: these survivors keep their own place on the draws (sequence_alignment); "
+                                   "the screen counts from the first row of the file and is refused for them")
         # unbound call: _get_survivor_skip reads only the survivor (prediction_generator.py:530-552)
         return [PredictionGenerator._get_survivor_skip(None, dict(r), fb) for r in records]
 

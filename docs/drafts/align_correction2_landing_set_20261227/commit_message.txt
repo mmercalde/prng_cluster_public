@@ -1,0 +1,3 @@
+Correction 2 of the training alignment, practice only, lands off: in a practice workspace set up with sequence_alignment a survivor keeps its place on the draws, the same for training, target, votes, grading, attribution and retrain; a target with a missing or not finite part stops Step 3; real draws cannot get it (Claude s909a to s919a; attacks and reads s910a, s913a, s916a, s918a, s920a; Beta: X-ALIGN-PLACE R1, final disposition 2026-12-27, no material objection; owner 2026-12-27; row B241 new, B235 and B240 noted; record docs/drafts/align_correction2_landing_set_20261227)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

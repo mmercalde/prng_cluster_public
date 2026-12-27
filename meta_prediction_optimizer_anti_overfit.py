@@ -5147,6 +5147,27 @@ def main():
     lottery_data, _lottery_raw = _read_json_bytes(args.lottery_data)   # [hash policy B4] one read
     lottery_history = [d['draw'] if isinstance(d, dict) else d for d in lottery_data]
     
+    # sequence_alignment: in a practice workspace set up with it every scored row must carry its place, or no
+    # model is made; the model's record then names the rule. The folder is always asked (utils/sequence_alignment.py
+    # setting_of): where nothing names the rule it is off and only rows that carry a place are refused
+    _aligned_rule = None
+    from utils.sequence_alignment import RULE, records_of, setting_of
+    try:
+        if setting_of(Path(__file__).resolve().parent) == "practice":
+            with open(args.survivors) as _f:
+                _rows = json.load(_f)
+            if records_of(_rows, split=len(lottery_history)) is None:
+                raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+                                 f"and the rows of {args.survivors} carry none")
+            _aligned_rule = RULE
+        else:
+            with open(args.survivors, "rb") as _f:       # every row or none has a place: the start of the file shows it
+                if b'"sequence_alignment"' in _f.read(1 << 20):
+                    raise ValueError(f"the rows of {args.survivors} carry a place on the draws (sequence_alignment) and "
+                                     "this folder is not set up with it")
+    except ValueError as _e:
+        print(f"REFUSED: {_e}; no model is made from them", file=sys.stderr)
+        sys.exit(2)
     # Run optimizer
     try:
         optimizer = AntiOverfitMetaOptimizer(
@@ -5188,6 +5209,8 @@ def main():
             else _item26_recipe(args, _step2_record, parser))
     if _i26:
         optimizer.data_context['retrain_recipe'] = _i26
+    if _aligned_rule is not None:
+        optimizer.data_context['sequence_alignment'] = {"rule": _aligned_rule, "status": "hypothesis"}
     # [grading fix 5, attack-3 B2] behind --record-training-input (fix 6: default on; off adds
     # nothing; added after the fingerprint is computed, so fingerprint_hash is unchanged)
     if getattr(args, 'record_training_input', 'on') == 'on':

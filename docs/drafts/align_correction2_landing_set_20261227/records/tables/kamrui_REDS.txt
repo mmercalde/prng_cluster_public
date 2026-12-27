@@ -1,0 +1,23 @@
+SAME tests/attack_s293a/test_s293a_attacks.py base RED alone in NEW3 RED lines 8 diff 0
+DIFF tests/test_s57f_step23_fixup.py base RED alone in NEW3 RED lines 325 diff 614
+      -E        +  where 1 = CompletedProcess(args=['/home/michael/venvs/torch/bin/python3', '-c', "import sys; sys.path.insert(0,'.'); from step23...ved set. Update <P>').returncode
+      -tests/test_s57f_step23_fixup.py#: AssertionError
+      -E       AssertionError: Traceback (most recent call last):
+      -E           File "<P>", line 144, in resolve_for_steps23
+      -E             resolved = resolve_execution_set(
+      -E           File "<P>", line 627, in resolve_execution_set
+      -E             raise ExecutionSetError(
+      -E         execution_set.ExecutionSetError: node 'localhost' declares worker_hostname 'zeus-ubuntu-vm' but this machine reports 'kamrui' (socket.gethostname()). The miner worker identity is f'{socket.gethostname()}:gpu{id}', so a local worker would never match the resolved set. Update <P>
+      -E
+      -E         The above exception was the direct cause of the following exception:
+      -E
+      -E         Traceback (most recent call last):
+      -E           File "<string>", line 1, in <module>
+      -E           File "<P>", line 155, in resolve_for_steps23
+SAME tests/test_registry_ll_register.py base RED alone in NEW3 RED lines 6 diff 0
+SAME tests/test_step2_recheck_inputs_s109f.py base RED alone in NEW3 RED lines 6 diff 0
+DIFF tests/attack2_item7/test_io_apply.py base RED alone in NEW3 RED lines 7 diff 4
+      -E           utils.gate_reservation.ReservationError: RESERVATION_INVALID: /var/tmp/s97x_apply_zqkgm8zg/gate_cfg.json differs from the committed reservation <T>/configs/walk_forward_gate.json in ['state_root', 'gate_paths_cfg']; a named config may not change the reservation
+      +E           utils.gate_reservation.ReservationError: RESERVATION_INVALID: /var/tmp/s97x_apply_wf0j8xas/gate_cfg.json differs from the committed reservation <T>/configs/walk_forward_gate.json in ['state_root', 'gate_paths_cfg']; a named config may not change the reservation
+      -E           agents.walk_forward_gate.TryRefused: TRY_REFUSED: RESERVATION_INVALID: RESERVATION_INVALID: /var/tmp/s97x_apply_zqkgm8zg/gate_cfg.json differs from the committed reservation <T>/configs/walk_forward_gate.json in ['state_root', 'gate_paths_cfg']; a named config may not change the reserva
+      +E           agents.walk_forward_gate.TryRefused: TRY_REFUSED: RESERVATION_INVALID: RESERVATION_INVALID: /var/tmp/s97x_apply_wf0j8xas/gate_cfg.json differs from the committed reservation <T>/configs/walk_forward_gate.json in ['state_root', 'gate_paths_cfg']; a named config may not change the reserva

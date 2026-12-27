@@ -195,7 +195,8 @@ def test_seal_and_grade_go_by_date_and_session(tmp_path, monkeypatch, order, abs
     old = version(history, "20210605T100000000000")
     new = version(listed, "20210605T140000000000", old.sha256)
     ws = SimpleNamespace(ledger=tmp_path / "p/sealed_pools.jsonl", ledger_dir=tmp_path / "p", root=str(tmp_path),
-                         stream_id="s", known_log=tmp_path / "p/outcome_known.jsonl", watch_pointer="pointer")
+                         stream_id="s", known_log=tmp_path / "p/outcome_known.jsonl", watch_pointer="pointer",
+                         marker={})      # a two-session practice's marker (scripts/practice/random_control.py seal)
     folder = tmp_path / "p/random_control"
     folder.parent.mkdir()
     monkeypatch.setattr(RC, "resolve_pointer", lambda _: old)

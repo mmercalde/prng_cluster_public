@@ -281,18 +281,19 @@ def latest_draw_key(rows):
     return max((draw_key(r) for r in rows), key=time_order_key)
 
 
-def next_draw_key(key):
+def next_draw_key(key, sessions=SESSIONS):
     """(fix 1, B2) The draw slot after `key` on the two-session schedule: midday -> the same
-    date's evening; evening -> the next date's midday. Step 6 uses it to refuse a declared target
-    that does not follow its history. The grader does not use it: it checks the target against
+    date's evening; evening -> the next date's midday. A practice stream of one session names it in
+    `sessions` (utils/sequence_alignment.py); then it is the next date's draw of that session. Step 6
+    uses it to refuse a declared target that does not follow its history. The grader does not use it: it checks the target against
     the grading version's own draws (_target_follows)."""
     if key is None:
         return None
     d, s = key
-    if s == "midday":
+    if s == "midday" and "evening" in sessions:
         return (d, "evening")
     nd = datetime.strptime(d, "%Y-%m-%d").date().toordinal() + 1
-    return (datetime.fromordinal(nd).strftime("%Y-%m-%d"), "midday")
+    return (datetime.fromordinal(nd).strftime("%Y-%m-%d"), "midday" if "midday" in sessions else "evening")
 
 
 def valid_target(date, session):

@@ -122,7 +122,9 @@ OUTPUT_NAMES = ("attribution_cycle.json", "extraction_priorities.json", "signed_
 Q3_REF = "Beta X-LL7-LL8 R1 Q3"
 EXIT_OK, EXIT_REFUSED, EXIT_ERROR = 0, 2, 3
 Q4_REF = "Beta X-LL6-BUNDLE R1 Q4 (docs/exchange/from_beta/X-LL6-BUNDLE_R1_BETA_REVIEW.md)"
-MISS_REPORT_SHA256 = "ec7c7ad16b25362e1800258c7a3667e1f8150b73739e08b43b5522f028116d76"
+# Correction 2 (2026-12-26): the file's rebuild_ranking refuses rows that carry a place (sequence_alignment);
+# LL-8 does not call it, and the functions it does call are unchanged.
+MISS_REPORT_SHA256 = "d53a4ccb3c24ca98b2534f64fb4d9f447c15c31d0dc12077f3d9fe27951695e2"
 ADVISORY = ("ADVISORY / DEVELOPMENT. A pointer, not a measurement of hit rate. The measured "
             "answer is a graded comparison of declared Step 5 variants (LL-3 flags) on the "
             "walk-forward, at equal k, against k/1000 and the unlearned arm.")

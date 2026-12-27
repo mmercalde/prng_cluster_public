@@ -1,0 +1,29 @@
+practice_first/ended_1798223366/private/checkpoint/survivors_with_scores.json 1096 holdout draws [158.0] no dict 0 missing {} nonfinite 0 q 0.12118535672078944 0.15947275227606297 temporal 0: 956
+practice_first/ended_1798223366/ws/loop_runs/checkpoint_import/survivors_with_scores.json 1096 holdout draws [158.0] no dict 0 missing {} nonfinite 0 q 0.12118535672078944 0.15947275227606297 temporal 0: 956
+practice_first/ended_1798223366/ws/survivors_with_scores.json 1096 holdout draws [159.0] no dict 0 missing {} nonfinite 0 q 0.12071681958532245 0.1566119088085178 temporal 0: 934
+practice_first/ended_1798228536/private/checkpoint/survivors_with_scores.json 1096 holdout draws [158.0] no dict 0 missing {} nonfinite 0 q 0.12118535672078944 0.15947275227606297 temporal 0: 956
+practice_first/ended_1798228536/ws/loop_runs/checkpoint_import/survivors_with_scores.json 1096 holdout draws [158.0] no dict 0 missing {} nonfinite 0 q 0.12118535672078944 0.15947275227606297 temporal 0: 956
+practice_first/ended_1798228536/ws/survivors_with_scores.json 1096 holdout draws [159.0] no dict 0 missing {} nonfinite 0 q 0.12071681958532245 0.1566119088085178 temporal 0: 934
+practice_first/learn/survivors_with_scores.json 1096 holdout draws [158.0] no dict 0 missing {} nonfinite 0 q 0.12118535672078944 0.15947275227606297 temporal 0: 956
+practice_first/private/checkpoint/survivors_with_scores.json 1096 holdout draws [158.0] no dict 0 missing {} nonfinite 0 q 0.12118535672078944 0.15947275227606297 temporal 0: 956
+practice_first/private_b/checkpoint/survivors_with_scores.json 1096 holdout draws [159.0] no dict 0 missing {} nonfinite 0 q 0.12071681958532245 0.1566119088085178 temporal 0: 934
+practice_first/ws/loop_runs/checkpoint_import/survivors_with_scores.json 1096 holdout draws [158.0] no dict 0 missing {} nonfinite 0 q 0.12118535672078944 0.15947275227606297 temporal 0: 956
+practice_first/ws/survivors_with_scores.json 1096 holdout draws [159.0] no dict 0 missing {} nonfinite 0 q 0.12071681958532245 0.1566119088085178 temporal 0: 934
+practice_first/ws_b/loop_runs/checkpoint_import/survivors_with_scores.json 1096 holdout draws [159.0] no dict 0 missing {} nonfinite 0 q 0.12071681958532245 0.1566119088085178 temporal 0: 934
+practice_second/learn/survivors_with_scores.json 1096 holdout draws [158.0] no dict 0 missing {} nonfinite 0 q 0.12236101818002233 0.1525637659953647 temporal 0: 954
+practice_second/private/checkpoint/survivors_with_scores.json 1096 holdout draws [158.0] no dict 0 missing {} nonfinite 0 q 0.12236101818002233 0.1525637659953647 temporal 0: 954
+practice_second/saved/step5/survivors_with_scores.json 1096 holdout draws [158.0] no dict 0 missing {} nonfinite 0 q 0.12236101818002233 0.1525637659953647 temporal 0: 954
+practice_second/ws/loop_runs/checkpoint_import/survivors_with_scores.json 1096 holdout draws [158.0] no dict 0 missing {} nonfinite 0 q 0.12236101818002233 0.1525637659953647 temporal 0: 954
+c_00052_20261226T021520919274Z/swap-34092ecbc8124d96bcd00ff3ba4fe33f/survivors_with_scores.json 1096 holdout draws [168.0] no dict 0 missing {} nonfinite 0 q 0.12486856207213823 0.15857557206069633 temporal 0: 934
+c_00103_20261226T034414054410Z/swap-90617b9d09374bba8ca873d75bc63bec/survivors_with_scores.json 1096 holdout draws [179.0] no dict 0 missing {} nonfinite 0 q 0.126496675698363 0.15780529715971528 temporal 0: 924
+c_00154_20261226T045709946089Z/swap-2ef677ce09fb45e3aa98e31387bde1c5/survivors_with_scores.json 1096 holdout draws [188.0] no dict 0 missing {} nonfinite 0 q 0.1262174915135752 0.16277483736011772 temporal 0: 904
+c_00205_20261226T062409325737Z/swap-cbde6a32eb1b46e9b949c60d786d05d4/survivors_with_scores.json 1096 holdout draws [199.0] no dict 0 missing {} nonfinite 0 q 0.12766378485752733 0.1614279413044727 temporal 0: 930
+c_00256_20261226T074053683926Z/swap-888777149edf44d1ac46b8f4b4c13685/survivors_with_scores.json 1096 holdout draws [208.0] no dict 0 missing {} nonfinite 0 q 0.12787540555990273 0.1577105316945988 temporal 0: 912
+practice_second/ws/survivors_with_scores.json 1096 holdout draws [208.0] no dict 0 missing {} nonfinite 0 q 0.12787540555990273 0.1577105316945988 temporal 0: 912
+practice_second/records/spec.json {'start_date': '2021-06-01', 'n_days': 1295}
+practice_second/records/ws/loop_workspace.json {'genesis_sha256': 'fe9c040c4ce339bdcf4a45c50fbc2e03071b06eefb61e4d41ea2e04a9b8d2314', 'schema': 'tfm.practice_loop.v1', 'step2_apply': 'on', 'total_records': 2590}
+practice_second/spec.json {'start_date': '2021-06-01', 'n_days': 1295}
+practice_second/ws/loop_workspace.json {'genesis_sha256': 'fe9c040c4ce339bdcf4a45c50fbc2e03071b06eefb61e4d41ea2e04a9b8d2314', 'schema': 'tfm.practice_loop.v1', 'step2_apply': 'on', 'total_records': 2590}
+practice_second/learn/watcher_policies.json {'_description': 'Draw counts, pool sizes and initial rejection safeguards for per-retrain comparison.', 'holdback_draws': 300, 'watch_draws': 300, 'k_record': 20, 'k_worse': 100, 'k_broken': 300, 'broken_floor': 75, 'loss_margin': 10}
+practice_second/records/ws/watcher_policies.json {'_description': 'Draw counts, pool sizes and initial rejection safeguards for per-retrain comparison.', 'holdback_draws': 300, 'watch_draws': 300, 'k_record': 20, 'k_worse': 100, 'k_broken': 300, 'broken_floor': 75, 'loss_margin': 10}
+practice_second/saved/draws/watcher_policies.json {'_description': 'Draw counts, pool sizes and initial rejection safeguards for per-retrain comparison.', 'holdback_draws': 300, 'watch_draws': 300, 'k_record': 20, 'k_worse': 100, 'k_broken': 300, 'broken_floor': 75, 'loss_margin': 10}

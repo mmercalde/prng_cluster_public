@@ -4038,7 +4038,12 @@ function practiceControl(q) {
   return box;
 }
 // Every practice run trained by the programs of 2026-12-26 has it; the package that corrects the alignment says from which run on it no longer stands here.
-const PRACTICE_LIMITATION = "These rankings are shown as the experiment produced them. The models were trained with a documented alignment discrepancy: 19 of the 89 input features and the training target. The records are unchanged.";
+// The package that corrects the alignment (Correction 2, utils/sequence_alignment.py, setting sequence_alignment)
+// takes PRACTICE_LIMITATION away from its first run on: a run that carries the setting gets PRACTICE_HYPOTHESIS
+// instead; older runs keep their sentence.
+const PRACTICE_HYPOTHESIS = "Behind each survivor's search window, the outputs laid on the draws follow a rule that is an experimental hypothesis, not established ground truth.";
+const practiceLimitation = x => ((x.progress || {}).sequence_alignment === "practice" ? PRACTICE_HYPOTHESIS : PRACTICE_LIMITATION);
+const PRACTICE_LIMITATION = "These rankings are shown as the experiment produced them. The models were trained with a documented alignment discrepancy: 53 of the 89 input features (19 compare an output with a draw, 34 are made from the same outputs) and the training target. The records are unchanged.";
 function practicePools(x) {
   const box = el("div"), p = x.progress || {};
   box.appendChild(el("h3", null, "Pools of 20, 100 and 300: class practice (synthetic practice draws)"));
@@ -4170,7 +4175,7 @@ function practiceMap(x, d) {
     " have no sealed record to compare with." :
     "Only the sealed pool is shown. The ranking of all numbers: " + practiceText(r.ranking) + "."));
   box.appendChild(el("p", "note", "Candidate ranking — probability calibration pending. A rank or a raw score gives the model's order of the numbers; it is not a probability."));
-  box.appendChild(el("p", "note", PRACTICE_LIMITATION));
+  box.appendChild(el("p", "note", practiceLimitation(x)));
   const read = i => {
     const at = order.indexOf(i), first = pool.indexOf(i), inside = sizes.filter(k => r.pools[k].pool.includes(i));
     const score = r.raw_scores.status !== "recorded" ? practiceText(r.raw_scores) :
@@ -4402,7 +4407,7 @@ async function initPractice() {
     sec.appendChild(el("p", null, "So far: draws graded " + (typeof p.draws_graded === "number" ? p.draws_graded : PRACTICE_NONE) +
       (p.planned_draws ? " (planned " + p.planned_draws + ")" : "") + "; finished retrains " + x.retrains.length + ": new model live " + live +
       ", refused " + refused + ", other " + (x.retrains.length - live - refused) + ". Imported " + na(p.imported_at) + "."));
-    sec.appendChild(el("p", "note", PRACTICE_LIMITATION));
+    sec.appendChild(el("p", "note", practiceLimitation(x)));
     (p.left_out || []).forEach(l => sec.appendChild(el("p", "note", "Not shown: " + l.what + ". " + l.reason)));
     part(sec, extra, "retrains", () => sec.appendChild(practiceRetrains(x)));
     part(sec, extra, "story", () => sec.appendChild(practiceStory(x)));

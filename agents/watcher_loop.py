@@ -655,6 +655,18 @@ def configure_practice_watcher(config, root):
     return config
 
 
+def practice_aligned(marker):
+    """True when this practice was set up with sequence_alignment (utils/sequence_alignment.py)."""
+    practice = (marker or {}).get("practice")
+    return isinstance(practice, dict) and practice.get("sequence_alignment") == "practice"
+
+
+def practice_sessions(marker, rows):
+    """The sessions the next draw can have: both, but with sequence_alignment the one session of the stream."""
+    import pool_contract as PC
+    return {r["session"] for r in rows} if practice_aligned(marker) else PC.SESSIONS
+
+
 def is_practice_workspace(root, evidence):
     """True when root is a synthetic practice workspace and the graded draws are its made-up stream's."""
     try:
@@ -664,6 +676,30 @@ def is_practice_workspace(root, evidence):
                 and Path(ws.watch_pointer).parent == stream == Path(evidence["dataset_pointer"]).parent)
     except (LoopRefusal, OSError, ValueError, KeyError, TypeError):
         return False
+
+
+def _alignment_root(root):
+    """This folder, or the practice workspace that a retrain's clone of it was made from (agents/retrain_check.py
+    _clone_path; the clone's marker names its source)."""
+    root = Path(root).resolve()
+    marker = read_json(root / MARKER_NAME)[0]
+    source = Path(str(marker.get("source"))) if isinstance(marker, dict) and marker.get("source") else root
+    if root.parent == source.parent and root.name.startswith(f"{source.name}_retrain_"):
+        return source
+    return root
+
+
+def aligned_workspace(root):
+    """The practice workspace that was set up with sequence_alignment: this folder, or the one that a retrain's
+    clone was made from. None for every other folder, so for every real one."""
+    root = _alignment_root(root)
+    try:
+        ws = load_workspace(root)
+    except LoopRefusal:
+        return None
+    if practice_aligned(ws.marker) and is_practice_workspace(root, {"dataset_pointer": ws.watch_pointer}):
+        return ws
+    return None
 
 
 def practice_pregrade(ctx, ws):
@@ -2658,7 +2694,7 @@ class LoopRunner:
         if unread is not None:              # outside the except: the first error is not chained
             raise LoopRefusal("DATASET_UNREADABLE", unread)
         gd = PC.latest_draw_key(rows)
-        tg = PC.next_draw_key(gd)
+        tg = PC.next_draw_key(gd, practice_sessions(self.ws.marker, rows))
         ck = load_checkpoint(self.ws)
         exp = ({"kind": "none", "reason": "genesis"} if prev is None else dict(prev["hand_on"]))
         if prev is not None and exp.get("kind") in ("record", "abstain") and \
@@ -2761,7 +2797,7 @@ class LoopRunner:
         rows = json.loads(raw)
         res, _ = read_json(os.path.join(cdir, "c13_result.json"))
         ctx = dict(ctx, pinned_context_sha256=ctx["context_sha256"], graded_draw=res["sealed"]["due_target"],
-                   target_draw=_key(PC.next_draw_key(PC.latest_draw_key(rows))),
+                   target_draw=_key(PC.next_draw_key(PC.latest_draw_key(rows), practice_sessions(self.ws.marker, rows))),
                    histories=derive_histories(cdir, rows))
         ctx["params"] = self._params(ctx)
         ctx["context_sha256"] = _ctx_digest(ctx)

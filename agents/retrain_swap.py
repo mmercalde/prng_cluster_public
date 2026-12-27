@@ -53,6 +53,8 @@ def recipe_of(root, step2, applied):
     """One fingerprint of how a model is made: survivors file, Step 2 pin, the settings of Steps 3
     and 5 and their program files. `applied` holds the Step 5 settings that were really used; a
     setting it does not name counts at its manifest default. None: the recipe cannot be told."""
+    from agents.watcher_loop import aligned_workspace
+
     root = Path(root)
     try:
         pin = step2["pin_digest"]
@@ -72,7 +74,11 @@ def recipe_of(root, step2, applied):
         settings["other"] = {key: repr(value) for key, value in applied.items()
                              if key not in settings["reinforcement"] and key not in RUN_ONLY}
         programs = {}
-        for pattern in PROGRAMS:
+        programs_used = PROGRAMS
+        if aligned_workspace(root) is not None:     # practice only; off adds nothing to a recipe
+            settings["sequence_alignment"] = "practice"
+            programs_used = PROGRAMS + ("utils/sequence_alignment.py",)
+        for pattern in programs_used:
             found = sorted(root.glob(pattern))
             if not found:
                 return None

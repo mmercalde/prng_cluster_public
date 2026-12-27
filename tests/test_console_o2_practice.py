@@ -322,6 +322,25 @@ class Import(Base):
             with self.assertRaises(ip.x5.ExtractError):
                 self.run_import(**over)
 
+    def test_a_damaged_marker_costs_its_own_run_the_setting_only(self):
+        self.put("ws/loop_workspace.json", {"practice": {"sequence_alignment": "practice"}})
+        cut = os.path.join(self.tmp, "cut")
+        shutil.copytree(self.root, cut)
+        with open(os.path.join(cut, "ws/loop_workspace.json"), "w") as fh:
+            fh.write('{"practice": {')
+        spec = os.path.join(self.tmp, "two.json")
+        with open(spec, "w") as fh:
+            json.dump({"experiments": [{"id": i, "label": i, "class": "synthetic", "root": root, "first": "learn", "workspace": "ws",
+                                        "planned_draws": 300} for i, root in (("cut", cut), ("whole", self.root))]}, fh)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ip.run(ip.argparse.Namespace(experiments=spec, out=self.out)), 0)
+        shown = {e["id"]: e["progress"] for e in serve.practice_view()["experiments"]}
+        self.assertEqual(sorted(shown), ["cut", "whole"])
+        self.assertEqual(shown["whole"]["sequence_alignment"], "practice")
+        self.assertNotIn("sequence_alignment", shown["cut"])
+        self.assertIn("loop_workspace.json", *[l["reason"] for l in shown["cut"]["left_out"] if l["what"] == "the practice's setting"])
+        self.assertEqual([shown[i]["draws_graded"] for i in ("cut", "whole")], [14, 14])
+
     def test_a_file_that_changes_while_it_is_read(self):
         src, real = ip.Source(self.root), os.stat
         path = os.path.join(self.root, "learn/catboost_diagnostics.json")

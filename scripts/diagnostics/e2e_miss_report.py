@@ -408,6 +408,9 @@ def rebuild_ranking(H, pg, rec):
     os.chdir(rec["cwd"])
     try:
         rows = H.load_survivor_rows(args.survivors)
+        if any("sequence_alignment" in r for r in rows):
+            raise MissReportError("these survivors keep their own place on the draws (sequence_alignment); this "
+                                  "report counts from the first row of the file and is refused for them")
         npz_map = None
         if args.ranking_npz:
             npz_map, _ = H._load_npz_fields(args.ranking_npz, args.ranking_fields or [])

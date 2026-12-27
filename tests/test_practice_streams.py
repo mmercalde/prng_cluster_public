@@ -832,6 +832,7 @@ def test_opt_in_no_importer():
              ":!tests/test_practice_loop_item54.py", ":!tests/test_why_report_flags.py",
              ":!tests/test_stage_release_k3.py",
              ":!tests/test_play_once.py", ":!tests/test_practice_random_control.py",
+             ":!tests/test_practice_loop_aligned_s911a.py", ":!tests/test_sequence_alignment_lines_s913a.py",
              ":!data", ":!logs", ":!inputs_launcher")
     A(p.returncode in (0, 1), "A-OPTIN", p.stderr)
     A(p.stdout.split() == ["agents/watcher_agent.py", "agents/watcher_loop.py",

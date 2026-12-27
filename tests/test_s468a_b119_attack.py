@@ -17,6 +17,7 @@ import sys
 import pytest
 
 import meta_prediction_optimizer_anti_overfit as optimizer
+from tests.scored_rows_stub import write_scored_rows
 
 REPO = Path(__file__).resolve().parent.parent
 ROWS = {"neural_net": 4, "lightgbm": 16, "xgboost": 14, "catboost": 30}
@@ -38,6 +39,7 @@ def _base(tmp_path, monkeypatch):
     monkeypatch.setattr(optimizer, "r16_holdout_record", lambda *_: {"draw_count": 1})
     monkeypatch.setattr(optimizer, "initialize_cuda_early", lambda: False)
     Path("history.json").write_text("[1]")
+    write_scored_rows()     # Step 5 opens the scored file itself (tests/scored_rows_stub.py)
     return ["optimizer.py", "--survivors", "stub.json", "--lottery-data", "history.json",
             "--record-training-input", "off"]
 

@@ -64,6 +64,25 @@ from typing import List, Dict, Any, Optional
 # S111: Holdout quality computation (TFM-consistent)
 from holdout_quality import compute_holdout_quality, get_survivor_skip
 import inspect as _s111_inspect
+# the eight parts that compute_holdout_quality reads (holdout_quality.py); a test holds the two lists equal
+TARGET_PARTS = ("residue_1000_match_rate", "lane_agreement_8", "lane_agreement_125", "lane_consistency",
+                "residue_1000_coherence", "residue_8_coherence", "residue_125_coherence", "temporal_stability_mean")
+
+def _features_behind_window(scorer, seeds, places, train_history, **kw):
+    """sequence_alignment practice: each survivor's inputs compare its own outputs with the draws behind its own
+    window, up to the split (utils/sequence_alignment.py). Survivors behind the same window go in one batch."""
+    from utils.sequence_alignment import outputs
+
+    first_rows = {seed: len(train_history) - places[seed]["draws_compared"] for seed in seeds}
+    features = {}
+    for first_row in sorted(set(first_rows.values())):
+        group = [seed for seed in seeds if first_rows[seed] == first_row]
+        behind = train_history[first_row:]
+        laid = outputs(group, [places[seed] for seed in group], first_row, len(behind))
+        found = scorer.extract_ml_features_batch(seeds=group, lottery_history=behind, own_outputs=laid, **kw)
+        features.update(zip(group, found))
+    return [features[seed] for seed in seeds]
+
 
 def _s111_extract_features_with_optional_skip(scorer, *, seed, lottery_history, skip_val):
     """Call scorer.extract_ml_features with skip if supported by signature."""
@@ -379,6 +398,16 @@ def score_survivors(
         logger.info(f"Initialized SurvivorScorer with prng_type={prng_type}, mod={mod}, "
                     f"Step 2 settings {scorer_config}; label scorer: default settings")
     
+    # sequence_alignment practice: every row carries its place (utils/sequence_alignment.py); off: none does
+    places = holdout_outputs = None
+    if any(isinstance(row, dict) and "sequence_alignment" in row for row in (survivor_metadata or {}).values()):
+        from utils.sequence_alignment import outputs, records_of
+        places = dict(zip(seeds, records_of([survivor_metadata[seed] for seed in seeds], split=len(train_history))))
+        if not holdout_history:
+            raise ValueError("sequence_alignment practice: no holdout draws, so the training target cannot be made")
+        laid = outputs(seeds, [places[seed] for seed in seeds], len(train_history), len(holdout_history))
+        holdout_outputs = dict(zip(seeds, laid))
+
     # Initialize GlobalStateTracker for global features (14 features)
     global_tracker = GlobalStateTracker(train_history, {"mod": mod})
     global_features = global_tracker.get_global_state()
@@ -394,7 +423,9 @@ def score_survivors(
     
     # v2.0: Compute holdout_hits for y-label (if holdout_history provided)
     holdout_hits_map = {}
-    if holdout_history:
+    if holdout_outputs is not None:     # the holdout draws against the survivor's own outputs for them
+        holdout_hits_map = {seed: float((holdout_outputs[seed] == holdout_history).mean()) for seed in seeds}
+    elif holdout_history:
         logger.info(f"[HOLDOUT] Computing holdout_hits for {total} seeds...")
         holdout_hits_map = compute_holdout_hits_batch(
             seeds=seeds,
@@ -407,14 +438,13 @@ def score_survivors(
 
     try:
         # Call the new batched method - processes all seeds on GPU in parallel
-        all_features = scorer.extract_ml_features_batch(
-            seeds=seeds,
-            lottery_history=train_history,
-            forward_survivors=forward_survivors,
-            reverse_survivors=reverse_survivors,
-            survivor_metadata=survivor_metadata,
-            per_seed_sieve_features=per_seed_sieve_features,
-        )
+        batch_args = dict(forward_survivors=forward_survivors, reverse_survivors=reverse_survivors,
+                          survivor_metadata=survivor_metadata, per_seed_sieve_features=per_seed_sieve_features)
+        if places:
+            all_features = _features_behind_window(scorer, seeds, places, train_history, **batch_args)
+        else:
+            all_features = scorer.extract_ml_features_batch(seeds=seeds, lottery_history=train_history,
+                                                            **batch_args)
         
         # Build result objects from batch results
         gpu_id = int((os.environ.get('CUDA_VISIBLE_DEVICES') or 
@@ -446,18 +476,28 @@ def score_survivors(
                 try:
                     meta = survivor_metadata.get(seed, {}) if survivor_metadata else {}
                     skip_val = get_survivor_skip(meta)
-                    holdout_feats = _s111_extract_features_with_optional_skip(
-                        label_scorer,
-                        seed=seed,
-                        lottery_history=holdout_history,
-                        skip_val=skip_val,
-                    )
+                    if holdout_outputs is not None:
+                        holdout_feats = label_scorer.extract_ml_features(
+                            seed=seed, lottery_history=holdout_history, own_outputs=holdout_outputs[seed])
+                        for part in TARGET_PARTS:   # each part measured and a finite number (0.0 is one), else no target
+                            v = (holdout_feats or {}).get(part)
+                            if isinstance(v, bool) or not isinstance(v, (int, float)) or not abs(v) < float("inf"):
+                                raise ValueError(f"{part} is {v!r} with {len(holdout_history)} target draws")
+                    else:
+                        holdout_feats = _s111_extract_features_with_optional_skip(
+                            label_scorer,
+                            seed=seed,
+                            lottery_history=holdout_history,
+                            skip_val=skip_val,
+                        )
                     result['holdout_features'] = {
                         k: (float(v) if isinstance(v, (int, float)) else v)
                         for k, v in (holdout_feats or {}).items()
                     }
                     result['holdout_quality'] = compute_holdout_quality(holdout_feats)
                 except Exception as e:
+                    if places:      # a target that could not be made is no measured 0.0: the worker stops
+                        raise ValueError(f"the training target of survivor {seed} could not be made: {e}") from e
                     logger.warning(f"[S111] holdout_quality failed for seed {seed}: {e}")
                     result['holdout_features'] = {}
                     result['holdout_quality'] = 0.0
@@ -465,6 +505,8 @@ def score_survivors(
                 result['holdout_features'] = {}
                 result['holdout_quality'] = 0.0
 
+            if places:
+                result["sequence_alignment"] = places[seed]
             results.append(result)
         
         elapsed = time.time() - start_time
@@ -472,6 +514,8 @@ def score_survivors(
         logger.info(f"[BATCH-GPU] Complete: {total} seeds in {elapsed:.1f}s ({rate:.0f} seeds/sec)")
         
     except Exception as e:
+        if places:      # the sequential way below counts from the first row of the file
+            raise
         logger.error(f"[BATCH-GPU] Batch processing failed: {e}, falling back to sequential")
         import traceback
         traceback.print_exc()

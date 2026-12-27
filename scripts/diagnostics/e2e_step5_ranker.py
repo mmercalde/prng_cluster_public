@@ -153,6 +153,9 @@ def main(argv=None):
     tpl = json.load(open(a.sidecar_template))
     names = tpl["feature_schema"]["feature_names"]
     rows = json.load(open(a.survivors))
+    if any("sequence_alignment" in r for r in rows):
+        sys.exit("refused: these survivors keep their own place on the draws (sequence_alignment); this ranker "
+                 "counts from the first row of the file")
     N = len(rows)
 
     # features: the sidecar's names in its order, through Step 5's own loader

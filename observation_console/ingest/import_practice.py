@@ -1106,6 +1106,12 @@ def experiment(exp, listed, room=(o2v.CACHE_MAX_BYTES, MAX_FILES), with_rankings
         leave("first training", exc)
     progress = {"kind": "progress", "label": exp["label"], "imported_at": x5.now_iso(), "root": src.root, "workspace": ws,
                 "planned_draws": exp.get("planned_draws"), "refused_requests": [], "waiting_requests": 0}
+    if ws and src.there(ws, "loop_workspace.json"):     # Correction 2: the run's setting, shown by the page
+        try:
+            progress["sequence_alignment"] = x5._as_dict(src.json(ws + "/loop_workspace.json").get("practice")).get(
+                "sequence_alignment", "off")
+        except LeftOut as exc:                          # this run alone goes without it, the import goes on
+            leave("the practice's setting", exc)
     opened, rows = [], {}
     store = "%s/%s/state.json" % (ws, STORE)
     refused = {}

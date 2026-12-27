@@ -200,6 +200,8 @@ def main():
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--max-seeds", type=int, default=2**24)
     parser.add_argument("--until", choices=["step3"])
+    parser.add_argument("--sequence-alignment", choices=["off", "practice"], default="off",
+                        help="practice: midday draws only, and a survivor keeps its place (utils/sequence_alignment.py)")
     args = parser.parse_args()
     if not re.fullmatch(r"HEAD|[0-9a-f]{7,40}", args.commit) or min(args.trials, args.max_seeds) < 1:
         parser.error("use HEAD or a commit hash and positive trial and seed counts")
@@ -216,6 +218,7 @@ def main():
         parser.exit(2, f"Another TFM run is active: PID {pid} ({' '.join(argv)}).\n")
 
     source = Path(__file__).resolve().parents[2]
+    aligned = args.sequence_alignment == "practice"
     play = args.folder.parent.resolve() / args.folder.name
     try:
         play.mkdir(mode=0o700)
@@ -358,7 +361,10 @@ def main():
         mappings.parent.mkdir(exist_ok=True)
         shutil.copy2(source / "schemas/field_mappings.json", mappings)
     # The draws of the practice run (item 54).
-    spec.write_text(json.dumps({"name": "lr54_skip3", "calendar": {"start_date": "2021-06-01"},
+    calendar = {"start_date": "2021-06-01"}
+    if aligned:     # one session: the sieve, Step 3 and Step 6 lay a survivor on the draws of one session
+        calendar["sessions"] = ["midday"]
+    spec.write_text(json.dumps({"name": "lr54_skip3", "calendar": calendar,
                                 "consumption": {"default": {"pre": 3, "post": 0,
                                                             "anomaly": {"prob": 0.0, "units": 0}}}}))
     pointer, opened = learn / "data/practice/play_once/daily3_current.json", play / "search.json"
@@ -402,6 +408,14 @@ def main():
         parser.exit(2, f"step2 could not resolve the local execution set: {exc}\n")
     run("step2", ["bash", "run_scorer_meta_optimizer.sh", "100", "--sample-size", str(STEP2_SAMPLE),
                   "--step2-config-mode", "pin"], [surv, train, hold], [config, pin])
+    if aligned:     # the setting: Step 3 reads it from this marker (agents/watcher_loop.py aligned_workspace)
+        from agents.watcher_loop import MARKER_NAME, PRACTICE_SCHEMA, SCHEMA_WORKSPACE
+        marker = {"schema": SCHEMA_WORKSPACE, "mode": "replay", "workspace": str(learn),
+                  "execution_set_nodes": "localhost",
+                  "practice": {"schema": PRACTICE_SCHEMA, "sequence_alignment": "practice"},
+                  "stream": {"stream_id": "play_once", "watch_pointer": str(pointer),
+                             "ledger_dir": str(pointer.parent)}}
+        (learn / MARKER_NAME).write_text(json.dumps(marker))
     run("step3", ["bash", "run_step3_full_scoring.sh", "--survivors", surv.name, "--config", config.name,
                   "--step2-apply", "on"], [surv, config, pin, train, hold],
         [scored, learn / "survivors_with_scores.step2_binding.json",

@@ -433,12 +433,18 @@ class SurvivorScorer:
             self.logger.warning(f"[BATTERY] compute_battery_features failed: {e}")
             return ZERO
 
-    def extract_ml_features(self, seed: int, lottery_history: List[int], forward_survivors=None, reverse_survivors=None, skip: int = 0) -> Dict[str, float]:
+    def extract_ml_features(self, seed: int, lottery_history: List[int], forward_survivors=None, reverse_survivors=None, skip: int = 0,
+                            own_outputs=None) -> Dict[str, float]:
+        """own_outputs: the survivor's outputs laid on these draws (utils/sequence_alignment.py, practice only);
+        None, the default, makes the sequence from the start as before."""
         if not lottery_history:
             return self._empty_ml_features()
 
         n = len(lottery_history)
-        seq = self._generate_sequence(seed, n, skip=skip)
+        if own_outputs is None:
+            seq = self._generate_sequence(seed, n, skip=skip)
+        else:
+            seq = np.asarray(own_outputs, dtype=np.int64)
         hist_np = np.array(lottery_history)
 
         # Use PyTorch tensors — proven stable on ROCm
@@ -633,13 +639,17 @@ class SurvivorScorer:
     def extract_ml_features_batch(self, seeds: List[int], lottery_history: List[int], 
                                    forward_survivors=None, reverse_survivors=None, 
                                    survivor_metadata=None,
-                                   per_seed_sieve_features: str = 'off') -> List[Dict[str, float]]:
+                                   per_seed_sieve_features: str = 'off',
+                                   own_outputs=None) -> List[Dict[str, float]]:
         """
         GPU-BATCHED ML feature extraction - CRYPTO MINER STYLE
         [LL-2] per_seed_sieve_features: 'off' (default, unchanged) | 'on' merges
         forward_matches / reverse_matches from survivor_metadata as two features.
         Processes ALL seeds in parallel on GPU, single CPU transfer at end.
         
+        own_outputs: [seed, draw] the survivors' outputs laid on these draws (utils/sequence_alignment.py,
+        practice only); None, the default, makes every sequence from the start as before.
+
         Returns: List of feature dicts, one per seed
         """
         # [LL-2] resolved first so a bad setting value raises before any work
@@ -658,7 +668,9 @@ class SurvivorScorer:
         hist_t = torch.tensor(lottery_history, dtype=torch.int64, device=device)
         
         # Use existing vectorized kernel for PRNG generation
-        if has_pytorch_gpu(self.prng_type):
+        if own_outputs is not None:
+            predictions = torch.tensor(np.asarray(own_outputs, dtype=np.int64), device=device)
+        elif has_pytorch_gpu(self.prng_type):
             try:
                 prng_func = get_pytorch_gpu_reference(self.prng_type)
                 info = get_kernel_info(self.prng_type)

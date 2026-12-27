@@ -406,6 +406,109 @@ def make_spec(out, tag, surv, models_dir, votes_path, gd, t_start, **over):
 
 
 # ---------------------------------------------------------------------------
+PLACE_GATES = ("LL8.loop_votes_from_each_survivors_place", "LL8.loop_refuses_damaged_places")
+
+
+def loop_votes(w, scored, pool, target_row, monkeypatch):
+    """scripts/diagnostics/loop_attribution.explain up to the matrix it hands LL-8, which is caught there."""
+    import pool_contract as PC
+    import scripts.diagnostics.loop_attribution as LA
+    import scripts.diagnostics.attribution_cycle as AC
+    import models.inference_bundle as IB
+    import numpy as np
+    from types import SimpleNamespace
+    cyc = w.tmp / "cycle"
+    cyc.mkdir(exist_ok=True)
+    scored_path = w.tmp / "scored.json"
+    scored_path.write_text(json.dumps(scored))
+    version = w.ws / "data" / "practice" / "s909" / "version.json"
+    rows = PC.load_rows(version)
+    (cyc / "context.json").write_text(json.dumps({"dataset": {"path": str(version), "sha256": "d"},
+                                                  "stream": {"sealed_ledger": "L", "pool_grades": "G"},
+                                                  "primary_arm": "A", "cycle_id": "c1"}))
+    (cyc / "cycle.json").write_text(json.dumps({"hand_on": {"record_sha256": "r1"}}))
+    (w.tmp / "training_checkpoint.json").write_text(json.dumps({
+        "scored": {"path": str(scored_path), "sha256": "s"}, "model": {"path": "m", "sha256": "k"},
+        "sidecar": {"path": str(w.tmp / "side.json")}}))
+    target = dict(rows[target_row], combined_index=target_row)
+    sealed = {"record_sha256": "r1", "arm_id": "A", "abstain": False, "settings": {"survivors_sha256": "s",
+              "prng_type": "java_lcg", "mod": 1000}, "w2_input": {"checkpoint_sha256": "k"}, "target": target,
+              "pool_seeds": pool["seeds"], "pool_skips": pool["skips"], "pool": pool["predictions"]}
+    monkeypatch.setattr(PC, "read_ledger", lambda path: [(0, 0, sealed, None)])
+    monkeypatch.setattr(PC, "_read_grades", lambda path: [])
+    monkeypatch.setattr(PC, "counted_view", lambda g: [{"target": target, "record_sha256": "r1",
+                                                        "state": PC.IN_HIT_RATE[0]}])
+    monkeypatch.setattr(PC, "sha256_file", lambda path: "d")
+    order = {s: i for i, s in enumerate(pool["seeds"])}
+    score = [10.0 - order.get(int(r["seed"]), 9) for r in scored]
+    monkeypatch.setattr(IB, "load_inference_bundle", lambda *a, **k: SimpleNamespace(
+        predict=lambda X: score, matrix=lambda feats: feats, model_type="stand_in"))
+    caught = {}
+
+    class Stop(Exception):
+        pass
+
+    def stop(spec, report):
+        with np.load(json.loads(Path(spec).read_text())["votes"]["path"]) as z:
+            caught["V"], caught["seeds"] = z["V"].tolist(), z["seeds"].tolist()
+        raise Stop
+
+    monkeypatch.setattr(AC, "run_attribution_cycle", stop)
+    monkeypatch.setattr(LA, "WORK", w.tmp / "attribution_work")
+    (w.tmp / "attribution_work").mkdir(exist_ok=True)
+    out = w.tmp / "attribution_out"
+    out.mkdir(exist_ok=True)
+    try:
+        LA.explain(cyc, out)
+    except Stop:
+        pass
+    return caught
+
+
+def place_gates(out, want):
+    """[Correction 2, s917a] The loop's attribution in a practice with sequence_alignment, on the made-up world of
+    tests/test_sequence_alignment_s909a.py (its plain loop over java_lcg gives every expected vote). These two checks
+    stood in that file; loading LL-8 in-process is allowed here only. No training, no fixture of LL-6."""
+    import copy
+    import pytest
+    import scripts.diagnostics.loop_attribution as LA
+    import test_sequence_alignment_s909a as T
+    row = T.SPLIT + T.HOLD
+    (out / "places").mkdir()
+    with pytest.MonkeyPatch.context() as mp:
+        world = T.open_world(out / "places", mp)
+        scored = T.step3(world, T.attach(world))[0]
+        pool = T.step6(scored, row, world)
+
+        def wrong():
+            try:
+                got = loop_votes(world, scored, pool, row, mp)
+            except SystemExit as exc:                           # the program's own stop: no vote matrix at all
+                return 0, [str(exc)]
+            pairs = list(zip(got.get("seeds", []), got.get("V", [])))
+            return len(pairs), [(s, v[0]) for s, v in pairs if v[0] != T.expected(world.refs, s, row)]
+
+        if want(PLACE_GATES[0]):
+            seen, bad = wrong()
+            with pytest.MonkeyPatch.context() as planted:       # control: the old counting put back must be seen
+                T.mutate(planted, LA, "explain", "votes = votes_at(rows, needed)", "votes = None")
+                caught = bool(wrong()[1])
+            gate(PLACE_GATES[0], seen == len(scored) == 5 and not bad and caught,
+                 f"{seen} survivors, votes that are not the rule's: {bad}; the old counting put back is seen: {caught}")
+        if want(PLACE_GATES[1]):
+            silent, cases = [], [c for c in T.DAMAGED if c != "another window, every row"]     # that one: Step 6's model record
+            for case in cases:
+                rows = copy.deepcopy(scored)
+                T.DAMAGED[case](rows)
+                try:
+                    loop_votes(world, rows, pool, row, mp)
+                    silent.append(case)
+                except ValueError as exc:
+                    if not re.search("sequence_alignment|some survivors carry", str(exc)):
+                        silent.append(f"{case}: {exc}")
+            gate(PLACE_GATES[1], len(cases) > 30 and not silent, f"{len(cases)} damaged places, not refused: {silent}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
@@ -480,6 +583,11 @@ def main():
              and sha(dflt) == ac.MISS_REPORT_SHA256 and ac.parse_args(["--spec", "s", "--out-dir", "o"]).miss_report == str(dflt),
              f"default {dflt} relative to the script's tree: {default_rel}; sha256 equals the pin: "
              f"{dflt.exists() and sha(dflt) == ac.MISS_REPORT_SHA256}")
+
+    if not mutant_run and any(want(g) for g in PLACE_GATES):
+        place_gates(out, want)
+        if only and only <= set(PLACE_GATES):       # nothing below is asked for: no fixture is trained
+            return finish(out, t0, [], guard_before, boundary, a)
 
     # ---- fixtures -------------------------------------------------------------------
     t_fix = time.time()

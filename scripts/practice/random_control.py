@@ -87,7 +87,7 @@ def sealed_lines(ledger):
 def seal(ws, side, experiment):
     current = resolve_pointer(ws.watch_pointer)
     rows = PC.load_rows(current.path)
-    key = PC.next_draw_key(PC.latest_draw_key(rows))
+    key = PC.next_draw_key(PC.latest_draw_key(rows), loop.practice_sessions(ws.marker, rows))
     at = "%s %s" % key
     known = PC.OutcomeKnown(ws.known_log)
     if known.error or known.known(key) or PC.open_intake_intents(ws.known_log):

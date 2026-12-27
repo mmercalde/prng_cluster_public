@@ -11,6 +11,7 @@ import sys
 import pytest
 
 import meta_prediction_optimizer_anti_overfit as optimizer
+from tests.scored_rows_stub import write_scored_rows
 from agents.registry.parameter_registry import ParamType, get_registry
 
 
@@ -38,6 +39,7 @@ def cli(tmp_path, monkeypatch):
     monkeypatch.setattr(optimizer, "r16_holdout_record", lambda *_: {"draw_count": 1})
     monkeypatch.setattr(optimizer, "initialize_cuda_early", lambda: False)
     Path("history.json").write_text("[1]")
+    write_scored_rows()     # Step 5 opens the scored file itself (tests/scored_rows_stub.py)
     argv = ["optimizer.py", "--survivors", "stub.json", "--lottery-data", "history.json",
             "--trials", "2", "--record-training-input", "off"]
 

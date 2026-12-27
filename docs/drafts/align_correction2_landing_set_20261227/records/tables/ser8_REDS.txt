@@ -1,0 +1,100 @@
+DIFF tests/test_item4c_history_binding.py base RED alone in NEW3 RED lines 15 diff 2
+      -[FAIL] Z.no_py_under_data 35285 .py under data/
+      +[FAIL] Z.no_py_under_data 1 .py under data/
+SAME tests/test_hash_policy_b1_b6.py base RED alone in NEW3 RED lines 4 diff 0
+SAME tests/ch14_wave1_mutants.py base RED alone in NEW3 RED lines 0 diff 0
+SAME tests/ch14_wave2_mutants.py base RED alone in NEW3 RED lines 0 diff 0
+DIFF tests/test_s484a_b119_attack.py base OK alone in NEW3 RED lines 38 diff 39
+      -17 passed, 4 warnings in #
+      +=================================== FAILURES ===================================
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+      +[item 26] the recipe of this model is not kept: Step2ConfigError: Step 2 config optimal_scorer_config.json is missing
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+      +[item 26] the recipe of this model is not kept: Step2ConfigError: Step 2 config optimal_scorer_config.json is missing
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+DIFF tests/test_s468a_b119_attack.py base OK alone in NEW3 RED lines 57 diff 58
+      -17 passed, 1 xfailed, 4 warnings in #
+      +=================================== FAILURES ===================================
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+DIFF tests/test_s453a_b119_attack.py base OK alone in NEW3 RED lines 37 diff 38
+      -10 passed, 4 warnings in #
+      +=================================== FAILURES ===================================
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+      +[item 26] the recipe of this model is not kept: Step2ConfigError: Step 2 config optimal_scorer_config.json is missing
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+      +[item 26] the recipe of this model is not kept: Step2ConfigError: Step 2 config optimal_scorer_config.json is missing
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+DIFF tests/test_item4b_input_binding.py base - alone in NEW3 RED lines 2 diff 2
+      +[PASS] M.CM_gen_bind_off_too -> G0.gen_off_identical KILLED: new generator off rc 1: ["UnboundLocalError: local variable 'pinned' referenced before assignment"]
+      +[FAIL] Z.no_py_under_data 1 .py under data/
+SAME tests/test_retrain_swap.py base RED alone in NEW3 RED lines 48 diff 0
+DIFF tests/test_s477a_b119_attack.py base OK alone in NEW3 RED lines 89 diff 90
+      -25 passed, 3 xfailed, 4 warnings in #
+      +=================================== FAILURES ===================================
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+DIFF tests/test_b119_compare_k_folds.py base OK alone in NEW3 RED lines 36 diff 37
+      -7 passed, 4 warnings in #
+      +=================================== FAILURES ===================================
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+      +[item 26] the recipe of this model is not kept: Step2ConfigError: Step 2 config optimal_scorer_config.json is missing
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+      +[item 26] the recipe of this model is not kept: Step2ConfigError: Step 2 config optimal_scorer_config.json is missing
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+DIFF tests/test_s463a_b119_attack.py base OK alone in NEW3 RED lines 51 diff 52
+      -9 passed, 4 warnings in #
+      +=================================== FAILURES ===================================
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError
+      +except ValueError as e:
+      +raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment), "
+      +E               FileNotFoundError: [Errno 2] No such file or directory: 'stub.json'
+      +<T>/meta_prediction_optimizer_anti_overfit.py#: FileNotFoundError

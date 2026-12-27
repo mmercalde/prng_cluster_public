@@ -1305,15 +1305,21 @@ class PredictionGenerator:
         confidences = []
         _pool_seeds, _pool_skips = [], []
         next_idx = len(lottery_history)
+        aligned = _places_of([row for _, _, row in survivor_data], self.model_meta) is not None   # sequence_alignment
 
         for idx in ranked_idx[:pool_size]:
-            seed, survivor_skip, _ = survivor_data[idx]
+            seed, survivor_skip, survivor = survivor_data[idx]
             quality = float(predicted_quality[idx])
             
             # v6.0: Use per-survivor skip for sequence generation
-            seq = self.scorer._generate_sequence(seed, next_idx + 1, skip=survivor_skip)
+            if aligned:     # the output at the survivor's own place for the next draw (utils/sequence_alignment.py)
+                from utils.sequence_alignment import votes_at
+                survivor_skip = survivor["sequence_alignment"]["continuation"]["gap"]
+                seq = {next_idx: int(votes_at([survivor], [next_idx])[0, 0])}
+            else:
+                seq = self.scorer._generate_sequence(seed, next_idx + 1, skip=survivor_skip)
             
-            if len(seq) > next_idx:
+            if aligned or len(seq) > next_idx:
                 predictions.append(int(seq[next_idx]))
                 confidences.append(quality)
                 _pool_seeds.append(int(seed))
@@ -1440,6 +1446,33 @@ class PredictionGenerator:
 # ============================================================================
 # CLI INTERFACE
 # ============================================================================
+def _places_of(rows, model_meta=None, sessions=None):
+    """The places that Step 3 gave these survivors (utils/sequence_alignment.py), or None: sequence_alignment is off.
+    ValueError: a place that is damaged or does not fit the model's record or the history's sessions."""
+    context = (model_meta or {}).get("data_context") or {}
+    if "sequence_alignment" in context or any(isinstance(r, dict) and "sequence_alignment" in r for r in rows):
+        from utils.sequence_alignment import places_for
+        return places_for(rows, context, sessions)
+
+
+def _places_here(rows, history_rows):
+    """For Step 6's own run: _places_of, and the rows must be what this folder is set up with (sequence_alignment).
+    A folder where nothing names the setting and rows without a place: None. ValueError: refused."""
+    sessions = None
+    if history_rows and all(isinstance(r, dict) and "session" in r for r in history_rows):
+        sessions = {r["session"] for r in history_rows}
+    places = _places_of(rows, sessions=sessions)
+    from utils.sequence_alignment import setting_of
+    aligned = setting_of(".") == "practice"
+    if aligned and places is None:
+        raise ValueError("this practice keeps each survivor's place on the draws (sequence_alignment) and these "
+                         "survivors carry none")
+    if places is not None and not aligned:
+        raise ValueError("these survivors carry a place on the draws (sequence_alignment) and this folder is not "
+                         "set up with it")
+    return places
+
+
 def _retire_canonical_prediction(logger):
     """[1b] After a refusal: move predictions/next_draw_prediction.json (an EARLIER run's
     output) into predictions/history/, unchanged. Returns the new path, or None when there
@@ -1857,6 +1890,8 @@ def _seal_records(args, config, result, generator, history_rows, history_path, s
                  if scored else
                  "prediction_generator._get_survivor_skip: skip, metadata.skip, "
                  f"features.skip_hypothesis, else default_skip={config.default_skip}")
+    if getattr(args, "_places", None):
+        skip_rule = "sequence_alignment: " + args._places[0]["continuation"]["rule"]
     hist_name = Path(history_path).name
     # pointer-named immutable version (miner/dataset_authority.py VERSION_FILENAME_RE)
     m = _re.match(r"^daily3-\d{8}T\d{12}Z-[0-9a-f]{12}\.json$", hist_name)
@@ -2165,6 +2200,11 @@ def main():
             return _checkpoint_boundary_refusal(logger, f"history: {e}")
         raise
 
+    try:
+        args._places = _places_here(survivors_forward, history_rows)
+    except ValueError as e:
+        return _checkpoint_boundary_refusal(logger, str(e))
+
     if args.seal_pool_ledger is not None:  # [grading link] refuse before any work
         if not isinstance(history_rows, list) or not all(
                 isinstance(r, dict) and 'date' in r and 'session' in r for r in history_rows):
@@ -2183,7 +2223,8 @@ def main():
         # declared target must be that draw (midday -> same date evening -> next date midday)
         import pool_contract as _PC
         _last = _PC.latest_draw_key(history_rows)
-        _want = _PC.next_draw_key(_last)
+        _sessions = {r['session'] for r in history_rows} if args._places else _PC.SESSIONS     # one: _places_here
+        _want = _PC.next_draw_key(_last, _sessions)
         if (args.target_date, args.target_session) != _want:
             msg = (f"target ({args.target_date}, {args.target_session}) is not the draw that "
                    f"follows the history (latest draw {_last}; the next draw is {_want})")
@@ -2258,6 +2299,10 @@ def main():
         if args.parent_run_id:
             generator.parent_run_id = args.parent_run_id
 
+        try:
+            _places_of(survivors_forward, generator.model_meta)     # sequence_alignment: the rows fit the model
+        except ValueError as e:
+            return _checkpoint_boundary_refusal(logger, str(e))
         result = generator.generate_predictions(
             survivors_forward,
             lottery_history,

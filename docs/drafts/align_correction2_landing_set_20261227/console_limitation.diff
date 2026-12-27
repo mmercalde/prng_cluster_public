@@ -1,0 +1,77 @@
+--- a/observation_console/ingest/import_practice.py
++++ b/observation_console/ingest/import_practice.py
+@@ -1106,6 +1106,12 @@
+         leave("first training", exc)
+     progress = {"kind": "progress", "label": exp["label"], "imported_at": x5.now_iso(), "root": src.root, "workspace": ws,
+                 "planned_draws": exp.get("planned_draws"), "refused_requests": [], "waiting_requests": 0}
++    if ws and src.there(ws, "loop_workspace.json"):     # Correction 2: the run's setting, shown by the page
++        try:
++            progress["sequence_alignment"] = x5._as_dict(src.json(ws + "/loop_workspace.json").get("practice")).get(
++                "sequence_alignment", "off")
++        except LeftOut as exc:                          # this run alone goes without it, the import goes on
++            leave("the practice's setting", exc)
+     opened, rows = [], {}
+     store = "%s/%s/state.json" % (ws, STORE)
+     refused = {}
+--- a/observation_console/static/app.js
++++ b/observation_console/static/app.js
+@@ -4038,7 +4038,12 @@
+   return box;
+ }
+ // Every practice run trained by the programs of 2026-12-26 has it; the package that corrects the alignment says from which run on it no longer stands here.
+-const PRACTICE_LIMITATION = "These rankings are shown as the experiment produced them. The models were trained with a documented alignment discrepancy: 19 of the 89 input features and the training target. The records are unchanged.";
++// The package that corrects the alignment (Correction 2, utils/sequence_alignment.py, setting sequence_alignment)
++// takes PRACTICE_LIMITATION away from its first run on: a run that carries the setting gets PRACTICE_HYPOTHESIS
++// instead; older runs keep their sentence.
++const PRACTICE_HYPOTHESIS = "Behind each survivor's search window, the outputs laid on the draws follow a rule that is an experimental hypothesis, not established ground truth.";
++const practiceLimitation = x => ((x.progress || {}).sequence_alignment === "practice" ? PRACTICE_HYPOTHESIS : PRACTICE_LIMITATION);
++const PRACTICE_LIMITATION = "These rankings are shown as the experiment produced them. The models were trained with a documented alignment discrepancy: 53 of the 89 input features (19 compare an output with a draw, 34 are made from the same outputs) and the training target. The records are unchanged.";
+ function practicePools(x) {
+   const box = el("div"), p = x.progress || {};
+   box.appendChild(el("h3", null, "Pools of 20, 100 and 300: class practice (synthetic practice draws)"));
+@@ -4170,7 +4175,7 @@
+     " have no sealed record to compare with." :
+     "Only the sealed pool is shown. The ranking of all numbers: " + practiceText(r.ranking) + "."));
+   box.appendChild(el("p", "note", "Candidate ranking — probability calibration pending. A rank or a raw score gives the model's order of the numbers; it is not a probability."));
+-  box.appendChild(el("p", "note", PRACTICE_LIMITATION));
++  box.appendChild(el("p", "note", practiceLimitation(x)));
+   const read = i => {
+     const at = order.indexOf(i), first = pool.indexOf(i), inside = sizes.filter(k => r.pools[k].pool.includes(i));
+     const score = r.raw_scores.status !== "recorded" ? practiceText(r.raw_scores) :
+@@ -4402,7 +4407,7 @@
+     sec.appendChild(el("p", null, "So far: draws graded " + (typeof p.draws_graded === "number" ? p.draws_graded : PRACTICE_NONE) +
+       (p.planned_draws ? " (planned " + p.planned_draws + ")" : "") + "; finished retrains " + x.retrains.length + ": new model live " + live +
+       ", refused " + refused + ", other " + (x.retrains.length - live - refused) + ". Imported " + na(p.imported_at) + "."));
+-    sec.appendChild(el("p", "note", PRACTICE_LIMITATION));
++    sec.appendChild(el("p", "note", practiceLimitation(x)));
+     (p.left_out || []).forEach(l => sec.appendChild(el("p", "note", "Not shown: " + l.what + ". " + l.reason)));
+     part(sec, extra, "retrains", () => sec.appendChild(practiceRetrains(x)));
+     part(sec, extra, "story", () => sec.appendChild(practiceStory(x)));
+--- a/tests/test_console_o2_practice.py
++++ b/tests/test_console_o2_practice.py
+@@ -322,6 +322,25 @@
+             with self.assertRaises(ip.x5.ExtractError):
+                 self.run_import(**over)
+ 
++    def test_a_damaged_marker_costs_its_own_run_the_setting_only(self):
++        self.put("ws/loop_workspace.json", {"practice": {"sequence_alignment": "practice"}})
++        cut = os.path.join(self.tmp, "cut")
++        shutil.copytree(self.root, cut)
++        with open(os.path.join(cut, "ws/loop_workspace.json"), "w") as fh:
++            fh.write('{"practice": {')
++        spec = os.path.join(self.tmp, "two.json")
++        with open(spec, "w") as fh:
++            json.dump({"experiments": [{"id": i, "label": i, "class": "synthetic", "root": root, "first": "learn", "workspace": "ws",
++                                        "planned_draws": 300} for i, root in (("cut", cut), ("whole", self.root))]}, fh)
++        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
++            self.assertEqual(ip.run(ip.argparse.Namespace(experiments=spec, out=self.out)), 0)
++        shown = {e["id"]: e["progress"] for e in serve.practice_view()["experiments"]}
++        self.assertEqual(sorted(shown), ["cut", "whole"])
++        self.assertEqual(shown["whole"]["sequence_alignment"], "practice")
++        self.assertNotIn("sequence_alignment", shown["cut"])
++        self.assertIn("loop_workspace.json", *[l["reason"] for l in shown["cut"]["left_out"] if l["what"] == "the practice's setting"])
++        self.assertEqual([shown[i]["draws_graded"] for i in ("cut", "whole")], [14, 14])
++
+     def test_a_file_that_changes_while_it_is_read(self):
+         src, real = ip.Source(self.root), os.stat
+         path = os.path.join(self.root, "learn/catboost_diagnostics.json")

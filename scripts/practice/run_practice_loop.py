@@ -140,9 +140,13 @@ def generate(a, private):
     pub, truth = (private / "data" / "generator" / name for name in ("prefix", "truth"))
     spec = generator.normalise_spec(read(a.spec))
     cal = spec["calendar"]
-    if (cal["source"] != "synthetic" or cal["path"] is not None
-            or set(cal["sessions"]) != {"midday", "evening"} or a.holdout < 1):
-        raise Refused("practice requires contiguous synthetic midday/evening slots and a holdout")
+    if a.sequence_alignment == "practice":
+        sessions_ok = len(cal["sessions"]) == 1
+    else:
+        sessions_ok = set(cal["sessions"]) == {"midday", "evening"}
+    if cal["source"] != "synthetic" or cal["path"] is not None or not sessions_ok or a.holdout < 1:
+        raise Refused("practice requires contiguous synthetic midday/evening slots and a holdout; with "
+                      "--sequence-alignment practice the slots of one session")
     manifest = generator.write_practice(spec, str(pub), str(truth), a.controls_seed, a.holdout)
     prefix = pub / generator.WORKSPACE_FILE
     full = truth / generator.FULL_STREAM_FILE
@@ -150,7 +154,7 @@ def generate(a, private):
     keys = [tuple(key) for key in manifest["held_out_keys"]]
     key = PC.latest_draw_key(rows)
     for next_key in keys:
-        if PC.next_draw_key(key) != next_key:
+        if PC.next_draw_key(key, cal["sessions"]) != next_key:
             raise Refused("practice calendar is missing a successor slot")
         key = next_key
     return prefix, full, len(rows), len(rows) + len(keys)
@@ -249,6 +253,9 @@ def setup(a):
             k3._write_new_file(copies / scored_binding.name, checked_path(scored_binding).read_bytes())
         k3._write_new_file(copies / STEP5_RECORD, Path(checkpoint["sidecar"]).read_bytes())
         source_side = read(checkpoint["sidecar"])
+        made_aligned = "sequence_alignment" in (source_side.get("data_context") or {})
+        if made_aligned != (a.sequence_alignment == "practice"):
+            raise Refused("the first model and this set-up must both have sequence_alignment practice or both have it off")
         # The imported copy must never open a path declared by the source sidecar.
         if source_side.get("checkpoint_path") != checkpoint["model"]:
             original = source_side.get("checkpoint_path")
@@ -271,8 +278,10 @@ def setup(a):
             stream.mkdir(parents=True)
             paths = k3.stream_paths(stream)
             lineage = f"practice-{a.stream_id}-L001"
-            marker.update(practice={"schema": loop.PRACTICE_SCHEMA, "total_records": total,
-                                    "step2_apply": "on"},
+            practice = {"schema": loop.PRACTICE_SCHEMA, "total_records": total, "step2_apply": "on"}
+            if a.sequence_alignment == "practice":      # the setting: Step 3 reads it from the marker
+                practice["sequence_alignment"] = "practice"
+            marker.update(practice=practice,
                           publication_dir=str(stream), watched_pointer=str(paths["current"]),
                           lineage_id=lineage,
                           stream={"stream_id": a.stream_id, "watch_pointer": str(paths["current"]),
@@ -285,6 +294,9 @@ def setup(a):
                 loop.derive_histories(out, PC.load_rows(prefix))
                 config = Path(a.scored).absolute().with_name("optimal_scorer_config.json")
                 pin = pin_path_for(config)
+                if loop.practice_aligned(marker):       # Step 3 reads each trial's session and threshold there
+                    k3._replace_file(out / "optimal_window_config.json", checked_path(
+                        config.with_name("optimal_window_config.json")).read_bytes())
                 if os.path.lexists(pin):
                     for path in (config, pin):
                         k3._replace_file(out / path.name, checked_path(path).read_bytes())
@@ -736,6 +748,8 @@ def main(argv=None):
     create.add_argument("--survivors", metavar="FILE")
     create.add_argument("--holdout", type=int, required=True)
     create.add_argument("--controls-seed", type=int)
+    create.add_argument("--sequence-alignment", choices=["off", "practice"], default="off",
+                        help="practice: one session, and a survivor keeps its place (utils/sequence_alignment.py)")
     execute = commands.add_parser("run")
     execute.add_argument("--workspace", required=True)
     execute.add_argument("--private", required=True)

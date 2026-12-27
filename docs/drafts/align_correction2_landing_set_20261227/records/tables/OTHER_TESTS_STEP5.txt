@@ -1,0 +1,77 @@
+files that name Step 5: 78 ran on SER8 or the Kamrui: 55 VM101: 6 shown unaffected: 0
+stub.json named in: ['tests/test_b119_compare_k_folds.py', 'tests/test_s453a_b119_attack.py', 'tests/test_s463a_b119_attack.py', 'tests/test_s468a_b119_attack.py'] | of them not run: []
+
+## docs/drafts/b149_b150_r3_20261220/j6_mutants_s492a.py 
+   5 MPO = (W / "meta_prediction_optimizer_anti_overfit.py").read_text()
+   42 p = d / "meta_prediction_optimizer_anti_overfit.py"; p.write_text(src); env["B136_MPO"] = str(p)
+   -- main or --survivors:
+
+## docs/drafts/b150_r3b_20261220/mutate_s499a.py 
+   13 "K1_json_rows_comment": ("meta_prediction_optimizer_anti_overfit.py",
+   16 "K2_json_rows_fill_1": ("meta_prediction_optimizer_anti_overfit.py",
+   -- main or --survivors:
+
+## docs/drafts/step5_b94_20261210/attack3_compare_off_s231a.py 
+   22 MPO = "meta_prediction_optimizer_anti_overfit.py"
+   -- main or --survivors:
+
+## docs/drafts/step5_b94_20261210/attack3_nn_seeded_s231a.py 
+   12 K='meta_prediction_optimizer_anti_overfit.py'
+   -- main or --survivors:
+
+## docs/drafts/step5_b94_20261210/mutate_s181a.py 
+   6 R = Path(__file__).resolve().parents[3]; SRC = (R / "meta_prediction_optimizer_anti_overfit.py").read_text()
+   -- main or --survivors:
+
+## docs/drafts/step5_b94_20261210/mutate_s187a.py 
+   15 F = C / "meta_prediction_optimizer_anti_overfit.py"
+   -- main or --survivors:
+
+## docs/drafts/step5_b94_20261210/mutate_s206a.py 
+   7 R = Path(__file__).resolve().parents[3]; SRC = (R / "meta_prediction_optimizer_anti_overfit.py").read_text()
+   -- main or --survivors:
+
+## docs/drafts/step5_b94_20261210/mutate_s214a.py 
+   7 R = Path(__file__).resolve().parents[3]; SRC = (R / "meta_prediction_optimizer_anti_overfit.py").read_text()
+   -- main or --survivors:
+
+## docs/drafts/step5_b94_20261210/mutate_s231a.py 
+   16 SRC = (R / "meta_prediction_optimizer_anti_overfit.py").read_text()
+   -- main or --survivors:
+
+## docs/drafts/step5_b94_20261210/mutate_s253a.py 
+   18 SRC = (R / "meta_prediction_optimizer_anti_overfit.py").read_text()
+   -- main or --survivors:
+
+## docs/drafts/watcher_b109_20261210/attack3_s192a.py 
+   545 import meta_prediction_optimizer_anti_overfit as MPO
+   -- main or --survivors:
+
+## docs/drafts/watcher_b109_20261210/attack4_s197a.py 
+   4 ATTACK4_B94=<path to the B94 package's meta_prediction_optimizer_anti_overfit.py> adds its runner."""
+   191 import meta_prediction_optimizer_anti_overfit as M
+   -- main or --survivors:
+
+## test_s95_gpu_detection.py 
+   12 """Exact copy of the detection function from meta_prediction_optimizer_anti_overfit.py"""
+   -- main or --survivors:
+
+## test_subprocess_isolation_gpu.py 
+   605 print("\n   Ready to implement in meta_prediction_optimizer_anti_overfit.py")
+   -- main or --survivors:
+
+## tests/fixtures/loop_replay/loop_harness.py 
+   513 5: ["meta_prediction_optimizer_anti_overfit.py"]}
+   -- main or --survivors:
+
+## tests/s115_step5_tree.py 
+   18 CODE_FILES = ("meta_prediction_optimizer_anti_overfit.py", "train_single_trial.py")
+   104 mod = [str(tree / "meta_prediction_optimizer_anti_overfit.py")]
+   -- main or --survivors:
+   81 # PYTHONPATH = tree: under the E2E shim (runpy) sys.path[0] is the shim's folder, not the module's
+   93 return ["--survivors", str(s5), "--lottery-data", str(lot), "--model-type", model,
+
+## verify_s73_diagnostics.py 
+   74 banner("Checking meta_prediction_optimizer_anti_overfit.py CLI")
+   77 ["python3", "meta_prediction_optimizer_anti_overfit.py", "--help"],
+   -- main or --survivors:

@@ -470,6 +470,8 @@ def has_live_model(root, fit):
 def _live_seen(root, fit, rows, first, recipe):
     """How many draws from the file's start the live model was made with. Refused: another recipe, a
     record that does not say it, draws from `first` on, or other draws than today's file starts with."""
+    from agents.watcher_loop import aligned_workspace
+
     try:
         data = json.loads(_live_record(root, fit).read_bytes()).get("data_context") or {}
         kept = data.get("retrain_recipe")
@@ -482,6 +484,11 @@ def _live_seen(root, fit, rows, first, recipe):
     if not kept:
         raise ValueError("the live model's recipe is not kept")
     if kept != recipe:
+        live_aligned = bool(data.get("sequence_alignment"))
+        if live_aligned != (aligned_workspace(root) is not None):
+            raise ValueError("one of the two models, the live one or this retrain's, is made with survivors that "
+                             "keep their place behind the window (sequence_alignment) and the other is not; they "
+                             "are not compared")
         raise ValueError("the recipe has changed since the live model was made")
     split, end = ends
     if any(type(value) is not int for value in ends) or not 0 < split < end:

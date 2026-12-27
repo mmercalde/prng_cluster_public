@@ -33,6 +33,17 @@ from typing import List, Dict, Any, Optional
 import math
 
 
+def _sequence_alignment():
+    """practice in a practice workspace whose marker was set up with it, else off (utils/sequence_alignment.py
+    setting_of, which is always asked). A folder that asks for it and is not such a workspace is refused, and so is
+    one that lost its marker while its model's record or its source still names the rule."""
+    from utils.sequence_alignment import setting_of
+    try:
+        return setting_of(".")
+    except ValueError as exc:
+        sys.exit(f"ERROR: Step 3 refused: {exc}. No job was generated")
+
+
 def load_json(filepath: str) -> Any:
     """Load JSON file with error handling."""
     with open(filepath, 'r') as f:
@@ -212,6 +223,20 @@ def generate_jobs(
         
         print(f"  Using prng_type={prng_type}, mod={mod}")
     
+    aligned = _sequence_alignment() == "practice"
+    if not aligned and any("sequence_alignment" in s for s in survivors_full):
+        sys.exit("ERROR: Step 3 refused: these survivors carry a place on the draws (sequence_alignment) and this "
+                 "folder is not set up with it. No job was generated")
+    if aligned:     # every survivor gets its place on the draws, or nothing is written
+        from survivor_scorer import DEFAULT_TEMPORAL_WINDOW
+        from utils.sequence_alignment import attach
+        settings = json.loads(scorer_config_json) if scorer_config_json is not None else {}
+        window = settings.get("temporal_window_size", DEFAULT_TEMPORAL_WINDOW)
+        groups = attach(survivors_full, load_json(train_history_file), load_json(holdout_history_file), ".",
+                        prng_type, mod, window)
+        for line in groups:
+            print(f"  sequence_alignment practice: {line}")
+
     # Split full survivor objects into chunks (preserves metadata)
     survivor_chunks = chunk_list(survivors_full, chunk_size)
     num_chunks = len(survivor_chunks)

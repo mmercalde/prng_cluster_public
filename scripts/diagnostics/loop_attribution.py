@@ -42,6 +42,7 @@ def explain(cycle, out):
 
     import numpy as np      # the slow imports, once there is something to explain
     from holdout_quality import get_survivor_skip
+    from utils.sequence_alignment import places_for, votes_at
     from models.inference_bundle import load_inference_bundle
     from scripts.diagnostics.attribution_cycle import run_attribution_cycle
     from scripts.diagnostics.why_report_runner import ANALYSIS_DEFAULTS
@@ -62,8 +63,15 @@ def explain(cycle, out):
     ts = sorted(graded)
     needed = sorted({o["target"]["combined_index"] for o in mine.values()} | set(ts))
     scorer = SurvivorScorer(**made_by)
-    who = [(int(r["seed"]), int(get_survivor_skip(r["features"]))) for r in rows]
-    votes = np.array([scorer._generate_sequence(seed, needed[-1] + 1, skip=skip)[needed] for seed, skip in who])
+    side = Path(ck["sidecar"]["path"])
+    context = json.loads(side.read_text()).get("data_context") if side.exists() else None
+    places_for(rows, context, {row["session"] for row in draws}, ROOT)      # refused: rows that do not fit
+    votes = votes_at(rows, needed)
+    if votes is not None:       # sequence_alignment practice: each survivor's own place; Step 6 seals its gap
+        who = [(int(r["seed"]), int(r["sequence_alignment"]["continuation"]["gap"])) for r in rows]
+    else:
+        who = [(int(r["seed"]), int(get_survivor_skip(r["features"]))) for r in rows]
+        votes = np.array([scorer._generate_sequence(seed, needed[-1] + 1, skip=skip)[needed] for seed, skip in who])
     at = {key: i for i, key in enumerate(who)}
     for o in mine.values():
         t = o["target"]["combined_index"]

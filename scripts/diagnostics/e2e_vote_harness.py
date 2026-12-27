@@ -528,6 +528,9 @@ def survivors_for_arm(arm, rows, arm_skip):
         return rows, {}
     if arm_skip is None or arm_skip < 0:
         raise HarnessError("--vote-arm per_skip needs --arm-skip >= 0")
+    if any("sequence_alignment" in r for r in rows):
+        raise HarnessError("--vote-arm per_skip sets one skip for every survivor; these survivors keep their own "
+                           "place on the draws (sequence_alignment), so that arm is refused for them")
     overridden = sum(1 for r in rows if "skip" in r)
     return [dict(r, skip=int(arm_skip)) for r in rows], {
         "arm_skip": int(arm_skip), "rows_with_prior_top_level_skip": overridden}
@@ -922,8 +925,12 @@ def full_vote_matrix(gen, survivors, default_skip, vis, workers):
     the module's per-survivor skip. Rows in survivor (file) order."""
     import multiprocessing as mp
     import numpy as np
+    from utils.sequence_alignment import votes_at
     n = len(survivors)
     vis = np.asarray(vis, dtype=np.int64)
+    aligned = votes_at(survivors, vis)
+    if aligned is not None:     # sequence_alignment practice: each survivor's own place, as Step 6 votes
+        return aligned.astype(np.int16)
     skips = [gen._get_survivor_skip(r, default_skip) for r in survivors]
     V = np.empty((n, len(vis)), dtype=np.int16)
     _VW.update(scorer=gen.scorer, rows=survivors, skips=skips, vis=vis)
@@ -1175,6 +1182,7 @@ def main(argv=None):
     import prediction_generator as pg
     import utils.survivor_loader as sl
     from pool_contract import time_order_key
+    from utils.sequence_alignment import places_for
     signatures = check_signatures(pg, sl)
 
     _SEAL.update({"from": None, "n_rows": None})
@@ -1250,10 +1258,16 @@ def main(argv=None):
         if want is not None and rank_info.get(key) != want:
             raise HarnessError(f"--{flag.replace('_', '-')} {want}: loaded {key} is "
                                f"{rank_info.get(key)}")
+    try:        # sequence_alignment: the rows fit the model, the dataset's sessions and this folder, or no vote
+        places_for(rows, (gen.model_meta or {}).get("data_context"), {s for _, s in identity}, REPO_ROOT)
+    except ValueError as e:
+        raise HarnessError(str(e))
     survivors, arm_info = survivors_for_arm(args.vote_arm, rows, args.arm_skip)
     skips = {}
     for r in survivors:  # the skip each survivor votes with, by the module's own rule
         sk = gen._get_survivor_skip(r, config.default_skip)
+        if "sequence_alignment" in r:   # it votes from its own place with this gap (utils/sequence_alignment.py)
+            sk = r["sequence_alignment"]["continuation"]["gap"]
         skips[sk] = skips.get(sk, 0) + 1
     arm_info["effective_skip_counts"] = {str(k): v for k, v in sorted(skips.items())}
 
