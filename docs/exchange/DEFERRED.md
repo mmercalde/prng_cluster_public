@@ -79,3 +79,4 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-M1-ITEM17 | R1 | Q6. Replay | 2026-12-24 12:08 PST | A stray process plus a 2,000-level context changed a replay refusal into an uncaught exception. |
 | X-M1-ITEM6 | R1 | Q7b · Item 18 lock interval | 2026-12-24 16:31 PST | The proposed interval ends before the pointer move and item 18 is not wired here. |
 | X-M1-ITEM16 | R1 | Q2 · Handed on silently | 2026-12-25 14:52 PST | Recovery accepted contradictory checkpoint or clock evidence, but I did not establish that a normal Step 6 produces either contradiction. |
+| X-M1-ITEM52 | R1 | Q4 · Stream location and marker sufficiency | 2026-12-27 21:05 PST | The bypass needs a stray marker in the real stream or an enabled policy inside the nested practice stream, neither of which the normal layouts require. |
