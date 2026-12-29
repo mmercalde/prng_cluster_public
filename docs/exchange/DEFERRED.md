@@ -86,3 +86,4 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-M1-REGIME-RERUN | R2 | Q2 · One yes | 2026-12-28 16:21 PST | Repeating the command started the same search again only after I removed both the approval and the swap journal before Step 6. |
 | X-M1-SEAL-ON | R1 | Q2 · Copy and other readers | 2026-12-28 21:11 PST | A linked configs directory redirects a write outside the stream, and I found no normal setup that creates that link. |
 | X-M1-SEAL-ON | R2 | Q1 · Read errors and finality | 2026-12-29 05:30 PST | Moving a replay marker between lookup and open causes a permanent wrong refusal, and I found no normal writer that does this during grading. |
+| X-M1-SEAL-ON | R3 | Q2 · Source writes and false records | 2026-12-29 08:06 PST | A concurrent move away and back can publish two null hashes for intact settings, and I found no normal setup operation that moves the checkout this way. |
