@@ -1,0 +1,90 @@
+diff --git a/agents/watcher_dispatch.py b/agents/watcher_dispatch.py
+index de412df..3b00f4a 100644
+--- a/agents/watcher_dispatch.py
++++ b/agents/watcher_dispatch.py
+@@ -975,7 +975,8 @@ def _trigger_approval(self, request_path=None, *, practice=None):
+             + f"\n{notice['streak']} retrains in a row without a hit in the pool that counts."
+             + ("\nWith the present settings WATCHER approves no more retrains until a counted hit."
+                " This limit stops neither predicting nor grading." if notice["active"] else
+-               "\nWATCHER held retrains; a counted hit has ended this hold since. Nothing to do.")
++               "\nWATCHER held retrains; a counted hit has ended this hold since. Nothing to do for this hold."
++                + (" A newer hold of the same look has its own text." if notice.get("later") else ""))
+             + ("\nA person opens a new search with watcher_agent.py --step1-search-open ..." if asks else
+                "\nNothing to do in practice." if notice["active"] else ""))))
+ 
+diff --git a/agents/watcher_trigger_approval.py b/agents/watcher_trigger_approval.py
+index aad4f9a..b40e3f3 100644
+--- a/agents/watcher_trigger_approval.py
++++ b/agents/watcher_trigger_approval.py
+@@ -1125,10 +1125,14 @@ def _cap_texts(directory, notify):
+     finally:
+         try:
+             state = _state(directory) if start is not None else _empty_state()
+-            for row in state["notices"][start:]:
+-                if row["code"] == "CAP_REACHED" and "streak" in row and notify(
+-                        dict(row, active=state["limits"]["global"]["cap_notified"])) is False:
+-                    logger.error("Trigger approval CAP_REACHED text not sent: the sender did not start")
++            rows = [row for row in state["notices"][start:] if row["code"] == "CAP_REACHED" and "streak" in row]
++            for row in rows:                    # [Beta R2 Q2] only the last limit of a look can still stand
++                active = row is rows[-1] and state["limits"]["global"]["cap_notified"]
++                try:
++                    if notify(dict(row, active=active, later=row is not rows[-1])) is False:
++                        logger.error("Trigger approval CAP_REACHED text not sent: the sender did not start")
++                except Exception as exc:  # noqa: BLE001 - one text that fails keeps no other back
++                    logger.error("Trigger approval CAP_REACHED text not sent: %r", exc)
+         except Exception as exc:  # noqa: BLE001 - the notice and its log line stay
+             logger.error("Trigger approval CAP_REACHED text not sent: %r", exc)
+ 
+diff --git a/tests/test_watcher_trigger_approval.py b/tests/test_watcher_trigger_approval.py
+index 478a277..9bce9dc 100644
+--- a/tests/test_watcher_trigger_approval.py
++++ b/tests/test_watcher_trigger_approval.py
+@@ -1058,6 +1058,48 @@ def test_cap_that_a_hit_ends_in_the_same_look(rig, monkeypatch):
+     text, = rig.texts
+     assert "3 retrains in a row" in text and "a counted hit has ended this hold since" in text
+     assert "ACTION" not in text and "approves no more" not in text and "--step1" not in text
++    assert "newer hold" not in text
++
++
++@pytest.mark.parametrize("sender", ["works", "fails once"])
++def test_two_caps_in_one_look(rig, monkeypatch, caplog, sender):
++    """Beta R2 Q2: a recovered retrain reaches the limit, a corrected grade ends that hold, the next retrain reaches it
++    again, all in one look: one text asks, the earlier hold is told as ended; a text that fails keeps no other back."""
++    from agents import watcher_agent
++    for end in (1, 4):
++        go(rig, monkeypatch, [evidence(i) for i in range(1, end + 1)])
++
++    def killed(agent, scope, *, _approval_hook):
++        key = _approval_hook.intent(5, ["synthetic-only"])
++        _approval_hook.started(key, 123)
++        _approval_hook.ended(key, 0)
++        raise SystemExit("during dispatch")
++
++    with monkeypatch.context() as patch:
++        patch.setattr(dispatch, "dispatch_learning_loop", killed)
++        with pytest.raises(SystemExit, match="during dispatch"):
++            go(rig, patch, [evidence(i) for i in range(1, 8)])
++    assert rig.texts == [] and "CAP_REACHED" not in [n["code"] for n in state()["notices"]]
++    tried = []
++
++    def send(text):
++        tried.append(text)
++        if sender == "fails once" and len(tried) == 1:
++            raise RuntimeError("fixture sender down")
++        return True
++
++    monkeypatch.setattr(watcher_agent, "notify_telegram", send)
++    go(rig, monkeypatch, [evidence(i, hit=i == 2) for i in range(1, 11)])   # draw 2 is corrected to a hit
++    assert [n["streak"] for n in state()["notices"] if n["code"] == "CAP_REACHED"] == [3, 3]
++    assert state()["limits"]["global"]["cap_notified"] and len(rig.calls) == 3
++    ended, asks = tried
++    assert "a counted hit has ended this hold since. Nothing to do for this hold." in ended
++    assert "A newer hold of the same look has its own text" in ended   # they can arrive in either order
++    assert "ACTION" not in ended and "--step1" not in ended and "approves no more" not in ended
++    assert "[ACTION REQUIRED]" in asks and "--step1-search-open" in asks and "ended this hold" not in asks
++    assert caplog.text.count("CAP_REACHED text not sent") == (sender == "fails once")
++    rig.scan()
++    assert len(tried) == 2
+ 
+ 
+ @pytest.mark.parametrize("case", ["not started", "first read"])

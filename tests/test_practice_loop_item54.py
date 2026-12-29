@@ -1871,6 +1871,24 @@ def test_three_refused_retrains_reach_the_cap(tmp_path, monkeypatch):
         assert [step for step, _ in game.steps()].count(5) == 3
 
 
+def test_the_cap_sends_one_practice_text(tmp_path, monkeypatch):
+    """[s928a] The whole road: one stand-in text at the limit, none at the later looks; it says practice."""
+    import re
+
+    from agents import watcher_agent
+    with played(tmp_path, monkeypatch, 6, pause=1) as game:
+        texts = []
+        monkeypatch.setattr(watcher_agent, "notify_telegram", texts.append)    # never cluster_notify.sh
+        game.hits = 74
+        assert game.run() == 0
+        game.once(6)
+        reasons = [(game.record(cycle) or {}).get("reason", "") for cycle in game.cycles()]
+        assert reasons.count("CAP_REACHED") == 2 and len(texts) == 1
+        assert "(practice run, made-up draws)" in texts[0] and "Nothing to do in practice" in texts[0]
+        assert "--step1-search-open" not in texts[0] and "ACTION REQUIRED" not in texts[0]
+        assert "3 retrains in a row" in texts[0] and not re.search(r"\d{4}-\d{2}-\d{2}", texts[0])
+
+
 @pytest.mark.parametrize("at", ["check", "training", "going live", "before the checkpoint", "after the checkpoint"])
 def test_kill_in_a_retrain_and_the_same_command(tmp_path, monkeypatch, at):
     import signal

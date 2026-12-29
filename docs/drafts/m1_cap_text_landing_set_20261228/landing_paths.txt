@@ -1,0 +1,17 @@
+agents/watcher_dispatch.py
+agents/watcher_trigger_approval.py
+docs/TODO_CONSOLIDATED.md
+docs/drafts/m1_cap_text_landing_set_20261228/ATTACK_s930a.md
+docs/drafts/m1_cap_text_landing_set_20261228/ATTACK_s953a.md
+docs/drafts/m1_cap_text_landing_set_20261228/READY_cap_text.md
+docs/drafts/m1_cap_text_landing_set_20261228/READY_s928a.md
+docs/drafts/m1_cap_text_landing_set_20261228/SHA256SUMS
+docs/drafts/m1_cap_text_landing_set_20261228/commit_message.txt
+docs/drafts/m1_cap_text_landing_set_20261228/delta_since_r2.diff
+docs/drafts/m1_cap_text_landing_set_20261228/landing_list.txt
+docs/drafts/m1_cap_text_landing_set_20261228/landing_paths.txt
+docs/drafts/m1_cap_text_landing_set_20261228/package_cap_text.diff
+docs/drafts/m1_cap_text_landing_set_20261228/todo_edit_cap_text.py
+tests/test_practice_loop_item54.py
+tests/test_watcher_trigger_approval.py
+docs/drafts/m1_cap_text_landing_set_20261228/PROOF_RECORD.md

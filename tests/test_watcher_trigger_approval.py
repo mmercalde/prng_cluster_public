@@ -40,6 +40,9 @@ def rig(tmp_path, monkeypatch):
         return True
 
     monkeypatch.setattr(dispatch, "dispatch_learning_loop", launch)
+    from agents import watcher_agent
+    texts = []      # [s928a] the stand-in sender: no test reaches cluster_notify.sh
+    monkeypatch.setattr(watcher_agent, "notify_telegram", texts.append)
     policy_path = Path("watcher_policies.json")
 
     def policy(value="watcher", **overrides):
@@ -63,7 +66,7 @@ def rig(tmp_path, monkeypatch):
                                     **fields}))
         return path
 
-    return SimpleNamespace(watcher=watcher, calls=calls, policy=policy, write=write, queue=queue,
+    return SimpleNamespace(watcher=watcher, calls=calls, policy=policy, write=write, queue=queue, texts=texts,
                            scan=lambda **kw: dispatch._scan_watcher_requests(watcher, **kw),
                            process=lambda path, **kw: dispatch.process_chapter_13_request(
                                watcher, str(path), **kw))
@@ -984,6 +987,159 @@ def test_person_cycle_does_not_import_approval_module(rig, monkeypatch):
     assert Path("pending_approval.json").exists()
 
 
+def test_cap_sends_one_text(rig, monkeypatch):
+    """[s928a] One text each time the limit is reached, after the saved state; none at the next look or a restart."""
+    def grade(i, hit=False):     # evidence() names a grade by one hex digit, so up to 15 draws only
+        return dict(evidence(i % 15 or 15, hit=hit), cycle_id=f"cycle-{i}", draw_id=draw_id(i),
+                    grade_id=hashlib.sha256(str(i).encode()).hexdigest())
+
+    grades = [grade(i) for i in range(1, 20)]
+    for end in (1, 4):
+        go(rig, monkeypatch, grades[:end])
+    assert rig.texts == []
+    go(rig, monkeypatch, grades[:7])                   # the third retrain without a hit
+    assert [n["code"] for n in state()["notices"]].count("CAP_REACHED") == 1 and len(rig.texts) == 1
+    text = rig.texts[0]
+    for words in (f"run {Path.cwd().name}", "3 retrains in a row without a hit in the pool that counts",
+                  "With the present settings WATCHER approves no more retrains until a counted hit",
+                  "This limit stops neither predicting nor grading", "[ACTION REQUIRED]",
+                  "watcher_agent.py --step1-search-open"):
+        assert words in text, words
+    assert "1999-" not in text and "practice" not in text and "primary" not in text
+    rig.scan()
+    go(rig, monkeypatch, grades[:8])
+    assert "CAP_REACHED" in reasons()
+    dispatch._trigger_approval(SimpleNamespace(config=rig.watcher.config))     # a restart: a new WATCHER
+    assert len(rig.texts) == 1
+    hit = grade(10, hit=True)
+    for end in (11, 14, 17):
+        go(rig, monkeypatch, grades[:9] + [hit] + grades[10:end])
+    assert sum(n["code"] == "CAP_REACHED" for n in state()["notices"]) == 2 and len(rig.texts) == 2
+
+
+def test_cap_text_that_raises_changes_nothing(rig, monkeypatch, caplog):
+    from agents import watcher_agent
+    grades = [evidence(i) for i in range(1, 9)]
+    for end in (1, 4):
+        go(rig, monkeypatch, grades[:end])
+    saved = []
+
+    def sender(text):
+        saved.extend(n["code"] for n in state()["notices"] if n["code"] == "CAP_REACHED")   # saved before
+        raise RuntimeError("fixture sender down")
+
+    monkeypatch.setattr(watcher_agent, "notify_telegram", sender)
+    authority(monkeypatch, snapshot(*grades[:7]))
+    path = rig.write(rig.policy(), evidence=grades[6], provenance="accepted")
+    queued = rig.queue()
+    queued.write_bytes(path.read_bytes())
+    assert rig.process(queued) == "COMPLETED" and saved == ["CAP_REACHED"]
+    assert "CAP_REACHED text not sent" in caplog.text and len(rig.calls) == 3
+    go(rig, monkeypatch, grades[:8])
+    assert "CAP_REACHED" in reasons()
+    rig.scan()
+    assert saved == ["CAP_REACHED"]                     # no second try
+
+
+def test_cap_that_a_hit_ends_in_the_same_look(rig, monkeypatch):
+    """Beta R1 Q4: the limit is saved, then a newer grade in the same look is a hit: the text asks for nothing."""
+    from agents import watcher_trigger_approval as approval
+    charges = [dict(id=str(i), kind="refused_retrain", cycle_id=f"cycle-{i}", draw_id=draw_id(i)) for i in (1, 2, 3)]
+    old = [evidence(i) for i in range(1, 5)]
+    new = old + [evidence(5, hit=True), evidence(6)]
+    mgr = rig.policy()
+    rig.write(mgr, evidence=old[-1], provenance="accepted")
+    rig.write(mgr, evidence=new[-1], provenance="accepted")
+    monkeypatch.setattr(approval, "read_authority", lambda root, request=None: snapshot(
+        *(old if request["evidence"]["draw_id"] == draw_id(4) else new), charges=charges))
+    rig.scan()
+    assert reasons().count("CAP_REACHED") == 1 and len(rig.calls) == 1 # the hold ended, the second one was approved
+    assert not state()["limits"]["global"]["cap_notified"]
+    text, = rig.texts
+    assert "3 retrains in a row" in text and "a counted hit has ended this hold since" in text
+    assert "ACTION" not in text and "approves no more" not in text and "--step1" not in text
+    assert "newer hold" not in text
+
+
+@pytest.mark.parametrize("sender", ["works", "fails once"])
+def test_two_caps_in_one_look(rig, monkeypatch, caplog, sender):
+    """Beta R2 Q2: a recovered retrain reaches the limit, a corrected grade ends that hold, the next retrain reaches it
+    again, all in one look: one text asks, the earlier hold is told as ended; a text that fails keeps no other back."""
+    from agents import watcher_agent
+    for end in (1, 4):
+        go(rig, monkeypatch, [evidence(i) for i in range(1, end + 1)])
+
+    def killed(agent, scope, *, _approval_hook):
+        key = _approval_hook.intent(5, ["synthetic-only"])
+        _approval_hook.started(key, 123)
+        _approval_hook.ended(key, 0)
+        raise SystemExit("during dispatch")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dispatch, "dispatch_learning_loop", killed)
+        with pytest.raises(SystemExit, match="during dispatch"):
+            go(rig, patch, [evidence(i) for i in range(1, 8)])
+    assert rig.texts == [] and "CAP_REACHED" not in [n["code"] for n in state()["notices"]]
+    tried = []
+
+    def send(text):
+        tried.append(text)
+        if sender == "fails once" and len(tried) == 1:
+            raise RuntimeError("fixture sender down")
+        return True
+
+    monkeypatch.setattr(watcher_agent, "notify_telegram", send)
+    go(rig, monkeypatch, [evidence(i, hit=i == 2) for i in range(1, 11)])   # draw 2 is corrected to a hit
+    assert [n["streak"] for n in state()["notices"] if n["code"] == "CAP_REACHED"] == [3, 3]
+    assert state()["limits"]["global"]["cap_notified"] and len(rig.calls) == 3
+    ended, asks = tried
+    assert "a counted hit has ended this hold since. Nothing to do for this hold." in ended
+    assert "A newer hold of the same look has its own text" in ended   # they can arrive in either order
+    assert "ACTION" not in ended and "--step1" not in ended and "approves no more" not in ended
+    assert "[ACTION REQUIRED]" in asks and "--step1-search-open" in asks and "ended this hold" not in asks
+    assert caplog.text.count("CAP_REACHED text not sent") == (sender == "fails once")
+    rig.scan()
+    assert len(tried) == 2
+
+
+@pytest.mark.parametrize("case", ["not started", "first read"])
+def test_cap_text_that_is_lost_is_logged_once(rig, monkeypatch, caplog, case):
+    from agents import watcher_agent, watcher_trigger_approval as approval
+    for end in (1, 4):
+        go(rig, monkeypatch, [evidence(i) for i in range(1, end + 1)])
+    if case == "not started":
+        monkeypatch.setattr(watcher_agent, "notify_telegram", lambda text: False)
+    else:
+        read, seen = approval._state, []
+
+        def failing(directory):
+            seen.append(1)
+            if len(seen) == 1:
+                raise OSError(errno.EIO, "fixture read")
+            return read(directory)
+        monkeypatch.setattr(approval, "_state", failing)
+    go(rig, monkeypatch, [evidence(i) for i in range(1, 8)])
+    assert [n["code"] for n in state()["notices"]].count("CAP_REACHED") == 1 and len(rig.calls) == 3
+    assert sum("CAP_REACHED text" in line for line in caplog.text.splitlines()) == 1 and rig.texts == []
+
+
+def test_cap_text_never_at_person(rig, monkeypatch):
+    from agents import watcher_trigger_approval as approval
+    grades = [evidence(i) for i in range(1, 9)]
+    for end in (1, 4):
+        go(rig, monkeypatch, grades[:end])
+    authority(monkeypatch, snapshot(*grades[:7]))
+    rig.write(rig.policy("person"), evidence=grades[6], provenance="accepted")
+    rig.scan()
+    assert rig.texts == [] and "CAP_REACHED" not in [n["code"] for n in state()["notices"]]
+    seen = {}
+    monkeypatch.setattr(approval, "process", lambda *a, **kw: seen.update(kw) or 0)
+    rig.policy("watcher")
+    dispatch._trigger_approval(rig.watcher, practice=lambda: None)
+    seen["notify"]({"streak": 3, "active": True})
+    assert "(practice run, made-up draws)" in rig.texts[-1]
+
+
 def test_withdrawn_hit_holds_approval(rig, monkeypatch):
     grades = [evidence(i) for i in range(1, 8)]
     for end in (1, 4, 7):
@@ -1733,6 +1889,8 @@ def test_retry_terminal_revalidation_closes_approval(rig, monkeypatch, change, r
     assert closed["launch"]["reason"] == reason
     assert [n["code"] for n in state()["notices"] if n.get("approval_id") == approval_id] == [
         "POLICY_UNAVAILABLE", reason]
+    # [Beta R1 Q1] the limit and the closed approval are two rows of one code: one text, the limit's
+    assert ["3 retrains in a row" in text for text in rig.texts] == ([True] if change == "cap" else [])
     assert state()["limits"]["global"]["approved_at_draw"] == (1 if change == "cooldown" else None)
     assert rig.scan() == 0
     assert rig.calls == []

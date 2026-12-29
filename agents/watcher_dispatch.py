@@ -966,8 +966,22 @@ def _trigger_approval(self, request_path=None, *, practice=None):
         recorder = getattr(self, "_n1_record", None)
         return ok, getattr(recorder, "run_id", None)
 
+    def cap_text(notice):
+        from agents import watcher_agent as WA     # looked up at the call, so a test's stand-in holds
+        asks = notice["active"] and practice is None
+        return WA.notify_telegram(WA.safe_text(lambda: (
+            f"[WATCHER][RETRAIN CAP]{'[ACTION REQUIRED]' if asks else ''} run {WA.watcher_run_name()}"
+            + (" (practice run, made-up draws)" if practice is not None else "")
+            + f"\n{notice['streak']} retrains in a row without a hit in the pool that counts."
+            + ("\nWith the present settings WATCHER approves no more retrains until a counted hit."
+               " This limit stops neither predicting nor grading." if notice["active"] else
+               "\nWATCHER held retrains; a counted hit has ended this hold since. Nothing to do for this hold."
+                + (" A newer hold of the same look has its own text." if notice.get("later") else ""))
+            + ("\nA person opens a new search with watcher_agent.py --step1-search-open ..." if asks else
+               "\nNothing to do in practice." if notice["active"] else ""))))
+
     return approval.process(Path.cwd(), pending, request_path=request_path, policy_path=policy_path,
-                            halted=halted,
+                            halted=halted, notify=cap_text,
                             busy=lambda: getattr(self, "_pipeline_running", False),
                             launch=launch,
                             recover=lambda root, directory, state: retrain_check.recover(

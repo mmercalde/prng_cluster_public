@@ -1111,7 +1111,34 @@ def _recover_swaps(root, directory, recover):
         _publish(directory, state, count)
 
 
-def process(root, pending_path, *, halted, busy, launch, request_path=None, policy_path=None, recover=None):
+@contextmanager
+def _cap_texts(directory, notify):
+    """[s928a] One text for each time this look saved that the limit is reached; a text that fails changes nothing.
+    An approval closed at the limit has the same code, but no streak: no text of its own."""
+    try:
+        start = len(_state(directory)["notices"]) if notify is not None else None
+    except Exception as exc:  # noqa: BLE001 - the look itself names a bad store
+        start = None
+        logger.error("Trigger approval: a CAP_REACHED text of this look is not sent, notices unread: %r", exc)
+    try:
+        yield
+    finally:
+        try:
+            state = _state(directory) if start is not None else _empty_state()
+            rows = [row for row in state["notices"][start:] if row["code"] == "CAP_REACHED" and "streak" in row]
+            for row in rows:                    # [Beta R2 Q2] only the last limit of a look can still stand
+                active = row is rows[-1] and state["limits"]["global"]["cap_notified"]
+                try:
+                    if notify(dict(row, active=active, later=row is not rows[-1])) is False:
+                        logger.error("Trigger approval CAP_REACHED text not sent: the sender did not start")
+                except Exception as exc:  # noqa: BLE001 - one text that fails keeps no other back
+                    logger.error("Trigger approval CAP_REACHED text not sent: %r", exc)
+        except Exception as exc:  # noqa: BLE001 - the notice and its log line stay
+            logger.error("Trigger approval CAP_REACHED text not sent: %r", exc)
+
+
+def process(root, pending_path, *, halted, busy, launch, request_path=None, policy_path=None, recover=None,
+            notify=None):
     """One claim for direct queue callers, daemon scans and process-requests scans."""
     root = Path(root).resolve()
     policy_path = Path(policy_path).absolute() if policy_path is not None else root / POLICY
@@ -1119,7 +1146,7 @@ def process(root, pending_path, *, halted, busy, launch, request_path=None, poli
     if selected(load_policy(policy_path)) != "watcher" and not has_kept(root) and recover is None:
         return off
     try:
-        with claim(root) as directory:
+        with claim(root) as directory, _cap_texts(directory, notify):
             if recover is not None and not busy():
                 _recover_swaps(root, directory, recover)
             try:
