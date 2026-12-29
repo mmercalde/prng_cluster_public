@@ -1,0 +1,89 @@
+--- pkgclean/scripts/make_loop_workspace.py	2026-12-29 06:03:33.582870257 -0800
++++ new/scripts/make_loop_workspace.py	2026-12-29 06:03:31.954836361 -0800
+@@ -222,6 +222,14 @@
+         raise Refused(f"{e}: {SR.REAL_CONFIG_REL} of the clone") from None
+ 
+ 
++def _look(path):
++    """os.lstat(path); None only for a name truly missing there (FileNotFoundError). Any other failure goes on."""
++    try:
++        return os.lstat(path)
++    except FileNotFoundError:
++        return None
++
++
+ def stream_settings(clone, root, src, record=None):
+     """[items 52/53] What the real stream's folder lacks of the two files its grading reads there
+     (chapter_13_diagnostics.stream_draw_times): [(path there, the clone's bytes)], every one checked
+@@ -231,16 +239,16 @@
+     checkout itself: nothing is copied or compared. `record`, when given, gets {"path", "sha256"} of both files as
+     they stand there after the copy (the marker's "stream_settings"; sha256 None: absent in the source checkout)."""
+     try:
+-        same = os.path.lexists(src) and os.path.samefile(root, src)
++        same = _look(src) is not None and os.path.samefile(root, src)   # src gone (a moving clone stand-in): not it
+         todo, SR = [], stage_release()
+         for rel in (SR.SCRAPER_CONFIG_REL, "watcher_policies.json"):  # the switch last
+             there = os.path.join(root, rel)
+             if same:
+-                want = Path(there).read_bytes() if os.path.lexists(there) else None
++                want = None if _look(there) is None else Path(there).read_bytes()
+                 if record is not None:
+                     record.append({"path": there, "sha256": want if want is None else hashlib.sha256(want).hexdigest()})
+                 continue
+-            if Path(there).resolve() != Path(there) or os.path.lexists(there) and not stat.S_ISREG(os.lstat(there).st_mode):
++            if Path(there).resolve() != Path(there) or (st := _look(there)) is not None and not stat.S_ISREG(st.st_mode):
+                 raise Refused(f"STREAM_ISOLATION: {there} is not a plain file in a folder without links; nothing was copied")
+             with open(os.path.join(clone, rel), "rb") as f:
+                 want = f.read()
+--- pkgclean/tests/test_create_real_stream_settings_s950a.py	2026-12-29 06:03:33.582870257 -0800
++++ new/tests/test_create_real_stream_settings_s950a.py	2026-12-29 05:36:59.572196354 -0800
+@@ -185,3 +185,49 @@
+     assert os.lstat(real.root / sr.SCRAPER_CONFIG_REL).st_nlink == 2
+     assert create(real, real.tmp / "ws2") == 0
+     assert sha(real.root / sr.SCRAPER_CONFIG_REL) == sha(REPO / sr.SCRAPER_CONFIG_REL)
++
++
++def _one_eio(monkeypatch, path):
++    """s984a: the first os.lstat or os.stat of `path` fails once with EIO (a passing read fault); then healthy again."""
++    import errno
++    hit, real_lstat, real_stat = [], os.lstat, os.stat
++
++    def wrap(real_call):
++        def call(p, *a, **k):
++            if not hit and os.fspath(p) == path:
++                hit.append(p)
++                raise OSError(errno.EIO, "made-up passing I/O error", path)
++            return real_call(p, *a, **k)
++        return call
++    monkeypatch.setattr(os, "lstat", wrap(real_lstat))
++    monkeypatch.setattr(os, "stat", wrap(real_stat))
++    return hit
++
++
++@pytest.mark.parametrize("row", ["policy there", "schedule there", "folder look, policy missing",
++                                 "folder look, policy one newline more"])
++def test_one_failed_look_in_the_source_checkout_refuses_and_a_healthy_retry_is_right(real, tmp_path, monkeypatch,
++                                                                                     row):
++    """s984a (SEAL-ON R2 Q3, Beta's four rows): a failed look is not an absence. One EIO at the look of a settings
++    file or of the source folder reaches STREAM_SETTINGS_UNREADABLE (no null sum, nothing to copy, no DIFFER); the
++    healthy retry then gives the right record and copies nothing."""
++    clone = tmp_path / "clone_s984a"                           # the clone carries the intact files, as a clean checkout
++    (clone / "configs").mkdir(parents=True)
++    for rel in FILES:
++        (clone / rel).write_bytes((REPO / rel).read_bytes())
++    pol = real.source / "watcher_policies.json"
++    if row == "folder look, policy missing":
++        pol.unlink()
++    elif row == "folder look, policy one newline more":
++        pol.write_bytes(pol.read_bytes() + b"\n")
++    target = {"policy there": pol, "schedule there": real.source / sr.SCRAPER_CONFIG_REL}.get(row, real.source)
++    before = tree(real.source)
++    hit = _one_eio(monkeypatch, str(target))
++    with pytest.raises(MW.Refused, match="STREAM_SETTINGS_UNREADABLE"):
++        MW.stream_settings(str(clone), str(real.source), str(real.source), [])
++    assert hit and tree(real.source) == before
++    record = []                                                # the healthy retry
++    assert MW.stream_settings(str(clone), str(real.source), str(real.source), record) == []
++    assert record == [{"path": str(p), "sha256": sha(p) if p.exists() else None}
++                      for p in (real.source / sr.SCRAPER_CONFIG_REL, pol)]
++    assert record[1]["sha256"] is None if row == "folder look, policy missing" else record[1]["sha256"]

@@ -132,7 +132,7 @@ def storage(path: str, then: str = f"Fix the permission or the disk fault, {RUN_
 PUT_BACK = f"Put back a good copy, or have it written again, {RUN_AGAIN}"
 
 
-def load_json_safe(path: str, default: Any = None, sha_sink: Optional[Dict[str, Any]] = None) -> Any:
+def load_json_safe(path: str, default: Any = None, sha_sink: Optional[Dict[str, Any]] = None, pairs=None) -> Any:
     """Load JSON file with graceful fallback.
 
     [hash policy B10] sha_sink, when given, gets sha_sink[path] = sha256 of the bytes parsed
@@ -150,7 +150,7 @@ def load_json_safe(path: str, default: Any = None, sha_sink: Optional[Dict[str, 
         raise FileNotFoundError(f"Required file not found: {path}")
     
     with storage(path, broken=PUT_BACK):
-        data = json.loads(_text_mode_str(raw))
+        data = json.loads(_text_mode_str(raw), object_pairs_hook=pairs)
     if sha_sink is not None:
         sha_sink[path] = hashlib.sha256(raw).hexdigest()
     return data
@@ -270,6 +270,96 @@ def load_latest_draw(history_path: str, sha_sink: Optional[Dict[str, Any]] = Non
 STEP1_GENERATION_ABSENT = "absent"
 
 
+DRAW_TIME_SWITCH = "grade_draw_time"       # watcher_policies.json block; "mode": "on" | "off"
+
+
+def _made_up_stream(ledger_dir):
+    """The marker, {"path", "sha256"}, when a replay or practice workspace declares ledger_dir as its own stream's:
+    it names, by absolute paths, the workspace it lies in and this folder (os.path.samefile; a path with a missing
+    part or a part that is no folder frees nothing); else None. A file of that name alone, or one that says a name
+    twice, says nothing. A marker that is there and cannot be read raises, and so does any other error of the two
+    folder lookups (an I/O or permission fault, also a loop of links or a name too long), through storage(): nothing
+    is graded, nothing final is written, a later look decides; an error never frees a stream (Beta R3 Q2, SEAL-ON
+    R1 Q3)."""
+    from scripts.make_loop_workspace import MARKER, MARKER_SCHEMA
+    home = ledger_dir.parent
+    for root in (home, *home.parents[2:3]):         # practice: <workspace>/data/practice/<stream>/predictions
+        path, sums = os.path.join(root, MARKER), {}
+        try:
+            marker = load_json_safe(path, sha_sink=sums, pairs=_said_once)
+        except (FileNotFoundError, ValueError):     # absent, or bytes that say nothing; any other OSError raises
+            continue
+        try:
+            named = [marker["workspace"], marker["stream"]["ledger_dir"]]
+            if ([marker["schema"], marker["mode"]] == [MARKER_SCHEMA, "replay"] and all(map(os.path.isabs, named))
+                    and _same_folder(named[0], root) and _same_folder(named[1], ledger_dir)):
+                return {"path": path, "sha256": sums[path]}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return None
+
+
+def _same_folder(named, here):
+    """os.path.samefile; a missing part or a part that is no folder: False; any other OSError raises (storage)."""
+    with storage(named):
+        try:
+            return os.path.samefile(named, here)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+
+
+def _said_once(pairs):
+    """[items 52/53] A name that stands twice in one object says nothing: None, and not the last of the two."""
+    names = [k for k, _ in pairs]
+    return {k: v if names.count(k) == 1 else None for k, v in pairs}
+
+
+def stream_draw_times(ledger_dir):
+    """[items 52/53] The one decision for every caller of the grader, the loop or a person: (the scraper config in
+    the stream's own folder when DRAW_TIME_SWITCH is on in the watcher_policies.json beside it, else None; that
+    policy file by its sha256, else None). Off is an absent file, an absent block or "off"; a file that is there
+    and cannot be read, or another word, raises and nothing is graded. Never for a made-up stream: (None, its marker
+    by its sha256)."""
+    exempt = _made_up_stream(ledger_dir)
+    if exempt:
+        return None, exempt
+    path = os.path.join(ledger_dir.parent, DEFAULT_POLICIES)
+    with storage(path):
+        try:
+            os.lstat(path)
+        except FileNotFoundError:
+            return None, None
+    sums = {}
+    policies = load_json_safe(path, sha_sink=sums, pairs=_said_once)
+    section = policies.get(DRAW_TIME_SWITCH, {"mode": "off"}) if isinstance(policies, dict) else None
+    if not isinstance(section, dict) or section.get("mode") not in ("off", "on"):
+        raise ValueError(f"{path}: {DRAW_TIME_SWITCH}.mode must be 'off' or 'on', written once; nothing is graded")
+    from scripts.make_loop_workspace import stage_release
+    return (os.path.join(ledger_dir.parent, stage_release().SCRAPER_CONFIG_REL) if section["mode"] == "on" else None,
+            {"path": path, "sha256": sums[path]})
+
+
+def _draw_times_from(path):
+    """[items 52/53] (date, session) -> the scheduled draw time (aware, UTC), from the draw times of
+    the scraper config at path (utils.scraper_config.load_config; utils.draw_source_decide
+    .scheduled_epoch). Raises ValueError with a plain reason; never a grade without the check."""
+    from utils.draw_source_decide import scheduled_epoch
+    from utils.scraper_config import ConfigError, load_config
+    try:
+        cfg = load_config(path)
+    except ConfigError as e:
+        raise ValueError(f"the draw times cannot be read from {path} ({e}); nothing is graded") from None
+    schedule = cfg.settings.schedule
+
+    def at(key):
+        try:
+            return datetime.fromtimestamp(scheduled_epoch(key, schedule), timezone.utc)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise ValueError(f"{path} has no draw time for {key!r}; nothing is graded") from None
+    at.sha256 = cfg.sha256
+    return at
+
+
 def load_sealed_grading(
     dataset_pointer: str = DEFAULT_DATASET_POINTER,
     sealed_ledger: str = DEFAULT_SEALED_LEDGER,
@@ -306,7 +396,11 @@ def load_sealed_grading(
     record's step1_generation and identity as due_record_* keys; False leaves the block as before.
 
     [M1 item 16] all_new_draws=True (the orchestrator, --loop-cycle-id given) asks for a grade of every
-    draw that is new since the predecessor version; False asks for the due draw only, as before."""
+    draw that is new since the predecessor version; False asks for the due draw only, as before.
+
+    [items 52/53] The stream itself says whether each durable seal time is compared with its draw's time
+    (stream_draw_times), so the loop's grading and grading by hand follow one switch. The switch's file not
+    readable, on and the times not readable, or no time for a target's session: an error, and nothing is graded."""
     import pool_contract as PC
     from miner.dataset_authority import resolve_pointer
 
@@ -332,12 +426,15 @@ def load_sealed_grading(
     # when the target was first published, when the grading version is not the direct successor
     pubs = PC.Publications([os.path.dirname(frozen.path)])
     known = PC.OutcomeKnown(outcome_known_log)
+    draw_times_config, draw_time_policy = stream_draw_times(Path(sealed_ledger).resolve().parent)
+    draw_times = _draw_times_from(draw_times_config) if draw_times_config is not None else None
     out = PC.grade_sealed_ledger(sealed_ledger, pool_grades, frozen, rows,
                                  search_dirs=dirs, due_targets=new_keys,
                                  arms=[sealed_arm] if sealed_arm else None,
                                  publications=pubs, write=write_grades,
                                  outcome_known=known,
-                                 **({"warn_torn": False} if quiet else {}))
+                                 **({"warn_torn": False} if quiet else {}),
+                                 **({"draw_times": draw_times} if draw_times else {}))
     if before:      # the newest new draw that is sealed for the arm, by the grader's own read of the ledger
         due = next((k for k in reversed(new_keys) if (sealed_arm, *k) in out.get("sealed_targets", ())), due)
     # fix 4 (F4): one primary arm, predeclared (or the ledger's only arm)
@@ -485,6 +582,10 @@ def load_sealed_grading(
         "outcome_known_log": outcome_known_log,
         **due_record,                    # [B161] empty unless asked for and the record was read
     }
+    if draw_time_policy:                 # [items 52/53] the switch, or a made-up stream's marker, by its sha256
+        sealed_block["draw_time_policy"] = draw_time_policy
+    if draw_times:                       # [items 52/53] the config read, by its sha256 (hash policy)
+        sealed_block["draw_times_config"] = {"path": draw_times_config, "sha256": draw_times.sha256}
     if quiet:
         sealed_block["counted_ledger_unreadable"] = counted_ledger_unreadable
         sealed_block["outcome_known_unreadable"] = bool(known.error)

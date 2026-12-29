@@ -1632,7 +1632,7 @@ def classify_first_seal(context, *, ledger, receipts, floor, attempt=_ATTEMPT_UN
 
 
 def _grade_one(record, gidx, identity, prod_rows, prod_idx_cache, mode, publications=None,
-               sealed_utc=None, outcome_known=None):
+               sealed_utc=None, outcome_known=None, draw_times=None):
     if mode not in GRADE_MODES:
         raise ValueError(f"mode {mode!r} not in {GRADE_MODES}")
     if not isinstance(record, dict):
@@ -1710,6 +1710,13 @@ def _grade_one(record, gidx, identity, prod_rows, prod_idx_cache, mode, publicat
         if seal_t >= pub:
             return _grade(ERROR_NOT_FROZEN, "the durable seal time is not before the grading "
                           "version's published_utc", record, identity, **base)
+        # items 52/53 (owner 2026-12-27 2:16 PM): given the draw times (target key -> aware UTC
+        # datetime; it raises when it has none), a seal at or after the draw's time never counts
+        draw_t = draw_times(tkey) if draw_times is not None else None
+        if draw_t is not None and seal_t >= draw_t:
+            return _grade(ERROR_NOT_FROZEN, f"the durable seal time is not before the draw time "
+                          f"{draw_t.strftime('%Y-%m-%dT%H:%M:%SZ')} (sealed at or after the draw)",
+                          record, identity, **base)
         # fix 2 (B5): the publication records are read in every case. A direct successor
         # ('exact') is the first version of ITS lineage to hold the target, but a correction
         # lineage (schema §4, predecessor null) can start behind an older lineage that already
@@ -1744,6 +1751,8 @@ def _grade_one(record, gidx, identity, prod_rows, prod_idx_cache, mode, publicat
             return _grade(ERROR_SEAL_UNPROVEN, why, record, identity, **base)
         extra = dict(extra, seal_durable_utc=seal_t.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
                      outcome_known_utc=known_t.strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
+        if draw_t is not None:
+            extra["draw_time_utc"] = draw_t.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
         frozen_check = ("exact" if _ident(identity, "predecessor_sha256") == record["dataset_sha256"]
                         else "publication_records")
     outcome = hit[0]
@@ -1820,7 +1829,8 @@ def _line_key(obj):
 def grade_ledger(entries, grading_rows, grading_identity, producer_rows_for, *,
                  due_targets=(), arms=None, mode="live", grade_lines=None, publications=None,
                  seal_times=None, outcome_known=None, pinned_first=None, seal_damage=None,
-                 pinned_sha=None, standing_final=None, after_final=None, missing_disproved=None):
+                 pinned_sha=None, standing_final=None, after_final=None, missing_disproved=None,
+                 draw_times=None):
     """Grade a whole ledger. entries: read_ledger() output, or a list of plain dict records.
     producer_rows_for(dataset_sha256) -> rows or None. due_targets: (date, session) keys that
     must have a record per arm (else ERROR_MISSING). arms: declared arm ids (default: the arm
@@ -1871,7 +1881,10 @@ def grade_ledger(entries, grading_rows, grading_identity, producer_rows_for, *,
     ERROR_MISSING for a due target (pool_contract.missing_disproved), or None. For such a target the
     grade is ERROR_SEAL_DAMAGED with that grade named in the evidence (DMG_MISSING_DISPROVED), whether
     or not its pin is damaged now, and no after_final entry is made for it (this version's own
-    decision is seal damaged, told by its SEAL_DAMAGED notice)."""
+    decision is seal damaged, told by its SEAL_DAMAGED notice).
+
+    Items 52/53: draw_times (live only; None keeps every grade byte for byte) maps a target key to
+    its draw time (see _grade_one); a seal at or after it is ERROR_NOT_FROZEN."""
     norm = []
     for i, e in enumerate(entries, 1):
         if isinstance(e, tuple):
@@ -1961,7 +1974,7 @@ def grade_ledger(entries, grading_rows, grading_identity, producer_rows_for, *,
                 if dsha not in prod_cache:
                     prod_cache[dsha] = producer_rows_for(dsha) if isinstance(dsha, str) else None
                 g = _grade_one(obj, gidx, grading_identity, prod_cache[dsha], idx_cache, mode,
-                               publications, seal_times.get(lineno), outcome_known)
+                               publications, seal_times.get(lineno), outcome_known, draw_times)
                 if damage_on and first_for_key and g["state"] == ERROR_MALFORMED:
                     # row B133: a receipted record that fails its own check must not leave the
                     # hit count as a final ERROR_MALFORMED unnoticed
@@ -2177,7 +2190,7 @@ def _read_seal_files(ledger_path, rpath, existing_grades):
 def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows, *,
                         search_dirs=(), due_targets=(), arms=None, publications=None,
                         write=True, outcome_known=None, receipts=None, notices=None,
-                        release_record=None, warn_torn=True):
+                        release_record=None, warn_torn=True, draw_times=None):
     """Chapter 13 'sealed' driver. Grades every ledger line with no final grade yet, appends
     each new grade to grades_path (append-only), and adds nothing when run twice on the same
     grading version. Returns {"new": [...], "current": [...], "written": bool,
@@ -2240,7 +2253,10 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
     standing checked grade, seen while the release record cannot be read (err_held), is returned in
     'seal_loss_seen' and told by a SEAL_LOSS_SEEN_COUNT_UNSETTLED notice signed with this run's
     version, which claims nothing about counting. Neither changes a count: no counted line is
-    written, held or freed by them."""
+    written, held or freed by them.
+
+    Items 52/53: draw_times is handed to grade_ledger (None: as before). A draw-times fault raises
+    before anything is appended, so nothing is graded."""
     gsha = _ident(grading_identity, "sha256")
     if outcome_known is not None and not isinstance(outcome_known, OutcomeKnown):
         outcome_known = OutcomeKnown(outcome_known)
@@ -2387,7 +2403,7 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
                               outcome_known=outcome_known, pinned_first=pinned,
                               seal_damage=file_damage, pinned_sha=pinned_sha,
                               standing_final=standing, after_final=after_final,
-                              missing_disproved=md_for)
+                              missing_disproved=md_for, draw_times=draw_times)
         # fix round 4 (F3): while the record cannot say whether a key was released as not counted
         # (err_held), no notice says its final counted grade stands; the next run that reads the
         # record decides (with `standing` from the held view, a key in `locked` never gets here)

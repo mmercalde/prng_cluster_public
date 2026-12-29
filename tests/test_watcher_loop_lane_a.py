@@ -3200,6 +3200,45 @@ def g57_second_decision_read():
     return f"{n + 2} read errors, each refused and then sealed once"
 
 
+def g58_draw_time_switch_real_mode_only():
+    """Items 52/53: grade_draw_time is read in the folder of the graded stream, and never acts in a loop
+    workspace (replay, practice), whatever the setting says; shipped on (owner 2026-12-28 6:33 PM)."""
+    import chapter_13_diagnostics as D
+    shipped = json.loads((CODE / "watcher_policies.json").read_text())
+    check(shipped.get(D.DRAW_TIME_SWITCH, {}).get("mode") == "on", "G58", "the shipped setting is not on")
+    f = make_ws("g58")
+    (f["root"] / "watcher_policies.json").write_text(json.dumps({D.DRAW_TIME_SWITCH: {"mode": "on"}}))
+    rc, w = run_loop(f)
+    check(rc == 0 and cycle_state(f)["state"] == "COMPLETE", "G58", f"replay cycle with the setting on: {rc}")
+    argv = jread(last_cycle(f) / "grade_call.json")["argv"]
+    grades = Path(argv[argv.index("--pool-grades") + 1])
+    check(grades.exists() and "draw_time" not in grades.read_text(), "G58", "a replay grade was held against a draw time")
+    out = {}
+    for mode, marker in (("on", None), ("off", None), ("missing", None), ("on", "stray"), ("on", "replay"), ("on", "practice"),
+                         ("on", "another stream"), ("on", "real")):
+        root = (WORK / f"g58_{mode}_{marker}").resolve()
+        shutil.rmtree(root, ignore_errors=True)
+        root.mkdir(parents=True)
+        if mode != "missing":
+            (root / "watcher_policies.json").write_text(json.dumps({D.DRAW_TIME_SWITCH: {"mode": mode}}))
+        home = root / "data" / "practice" / "s" if marker == "practice" else root
+        (home / "predictions").mkdir(parents=True)
+        if marker == "practice":           # practice keeps its stream deeper than its marker
+            (home / "watcher_policies.json").write_bytes((root / "watcher_policies.json").read_bytes())
+        if marker:
+            said = {"schema": WL().SCHEMA_WORKSPACE, "mode": "real" if marker == "real" else "replay", "workspace": str(root),
+                    "stream": {"ledger_dir": str((root / "elsewhere" if marker == "another stream" else home) / "predictions")}}
+            (root / WL().MARKER_NAME).write_text(json.dumps({} if marker == "stray" else said))
+        got, policy = D.stream_draw_times(home / "predictions")
+        made_up = marker in ("replay", "practice")
+        want = str(root / "configs" / "scraper_6p2.json") if mode == "on" and not made_up else None
+        check(got == want and (policy is None) == (mode == "missing" and not made_up)
+              and (not made_up or policy["path"] == str(root / WL().MARKER_NAME)), "G58",
+              f"{mode} marker={marker}: {got!r}, {policy!r}, want {want!r}")
+        out[f"{mode}/{marker or 'stream'}"] = got is not None
+    return out
+
+
 GATES = [g01_claim_fixed_path, g02_claim_not_inherited, g03_c13_child_journaled,
          g04_grade_call_recovery_none, g05_approval_precedence, g06_abstain_refs,
          g07_stopped_disposition, g08_fixture_pinned, g09_genesis_exact_missing,
@@ -3213,7 +3252,8 @@ GATES = [g01_claim_fixed_path, g02_claim_not_inherited, g03_c13_child_journaled,
          g48_regime_replay_review, g49_regime_fault_guards, g50_seal_without_decision,
          g51_one_read_error_is_not_a_lost_record, g52_audit_that_may_not_be_read,
          g53_words_in_betas_sequence, g54_both_records_lost, g55_result_read_error,
-         g56_no_second_seal_without_boundary, g57_second_decision_read]
+         g56_no_second_seal_without_boundary, g57_second_decision_read,
+         g58_draw_time_switch_real_mode_only]
 
 
 # ===================================================================== child modes =========

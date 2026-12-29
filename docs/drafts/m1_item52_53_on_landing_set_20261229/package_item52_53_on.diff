@@ -1,0 +1,1237 @@
+diff --git a/chapter_13_diagnostics.py b/chapter_13_diagnostics.py
+index 3b6279c..ca89bb0 100644
+--- a/chapter_13_diagnostics.py
++++ b/chapter_13_diagnostics.py
+@@ -132,7 +132,7 @@ def storage(path: str, then: str = f"Fix the permission or the disk fault, {RUN_
+ PUT_BACK = f"Put back a good copy, or have it written again, {RUN_AGAIN}"
+ 
+ 
+-def load_json_safe(path: str, default: Any = None, sha_sink: Optional[Dict[str, Any]] = None) -> Any:
++def load_json_safe(path: str, default: Any = None, sha_sink: Optional[Dict[str, Any]] = None, pairs=None) -> Any:
+     """Load JSON file with graceful fallback.
+ 
+     [hash policy B10] sha_sink, when given, gets sha_sink[path] = sha256 of the bytes parsed
+@@ -150,7 +150,7 @@ def load_json_safe(path: str, default: Any = None, sha_sink: Optional[Dict[str,
+         raise FileNotFoundError(f"Required file not found: {path}")
+     
+     with storage(path, broken=PUT_BACK):
+-        data = json.loads(_text_mode_str(raw))
++        data = json.loads(_text_mode_str(raw), object_pairs_hook=pairs)
+     if sha_sink is not None:
+         sha_sink[path] = hashlib.sha256(raw).hexdigest()
+     return data
+@@ -270,6 +270,96 @@ def load_latest_draw(history_path: str, sha_sink: Optional[Dict[str, Any]] = Non
+ STEP1_GENERATION_ABSENT = "absent"
+ 
+ 
++DRAW_TIME_SWITCH = "grade_draw_time"       # watcher_policies.json block; "mode": "on" | "off"
++
++
++def _made_up_stream(ledger_dir):
++    """The marker, {"path", "sha256"}, when a replay or practice workspace declares ledger_dir as its own stream's:
++    it names, by absolute paths, the workspace it lies in and this folder (os.path.samefile; a path with a missing
++    part or a part that is no folder frees nothing); else None. A file of that name alone, or one that says a name
++    twice, says nothing. A marker that is there and cannot be read raises, and so does any other error of the two
++    folder lookups (an I/O or permission fault, also a loop of links or a name too long), through storage(): nothing
++    is graded, nothing final is written, a later look decides; an error never frees a stream (Beta R3 Q2, SEAL-ON
++    R1 Q3)."""
++    from scripts.make_loop_workspace import MARKER, MARKER_SCHEMA
++    home = ledger_dir.parent
++    for root in (home, *home.parents[2:3]):         # practice: <workspace>/data/practice/<stream>/predictions
++        path, sums = os.path.join(root, MARKER), {}
++        try:
++            marker = load_json_safe(path, sha_sink=sums, pairs=_said_once)
++        except (FileNotFoundError, ValueError):     # absent, or bytes that say nothing; any other OSError raises
++            continue
++        try:
++            named = [marker["workspace"], marker["stream"]["ledger_dir"]]
++            if ([marker["schema"], marker["mode"]] == [MARKER_SCHEMA, "replay"] and all(map(os.path.isabs, named))
++                    and _same_folder(named[0], root) and _same_folder(named[1], ledger_dir)):
++                return {"path": path, "sha256": sums[path]}
++        except (ValueError, KeyError, TypeError, AttributeError):
++            continue
++    return None
++
++
++def _same_folder(named, here):
++    """os.path.samefile; a missing part or a part that is no folder: False; any other OSError raises (storage)."""
++    with storage(named):
++        try:
++            return os.path.samefile(named, here)
++        except (FileNotFoundError, NotADirectoryError):
++            return False
++
++
++def _said_once(pairs):
++    """[items 52/53] A name that stands twice in one object says nothing: None, and not the last of the two."""
++    names = [k for k, _ in pairs]
++    return {k: v if names.count(k) == 1 else None for k, v in pairs}
++
++
++def stream_draw_times(ledger_dir):
++    """[items 52/53] The one decision for every caller of the grader, the loop or a person: (the scraper config in
++    the stream's own folder when DRAW_TIME_SWITCH is on in the watcher_policies.json beside it, else None; that
++    policy file by its sha256, else None). Off is an absent file, an absent block or "off"; a file that is there
++    and cannot be read, or another word, raises and nothing is graded. Never for a made-up stream: (None, its marker
++    by its sha256)."""
++    exempt = _made_up_stream(ledger_dir)
++    if exempt:
++        return None, exempt
++    path = os.path.join(ledger_dir.parent, DEFAULT_POLICIES)
++    with storage(path):
++        try:
++            os.lstat(path)
++        except FileNotFoundError:
++            return None, None
++    sums = {}
++    policies = load_json_safe(path, sha_sink=sums, pairs=_said_once)
++    section = policies.get(DRAW_TIME_SWITCH, {"mode": "off"}) if isinstance(policies, dict) else None
++    if not isinstance(section, dict) or section.get("mode") not in ("off", "on"):
++        raise ValueError(f"{path}: {DRAW_TIME_SWITCH}.mode must be 'off' or 'on', written once; nothing is graded")
++    from scripts.make_loop_workspace import stage_release
++    return (os.path.join(ledger_dir.parent, stage_release().SCRAPER_CONFIG_REL) if section["mode"] == "on" else None,
++            {"path": path, "sha256": sums[path]})
++
++
++def _draw_times_from(path):
++    """[items 52/53] (date, session) -> the scheduled draw time (aware, UTC), from the draw times of
++    the scraper config at path (utils.scraper_config.load_config; utils.draw_source_decide
++    .scheduled_epoch). Raises ValueError with a plain reason; never a grade without the check."""
++    from utils.draw_source_decide import scheduled_epoch
++    from utils.scraper_config import ConfigError, load_config
++    try:
++        cfg = load_config(path)
++    except ConfigError as e:
++        raise ValueError(f"the draw times cannot be read from {path} ({e}); nothing is graded") from None
++    schedule = cfg.settings.schedule
++
++    def at(key):
++        try:
++            return datetime.fromtimestamp(scheduled_epoch(key, schedule), timezone.utc)
++        except (KeyError, TypeError, ValueError, AttributeError):
++            raise ValueError(f"{path} has no draw time for {key!r}; nothing is graded") from None
++    at.sha256 = cfg.sha256
++    return at
++
++
+ def load_sealed_grading(
+     dataset_pointer: str = DEFAULT_DATASET_POINTER,
+     sealed_ledger: str = DEFAULT_SEALED_LEDGER,
+@@ -306,7 +396,11 @@ def load_sealed_grading(
+     record's step1_generation and identity as due_record_* keys; False leaves the block as before.
+ 
+     [M1 item 16] all_new_draws=True (the orchestrator, --loop-cycle-id given) asks for a grade of every
+-    draw that is new since the predecessor version; False asks for the due draw only, as before."""
++    draw that is new since the predecessor version; False asks for the due draw only, as before.
++
++    [items 52/53] The stream itself says whether each durable seal time is compared with its draw's time
++    (stream_draw_times), so the loop's grading and grading by hand follow one switch. The switch's file not
++    readable, on and the times not readable, or no time for a target's session: an error, and nothing is graded."""
+     import pool_contract as PC
+     from miner.dataset_authority import resolve_pointer
+ 
+@@ -332,12 +426,15 @@ def load_sealed_grading(
+     # when the target was first published, when the grading version is not the direct successor
+     pubs = PC.Publications([os.path.dirname(frozen.path)])
+     known = PC.OutcomeKnown(outcome_known_log)
++    draw_times_config, draw_time_policy = stream_draw_times(Path(sealed_ledger).resolve().parent)
++    draw_times = _draw_times_from(draw_times_config) if draw_times_config is not None else None
+     out = PC.grade_sealed_ledger(sealed_ledger, pool_grades, frozen, rows,
+                                  search_dirs=dirs, due_targets=new_keys,
+                                  arms=[sealed_arm] if sealed_arm else None,
+                                  publications=pubs, write=write_grades,
+                                  outcome_known=known,
+-                                 **({"warn_torn": False} if quiet else {}))
++                                 **({"warn_torn": False} if quiet else {}),
++                                 **({"draw_times": draw_times} if draw_times else {}))
+     if before:      # the newest new draw that is sealed for the arm, by the grader's own read of the ledger
+         due = next((k for k in reversed(new_keys) if (sealed_arm, *k) in out.get("sealed_targets", ())), due)
+     # fix 4 (F4): one primary arm, predeclared (or the ledger's only arm)
+@@ -485,6 +582,10 @@ def load_sealed_grading(
+         "outcome_known_log": outcome_known_log,
+         **due_record,                    # [B161] empty unless asked for and the record was read
+     }
++    if draw_time_policy:                 # [items 52/53] the switch, or a made-up stream's marker, by its sha256
++        sealed_block["draw_time_policy"] = draw_time_policy
++    if draw_times:                       # [items 52/53] the config read, by its sha256 (hash policy)
++        sealed_block["draw_times_config"] = {"path": draw_times_config, "sha256": draw_times.sha256}
+     if quiet:
+         sealed_block["counted_ledger_unreadable"] = counted_ledger_unreadable
+         sealed_block["outcome_known_unreadable"] = bool(known.error)
+diff --git a/pool_contract.py b/pool_contract.py
+index 4bf6150..9536234 100644
+--- a/pool_contract.py
++++ b/pool_contract.py
+@@ -1632,7 +1632,7 @@ def classify_first_seal(context, *, ledger, receipts, floor, attempt=_ATTEMPT_UN
+ 
+ 
+ def _grade_one(record, gidx, identity, prod_rows, prod_idx_cache, mode, publications=None,
+-               sealed_utc=None, outcome_known=None):
++               sealed_utc=None, outcome_known=None, draw_times=None):
+     if mode not in GRADE_MODES:
+         raise ValueError(f"mode {mode!r} not in {GRADE_MODES}")
+     if not isinstance(record, dict):
+@@ -1710,6 +1710,13 @@ def _grade_one(record, gidx, identity, prod_rows, prod_idx_cache, mode, publicat
+         if seal_t >= pub:
+             return _grade(ERROR_NOT_FROZEN, "the durable seal time is not before the grading "
+                           "version's published_utc", record, identity, **base)
++        # items 52/53 (owner 2026-12-27 2:16 PM): given the draw times (target key -> aware UTC
++        # datetime; it raises when it has none), a seal at or after the draw's time never counts
++        draw_t = draw_times(tkey) if draw_times is not None else None
++        if draw_t is not None and seal_t >= draw_t:
++            return _grade(ERROR_NOT_FROZEN, f"the durable seal time is not before the draw time "
++                          f"{draw_t.strftime('%Y-%m-%dT%H:%M:%SZ')} (sealed at or after the draw)",
++                          record, identity, **base)
+         # fix 2 (B5): the publication records are read in every case. A direct successor
+         # ('exact') is the first version of ITS lineage to hold the target, but a correction
+         # lineage (schema §4, predecessor null) can start behind an older lineage that already
+@@ -1744,6 +1751,8 @@ def _grade_one(record, gidx, identity, prod_rows, prod_idx_cache, mode, publicat
+             return _grade(ERROR_SEAL_UNPROVEN, why, record, identity, **base)
+         extra = dict(extra, seal_durable_utc=seal_t.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+                      outcome_known_utc=known_t.strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
++        if draw_t is not None:
++            extra["draw_time_utc"] = draw_t.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+         frozen_check = ("exact" if _ident(identity, "predecessor_sha256") == record["dataset_sha256"]
+                         else "publication_records")
+     outcome = hit[0]
+@@ -1820,7 +1829,8 @@ def _line_key(obj):
+ def grade_ledger(entries, grading_rows, grading_identity, producer_rows_for, *,
+                  due_targets=(), arms=None, mode="live", grade_lines=None, publications=None,
+                  seal_times=None, outcome_known=None, pinned_first=None, seal_damage=None,
+-                 pinned_sha=None, standing_final=None, after_final=None, missing_disproved=None):
++                 pinned_sha=None, standing_final=None, after_final=None, missing_disproved=None,
++                 draw_times=None):
+     """Grade a whole ledger. entries: read_ledger() output, or a list of plain dict records.
+     producer_rows_for(dataset_sha256) -> rows or None. due_targets: (date, session) keys that
+     must have a record per arm (else ERROR_MISSING). arms: declared arm ids (default: the arm
+@@ -1871,7 +1881,10 @@ def grade_ledger(entries, grading_rows, grading_identity, producer_rows_for, *,
+     ERROR_MISSING for a due target (pool_contract.missing_disproved), or None. For such a target the
+     grade is ERROR_SEAL_DAMAGED with that grade named in the evidence (DMG_MISSING_DISPROVED), whether
+     or not its pin is damaged now, and no after_final entry is made for it (this version's own
+-    decision is seal damaged, told by its SEAL_DAMAGED notice)."""
++    decision is seal damaged, told by its SEAL_DAMAGED notice).
++
++    Items 52/53: draw_times (live only; None keeps every grade byte for byte) maps a target key to
++    its draw time (see _grade_one); a seal at or after it is ERROR_NOT_FROZEN."""
+     norm = []
+     for i, e in enumerate(entries, 1):
+         if isinstance(e, tuple):
+@@ -1961,7 +1974,7 @@ def grade_ledger(entries, grading_rows, grading_identity, producer_rows_for, *,
+                 if dsha not in prod_cache:
+                     prod_cache[dsha] = producer_rows_for(dsha) if isinstance(dsha, str) else None
+                 g = _grade_one(obj, gidx, grading_identity, prod_cache[dsha], idx_cache, mode,
+-                               publications, seal_times.get(lineno), outcome_known)
++                               publications, seal_times.get(lineno), outcome_known, draw_times)
+                 if damage_on and first_for_key and g["state"] == ERROR_MALFORMED:
+                     # row B133: a receipted record that fails its own check must not leave the
+                     # hit count as a final ERROR_MALFORMED unnoticed
+@@ -2177,7 +2190,7 @@ def _read_seal_files(ledger_path, rpath, existing_grades):
+ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows, *,
+                         search_dirs=(), due_targets=(), arms=None, publications=None,
+                         write=True, outcome_known=None, receipts=None, notices=None,
+-                        release_record=None, warn_torn=True):
++                        release_record=None, warn_torn=True, draw_times=None):
+     """Chapter 13 'sealed' driver. Grades every ledger line with no final grade yet, appends
+     each new grade to grades_path (append-only), and adds nothing when run twice on the same
+     grading version. Returns {"new": [...], "current": [...], "written": bool,
+@@ -2240,7 +2253,10 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
+     standing checked grade, seen while the release record cannot be read (err_held), is returned in
+     'seal_loss_seen' and told by a SEAL_LOSS_SEEN_COUNT_UNSETTLED notice signed with this run's
+     version, which claims nothing about counting. Neither changes a count: no counted line is
+-    written, held or freed by them."""
++    written, held or freed by them.
++
++    Items 52/53: draw_times is handed to grade_ledger (None: as before). A draw-times fault raises
++    before anything is appended, so nothing is graded."""
+     gsha = _ident(grading_identity, "sha256")
+     if outcome_known is not None and not isinstance(outcome_known, OutcomeKnown):
+         outcome_known = OutcomeKnown(outcome_known)
+@@ -2387,7 +2403,7 @@ def grade_sealed_ledger(ledger_path, grades_path, grading_identity, grading_rows
+                               outcome_known=outcome_known, pinned_first=pinned,
+                               seal_damage=file_damage, pinned_sha=pinned_sha,
+                               standing_final=standing, after_final=after_final,
+-                              missing_disproved=md_for)
++                              missing_disproved=md_for, draw_times=draw_times)
+         # fix round 4 (F3): while the record cannot say whether a key was released as not counted
+         # (err_held), no notice says its final counted grade stands; the next run that reads the
+         # record decides (with `standing` from the held view, a key in `locked` never gets here)
+diff --git a/scripts/make_loop_workspace.py b/scripts/make_loop_workspace.py
+index 3b43a32..8ff5e20 100644
+--- a/scripts/make_loop_workspace.py
++++ b/scripts/make_loop_workspace.py
+@@ -4,7 +4,8 @@
+ Plan: docs/drafts/item6_v1/PLAN_ITEM6_v4_20261130.md §3.9, §3.11 (lane D files).
+ Probe that shaped the offline part: docs/drafts/item6_v1/PROBE_OFFLINE_D_20261130.md.
+ 
+-Subcommands (each exits 0 on success, 2 on a refusal; a refusal writes nothing):
++Subcommands (each exits 0 on success, 2 on a refusal; a refusal writes nothing, but for one case: the two stream
++settings files of `create --real` are whole and stay when a later step of it refuses):
+ 
+   create            --source REPO --workspace DIR [--rev REV] [--execution-set-nodes localhost]
+                     [--manifest-fragments DIR] [--overlay-uncommitted] [--shared] [--real]
+@@ -24,7 +25,11 @@ Subcommands (each exits 0 on success, 2 on a refusal; a refusal writes nothing):
+       --real (M1 item 16): the marker says mode real and names the real stream of the clone's
+       configs/real_stream.json (read by item 6's load_real_binding; refused without it): the root's
+       real path and the config's sha256, which the loop compares at every start, and the root's
+-      device and inode as a note that nothing compares. Nothing of the stream is opened or written.
++      device and inode as a note that nothing compares. [items 52/53] The stream's folder, unless it is
++      the source itself, gets the clone's configs/scraper_6p2.json and watcher_policies.json where they
++      are absent (the grade_draw_time switch Chapter 13 reads there), before the clone is put in place;
++      the same bytes there are left as they are; other bytes, or a file that cannot be read, refuse.
++      Nothing else of the stream is opened; a missing configs/ folder there is made.
+ 
+   import-checkpoint --workspace DIR --scored FILE --sidecar FILE --model FILE
+                     [--survivors FINISHED_STEP1_NPZ]
+@@ -53,7 +58,8 @@ Subcommands (each exits 0 on success, 2 on a refusal; a refusal writes nothing):
+   check-offline     --workspace DIR
+       Re-runs the resolver check of `create` and prints it as JSON.
+ 
+-Hard rules kept: no git commit or push, no network, no GPU, writes only inside --workspace.
++Hard rules kept: no git commit or push, no network, no GPU, writes only inside --workspace
++(create --real: also the two files above in the stream's folder).
+ """
+ import argparse
+ import hashlib
+@@ -216,6 +222,53 @@ def real_marker_of(clone):
+         raise Refused(f"{e}: {SR.REAL_CONFIG_REL} of the clone") from None
+ 
+ 
++def _look(path):
++    """os.lstat(path); None only for a name truly missing there (FileNotFoundError). Any other failure goes on."""
++    try:
++        return os.lstat(path)
++    except FileNotFoundError:
++        return None
++
++
++def stream_settings(clone, root, src, record=None):
++    """[items 52/53] What the real stream's folder lacks of the two files its grading reads there
++    (chapter_13_diagnostics.stream_draw_times): [(path there, the clone's bytes)], every one checked
++    before any is written. The same bytes there: nothing to do. Other bytes, or a file or folder that
++    cannot be read, or a link or no plain file in its place (the link half of item 6's _isolated_file; a second
++    hard link is no fault here, as nothing is written over a file there): refused by name. The folder is the source
++    checkout itself: nothing is copied or compared. `record`, when given, gets {"path", "sha256"} of both files as
++    they stand there after the copy (the marker's "stream_settings"; sha256 None: absent in the source checkout)."""
++    try:
++        same = _look(src) is not None and os.path.samefile(root, src) or root == src   # src gone: never written at its name
++        todo, SR = [], stage_release()
++        for rel in (SR.SCRAPER_CONFIG_REL, "watcher_policies.json"):  # the switch last
++            there = os.path.join(root, rel)
++            if same:
++                want = None if _look(there) is None else Path(there).read_bytes()
++                if record is not None:
++                    record.append({"path": there, "sha256": want if want is None else hashlib.sha256(want).hexdigest()})
++                continue
++            if Path(there).resolve() != Path(there) or (st := _look(there)) is not None and not stat.S_ISREG(st.st_mode):
++                raise Refused(f"STREAM_ISOLATION: {there} is not a plain file in a folder without links; nothing was copied")
++            with open(os.path.join(clone, rel), "rb") as f:
++                want = f.read()
++            if record is not None:
++                record.append({"path": there, "sha256": hashlib.sha256(want).hexdigest()})
++            try:
++                with open(there, "rb") as f:
++                    have = f.read()
++                if have != want:
++                    raise Refused(f"STREAM_SETTINGS_DIFFER: {there} (sha256 {hashlib.sha256(have).hexdigest()}) is not "
++                                  f"the clone's {rel} (sha256 {hashlib.sha256(want).hexdigest()}); nothing was copied. The "
++                                  "stream's own programs read that file there: replace it whole by the clone's bytes "
++                                  "(a new name, then a rename over it), never by removing it first")
++            except FileNotFoundError:
++                todo.append((there, want))
++        return todo
++    except OSError as e:
++        raise Refused(f"STREAM_SETTINGS_UNREADABLE: {e.filename or root} ({type(e).__name__}); nothing was copied") from None
++
++
+ # -------------------------------------------------------------------------------- create ----
+ def _merge_default_params(root, path, add, deltas, why):
+     before = sha256_file(path)
+@@ -321,9 +374,17 @@ def cmd_create(a, *, prepare_practice=None):
+         _merge_default_params(stage, os.path.join(stage, STEP1_MANIFEST), {"execution_set_nodes": None},
+                               deltas, "explicit local-only execution set (PROBE_OFFLINE_D W-3)")
+         real_part = real_marker_of(stage) if real else {}
++        record = real_part.setdefault("stream_settings", []) if real else None   # beside "real" and "stream"
++        settings = stream_settings(stage, real_part["real"]["root"], src, record) if real else []
+         chk = resolve_in_clone(stage, a.execution_set_nodes)
+         if not chk["offline"]:
+             raise Refused(f"OFFLINE_CHECK_FAILED: {json.dumps(chk)[:600]}")
++        for there, data in settings:          # whole files, never over one (item 6's writer); they stay if a later step fails
++            try:
++                os.makedirs(os.path.dirname(there), exist_ok=True)
++                stage_release()._write_new_file(there, data)
++            except OSError as e:
++                raise Refused(f"STREAM_SETTINGS_NOT_WRITTEN: {there} ({type(e).__name__})") from None
+         if prepare_practice is not None:
+             os.chmod(stage, 0o700)
+         os.rename(stage, ws)
+@@ -747,7 +808,8 @@ def main(argv=None):
+                    help="[ITEM6 sync] declared stream id (default replay-<workspace dir name>)")
+     c.add_argument("--manifest-fragments", default=None)
+     c.add_argument("--real", action="store_true",
+-                   help="[M1 item 16] a workspace on the real stream of configs/real_stream.json")
++                   help="[M1 item 16] a workspace on the real stream of configs/real_stream.json; "
++                        "supplies the stream's folder with the clone's watcher_policies.json (the draw-time switch) and draw times")
+     c.add_argument("--shared", action="store_true",
+                    help="borrow the source's git objects (git clone --shared); for test workspaces. "
+                         "Default: an independent copy (--no-hardlinks)")
+diff --git a/tests/test_create_real_stream_settings_s950a.py b/tests/test_create_real_stream_settings_s950a.py
+new file mode 100644
+index 0000000..239e3ec
+--- /dev/null
++++ b/tests/test_create_real_stream_settings_s950a.py
+@@ -0,0 +1,233 @@
++"""s950a, items 52/53 switched on: `make_loop_workspace.py create --real` supplies the real stream's folder with the
++clone's watcher_policies.json (grade_draw_time) and configs/scraper_6p2.json (the draw times), which Chapter 13 reads
++there. Made-up repository and stream in the test's temporary folder (test_loop_real_mode.Real); nothing real is
++opened. Nothing here measures hit rate."""
++import hashlib
++import os
++import sys
++from pathlib import Path
++
++import pytest
++
++sys.dont_write_bytecode = True
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++from test_loop_real_mode import MW, REPO, Real, sr, no_network          # noqa: E402,F401
++
++FILES = ("watcher_policies.json", sr.SCRAPER_CONFIG_REL)
++
++
++def sha(p):
++    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
++
++
++def tree(root):
++    return {str(p.relative_to(root)): sha(p) for p in sorted(Path(root).rglob("*")) if p.is_file()}
++
++
++def create(real, ws=None, *more):
++    return MW.main(["create", "--real", "--source", str(real.source), "--workspace", str(ws or real.ws), *more])
++
++
++@pytest.fixture
++def real(tmp_path, monkeypatch):
++    return Real(tmp_path, monkeypatch)
++
++
++def test_a_separate_stream_folder_gets_both_files_by_their_sums(real):
++    (real.root / sr.SCRAPER_CONFIG_REL).unlink()            # the folder has neither file
++    assert not (real.root / "watcher_policies.json").exists()
++    assert create(real) == 0
++    for rel in FILES:
++        assert sha(real.root / rel) == sha(real.ws / rel) == sha(REPO / rel), rel
++    assert not [p for p in real.root.rglob("*.part")]
++    assert real.marker()["mode"] == "real"
++
++
++def test_the_same_bytes_there_are_left_as_they_are(real):
++    for rel in FILES:
++        (real.root / rel).write_bytes((REPO / rel).read_bytes())
++    before = {rel: os.lstat(real.root / rel) for rel in FILES}
++    assert create(real) == 0
++    for rel in FILES:
++        after = os.lstat(real.root / rel)
++        assert (after.st_ino, after.st_mtime_ns) == (before[rel].st_ino, before[rel].st_mtime_ns), rel
++
++
++@pytest.mark.parametrize("rel", FILES)
++def test_other_bytes_there_refuse_by_name_and_nothing_is_overwritten(real, capsys, rel):
++    (real.root / rel).write_bytes(b'{"grade_draw_time": {"mode": "off"}}')
++    before = tree(real.root)
++    assert create(real) == 2
++    err = capsys.readouterr()
++    assert "STREAM_SETTINGS_DIFFER" in err.out + err.err and str(real.root / rel) in err.out + err.err
++    assert tree(real.root) == before and not real.ws.exists()
++
++
++@pytest.mark.parametrize("what", ["file", "folder"])
++def test_an_unreadable_file_or_folder_there_refuses_by_name(real, capsys, what):
++    path = real.root / ("watcher_policies.json" if what == "file" else "configs")
++    if what == "file":
++        path.write_bytes((REPO / "watcher_policies.json").read_bytes())
++    os.chmod(path, 0)
++    try:
++        assert create(real) == 2
++    finally:
++        os.chmod(path, 0o755 if what == "folder" else 0o644)
++    err = capsys.readouterr()
++    assert "STREAM_SETTINGS_UNREADABLE" in err.out + err.err and str(path) in err.out + err.err
++    assert not (real.root / "watcher_policies.json").exists() or what == "file"
++    assert not real.ws.exists()
++
++
++def test_a_create_that_fails_behind_the_copy_leaves_whole_files_and_a_second_create_goes_on(real, monkeypatch):
++    real_write = MW.write_json_atomic
++
++    def boom(*a, **k):
++        raise OSError("made-up disk fault behind the copy")
++    monkeypatch.setattr(MW, "write_json_atomic", boom)
++    with pytest.raises(OSError):
++        create(real)
++    for rel in FILES:                                        # what stays: the two files, whole, the clone's bytes
++        assert sha(real.root / rel) == sha(REPO / rel), rel
++    assert not [p for p in real.root.rglob("*.part")]
++    monkeypatch.setattr(MW, "write_json_atomic", real_write)
++    assert create(real, real.tmp / "ws2") == 0
++
++
++def test_the_stream_in_the_source_checkout_itself_gets_nothing(real):
++    """The folder is the source (os.path.samefile, here by another spelling): nothing is copied, nothing read there."""
++    assert MW.stream_settings(str(real.source), str(real.source) + "/.", str(real.source)) == []
++    assert MW.stream_settings(str(real.source), str(real.root), str(real.source)) == [
++        (str(real.root / "watcher_policies.json"), (real.source / "watcher_policies.json").read_bytes())]
++
++
++def test_the_source_checkout_is_left_alone_even_when_its_files_differ_from_the_clone(real, tmp_path):
++    """s961a: a stream in the source checkout is never compared with the clone (its files may be edited in place)."""
++    clone = tmp_path / "clone"
++    (clone / "configs").mkdir(parents=True)
++    for rel in FILES:
++        (clone / rel).write_bytes(b'{"made-up": "other bytes"}')
++    assert MW.stream_settings(str(clone), str(real.source), str(real.source)) == []
++
++
++def test_replay_creates_nothing_in_the_stream_folder(real):
++    before = tree(real.root)
++    assert MW.main(["create", "--source", str(real.source), "--workspace", str(real.ws)]) == 0
++    assert tree(real.root) == before
++
++
++def test_a_link_in_place_of_configs_refuses_by_name_and_the_folder_it_points_to_stays_empty(real, capsys):
++    """s968a (SEAL-ON R1 Q2): item 6's _isolated_file asks each file's place before it is compared or written."""
++    import shutil
++    shutil.rmtree(real.root / "configs")
++    sibling = real.root.parent / "configs_elsewhere_s968a"
++    sibling.mkdir()
++    (real.root / "configs").symlink_to(sibling, target_is_directory=True)
++    assert create(real) == 2
++    err = capsys.readouterr()
++    assert "STREAM_ISOLATION" in err.out + err.err and str(real.root / sr.SCRAPER_CONFIG_REL) in err.out + err.err
++    assert list(sibling.iterdir()) == [] and not (real.root / "watcher_policies.json").exists()
++    assert not real.ws.exists()
++
++
++@pytest.mark.parametrize("there", ["absent", "same bytes"])
++def test_the_marker_names_both_files_by_path_and_sum(real, there):
++    """s968a (SEAL-ON R1 Finding 2): beside "real" and "stream", copied or not."""
++    if there == "same bytes":
++        for rel in FILES:
++            (real.root / rel).write_bytes((REPO / rel).read_bytes())
++    assert create(real) == 0
++    assert real.marker()["stream_settings"] == [{"path": str(real.root / rel), "sha256": sha(REPO / rel)}
++                                                for rel in (sr.SCRAPER_CONFIG_REL, "watcher_policies.json")]
++
++
++def test_the_source_checkout_is_recorded_as_it_stands_and_left_alone(real, tmp_path):
++    """s968a (SEAL-ON R1 Finding 2): the source checkout's own two files by their sums; absent: None; nothing written."""
++    clone = tmp_path / "clone_s968a"
++    (clone / "configs").mkdir(parents=True)
++    for rel in FILES:
++        (clone / rel).write_bytes(b'{"made-up": "other bytes"}')
++    (real.source / "watcher_policies.json").unlink()
++    before = tree(real.source)
++    record = []
++    assert MW.stream_settings(str(clone), str(real.source), str(real.source), record) == []
++    assert record == [{"path": str(real.source / sr.SCRAPER_CONFIG_REL), "sha256": sha(REPO / sr.SCRAPER_CONFIG_REL)},
++                      {"path": str(real.source / "watcher_policies.json"), "sha256": None}]
++    assert tree(real.source) == before
++
++
++def test_a_link_in_place_of_the_policy_file_refuses_by_name(real, capsys):
++    """s969a: the check stands for each of the two files, not for the first alone."""
++    elsewhere = real.root.parent / "policy_elsewhere_s969a.json"
++    elsewhere.write_bytes((REPO / "watcher_policies.json").read_bytes())
++    (real.root / "watcher_policies.json").symlink_to(elsewhere)
++    assert create(real) == 2
++    err = capsys.readouterr()
++    assert "STREAM_ISOLATION" in err.out + err.err and str(real.root / "watcher_policies.json") in err.out + err.err
++    assert not real.ws.exists()
++
++
++def test_a_second_name_left_by_a_cut_write_does_not_stop_the_next_create(real, monkeypatch):
++    """s969a: one I/O error on the unlink of the .part (or a stop between link and unlink) leaves the whole file with
++    two names; the next create compares its bytes and goes on."""
++    import errno
++    (real.root / sr.SCRAPER_CONFIG_REL).unlink()
++    real_unlink, hit = os.unlink, []
++
++    def unlink(p, *a, **k):
++        if not hit and str(p).endswith(".part"):
++            hit.append(p)
++            raise OSError(errno.EIO, "made-up I/O error")
++        return real_unlink(p, *a, **k)
++    monkeypatch.setattr(os, "unlink", unlink)
++    assert create(real) == 2 and hit
++    monkeypatch.setattr(os, "unlink", real_unlink)
++    assert os.lstat(real.root / sr.SCRAPER_CONFIG_REL).st_nlink == 2
++    assert create(real, real.tmp / "ws2") == 0
++    assert sha(real.root / sr.SCRAPER_CONFIG_REL) == sha(REPO / sr.SCRAPER_CONFIG_REL)
++
++
++def _one_eio(monkeypatch, path):
++    """s984a: the first os.lstat or os.stat of `path` fails once with EIO (a passing read fault); then healthy again."""
++    import errno
++    hit, real_lstat, real_stat = [], os.lstat, os.stat
++
++    def wrap(real_call):
++        def call(p, *a, **k):
++            if not hit and os.fspath(p) == path:
++                hit.append(p)
++                raise OSError(errno.EIO, "made-up passing I/O error", path)
++            return real_call(p, *a, **k)
++        return call
++    monkeypatch.setattr(os, "lstat", wrap(real_lstat))
++    monkeypatch.setattr(os, "stat", wrap(real_stat))
++    return hit
++
++
++@pytest.mark.parametrize("row", ["policy there", "schedule there", "folder look, policy missing",
++                                 "folder look, policy one newline more"])
++def test_one_failed_look_in_the_source_checkout_refuses_and_a_healthy_retry_is_right(real, tmp_path, monkeypatch,
++                                                                                     row):
++    """s984a (SEAL-ON R2 Q3, Beta's four rows): a failed look is not an absence. One EIO at the look of a settings
++    file or of the source folder reaches STREAM_SETTINGS_UNREADABLE (no null sum, nothing to copy, no DIFFER); the
++    healthy retry then gives the right record and copies nothing."""
++    clone = tmp_path / "clone_s984a"                           # the clone carries the intact files, as a clean checkout
++    (clone / "configs").mkdir(parents=True)
++    for rel in FILES:
++        (clone / rel).write_bytes((REPO / rel).read_bytes())
++    pol = real.source / "watcher_policies.json"
++    if row == "folder look, policy missing":
++        pol.unlink()
++    elif row == "folder look, policy one newline more":
++        pol.write_bytes(pol.read_bytes() + b"\n")
++    target = {"policy there": pol, "schedule there": real.source / sr.SCRAPER_CONFIG_REL}.get(row, real.source)
++    before = tree(real.source)
++    hit = _one_eio(monkeypatch, str(target))
++    with pytest.raises(MW.Refused, match="STREAM_SETTINGS_UNREADABLE"):
++        MW.stream_settings(str(clone), str(real.source), str(real.source), [])
++    assert hit and tree(real.source) == before
++    record = []                                                # the healthy retry
++    assert MW.stream_settings(str(clone), str(real.source), str(real.source), record) == []
++    assert record == [{"path": str(p), "sha256": sha(p) if p.exists() else None}
++                      for p in (real.source / sr.SCRAPER_CONFIG_REL, pol)]
++    assert record[1]["sha256"] is None if row == "folder look, policy missing" else record[1]["sha256"]
+diff --git a/tests/test_loop_real_cycle.py b/tests/test_loop_real_cycle.py
+index b8886c1..dcd6d8c 100644
+--- a/tests/test_loop_real_cycle.py
++++ b/tests/test_loop_real_cycle.py
+@@ -670,6 +670,82 @@ def test_a_seal_at_or_after_the_draw_time(stream, how):
+     assert stream.codes().count("LOOP_NO_SEAL") == (how != "stopped, sealed in time")
+ 
+ 
++def draw_time_switch(stream, mode):
++    """The owner's switch, in the folder of the stream itself."""
++    (stream.root / "watcher_policies.json").write_text(json.dumps({"grade_draw_time": {"mode": mode}}))
++
++
++@pytest.mark.parametrize("switch", ["off", "on", "as created"])
++@pytest.mark.parametrize("by", ["loop", "chapter_13_diagnostics.py", "chapter_13_orchestrator.py"])
++def test_items_52_53_a_pool_sealed_at_the_draw_time_is_not_counted_with_the_switch_on(stream, by, switch):
++    """Items 52/53: Step 6 finishes at 13:00 in Los Angeles, the midday's own time; its outcome becomes
++    known only later. The same answer whether the loop grades or a person starts Chapter 13 by hand, with
++    no option for it. Off: the grader's other rules count it, as before. On: ERROR_NOT_FROZEN naming the
++    draw time; the draw sealed in time carries its draw time; the loop's release goes on. As created (s950a):
++    nothing is written by hand; create --real put main's own switch and draw times in the stream's folder."""
++    if switch == "as created":
++        for rel in ("watcher_policies.json", sr.SCRAPER_CONFIG_REL):
++            assert (stream.root / rel).read_bytes() == (REPO / rel).read_bytes(), rel
++        switch = "on"
++    else:
++        draw_time_switch(stream, switch)
++    step6 = stream.watcher.run_step
++
++    def late(step, params, _loop=None):
++        if len(stream.watcher.calls) == 1:
++            stream.at("2026-01-04T21:00")                   # 13:00 in Los Angeles: the midday's own time
++        return step6(step, params, _loop)
++    stream.watcher.run_step = late
++    stream.go()
++    stream.stage("2026-01-03")
++    stream.go()
++    cycle = json.loads((stream.cycles()[1] / "cycle.json").read_text())
++    assert (cycle["state"], cycle["reason"]) == (WL.COMPLETE_UNSEALED, "seal_too_late")
++    cand = stream.stage("2026-01-04")
++    if by == "loop":
++        stream.go()
++        assert stream.last()["state"] == WL.COMPLETE and stream.released() == cand["sha256"]
++        block = stream.last("c13_result")["sealed"]
++        assert (block.get("draw_times_config") or {}).get("path") == (
++            str(stream.root / sr.SCRAPER_CONFIG_REL) if switch == "on" else None)
++        assert stream.codes().count("LOOP_NO_SEAL") == 1
++    else:
++        def by_hand():
++            return subprocess.run([sys.executable, str(stream.ws / by), "--pool-source", "sealed",
++                                  "--dataset-pointer", str(stream.root / sr.CANDIDATE_POINTER_NAME),
++                                  "--sealed-ledger", str(stream.root / "predictions/sealed_pools.jsonl"),
++                                  "--pool-grades", str(stream.root / sr.POOL_GRADES_REL),
++                                  "--outcome-known-log", str(stream.root / sr.OUTCOME_KNOWN_REL), "--sealed-arm", "step6_k20",
++                                  *(["--once", "--json", "--no-llm"] if "orchestrator" in by else [])],
++                                 cwd=stream.ws, capture_output=True, text=True, timeout=300)
++
++        if switch == "on":                  # Beta R1 Q1: its file damaged for a moment: no grade, a plain reason
++            policy, ledger = stream.root / "watcher_policies.json", stream.root / sr.POOL_GRADES_REL
++            good, before = policy.read_bytes(), ledger.read_bytes()
++            policy.write_bytes(good[:-3])
++            got = by_hand()
++            # the orchestrator answers 0 and, on a version not released yet, says "error" without the reason, as on main
++            want = '"outcome": "error"' if "orchestrator" in by else str(policy)
++            assert want in got.stdout + got.stderr, (got.returncode, got.stdout[-1500:], got.stderr[-1500:])
++            assert got.returncode != 0 or "orchestrator" in by
++            assert ledger.read_bytes() == before
++            policy.write_bytes(good)
++        got = by_hand()
++        assert got.returncode in (0, 1), (got.returncode, got.stdout[-1500:], got.stderr[-1500:])
++    grades = [g for g in PC._read_grades(str(stream.root / sr.POOL_GRADES_REL)) if g.get("ledger_line") is not None]
++    late_g = [g for g in grades if PC.draw_key(g["target"]) == ("2026-01-04", "midday")
++              and g["grading_dataset_sha256"] == cand["sha256"]]
++    in_time = [g for g in grades if PC.draw_key(g["target"]) == ("2026-01-03", "midday")
++               and g["state"] in PC.IN_HIT_RATE]
++    assert len(late_g) == 1 and in_time
++    if switch == "on":
++        assert late_g[0]["state"] == PC.ERROR_NOT_FROZEN and not late_g[0]["in_hit_rate"]
++        assert "draw time 2026-01-04T21:00:00Z" in late_g[0]["reason"]
++        assert in_time[0]["draw_time_utc"] == "2026-01-03T21:00:00.000000Z"
++    else:
++        assert late_g[0]["state"] in PC.IN_HIT_RATE and "draw_time_utc" not in in_time[0]
++
++
+ def test_step_6_gets_the_time_that_is_left(stream, monkeypatch):
+     """Half an hour before the draw time: WATCHER's limit for Step 6 is that half hour, and the next cycle
+     has the usual one again. No time left at the last moment: Step 6 does not start."""
+@@ -1999,3 +2075,40 @@ def find_dataset_by_sha256(sha, dirs):
+         "GRADED_HIT", "GRADED_MISS")
+     assert [(x["date"], x["session"]) for x in stream.world.lines()[-1]["not_counted"]] == [("2026-01-03", "evening")]
+     assert stream.seals() == [("2026-01-03", "midday"), ("2026-01-04", "midday")]
++
++
++def test_s926a_cut_grade_with_the_switch_on(stream, monkeypatch):
++    """s926a probe: the late pool's grade is cut after the grader wrote it; the next look finishes the
++    cycle. Both grades follow the stream's switch, and the late pool is ERROR_NOT_FROZEN once."""
++    draw_time_switch(stream, "on")
++    step6 = stream.watcher.run_step
++
++    def late(step, params, _loop=None):
++        if len(stream.watcher.calls) == 1:
++            stream.at("2026-01-04T21:00")
++        return step6(step, params, _loop)
++    stream.watcher.run_step = late
++    stream.go()
++    stream.stage("2026-01-03")
++    stream.go()
++    cand = stream.stage("2026-01-04")
++    child, argvs = WL.LoopRunner._run_child, []
++
++    def cut(self, folder, kind, step, argv, *a):
++        rc = child(self, folder, kind, step, argv, *a)
++        if step == "grade":
++            argvs.append(list(argv))
++            if len(argvs) == 1:
++                Path(argv[argv.index("--result-json") + 1]).unlink()
++                raise lane.SimKill("dead")
++        return rc
++    monkeypatch.setattr(WL.LoopRunner, "_run_child", cut)
++    with pytest.raises(lane.SimKill):
++        stream.go()
++    stream.go()
++    assert len(argvs) == 2, argvs
++    assert WL.C13_FLAG_RETRY in argvs[1]
++    grades = [g for g in PC._read_grades(str(stream.root / sr.POOL_GRADES_REL)) if g.get("ledger_line") is not None
++              and PC.draw_key(g["target"]) == ("2026-01-04", "midday") and g["grading_dataset_sha256"] == cand["sha256"]]
++    assert [g["state"] for g in grades] == [PC.ERROR_NOT_FROZEN], grades
++    assert stream.last()["state"] == WL.COMPLETE and stream.released() == cand["sha256"]
+diff --git a/tests/test_loop_real_mode.py b/tests/test_loop_real_mode.py
+index 32ae83c..520caba 100644
+--- a/tests/test_loop_real_mode.py
++++ b/tests/test_loop_real_mode.py
+@@ -67,6 +67,8 @@ class Real:
+         self.halt = tmp / "old_halt"
+         (self.source / ".git").mkdir()
+         shutil.copytree(REPO / "agent_manifests", self.source / "agent_manifests")
++        for rel in ("watcher_policies.json", sr.SCRAPER_CONFIG_REL):     # s950a: as every checkout of main has them
++            shutil.copy2(REPO / rel, self.source / rel)
+         self.policy = json.loads((REPO / "watcher_policies.json").read_text())
+         mp.setattr(MW, "_git", self.git)
+         mp.setattr(MW, "resolve_in_clone", lambda clone, nodes: {"offline": True})
+@@ -278,7 +280,9 @@ def test_only_the_setup_makes_a_workspace_real(tmp_path, monkeypatch, capsys):
+     assert MW.main(["publish", "--workspace", str(r.ws), "--history", str(tmp_path / "hist.json"),
+                     "--upto", "1"]) == 2
+     assert "is not inside the workspace" in capsys.readouterr().err
+-    assert r.world.files() == before and not (r.ws / "loop_pub").exists()
++    # s950a (owner 2026-12-28 6:33 PM): create --real adds main's switch file to the stream, and nothing else
++    assert r.world.files() == {**before, "watcher_policies.json": (REPO / "watcher_policies.json").read_bytes()}
++    assert not (r.ws / "loop_pub").exists()
+ 
+ 
+ def test_a_replay_workspace_is_not_made_real_by_the_loop(tmp_path, monkeypatch, capsys):
+diff --git a/tests/test_stage_release_k3.py b/tests/test_stage_release_k3.py
+index c299ae3..4c19fdb 100644
+--- a/tests/test_stage_release_k3.py
++++ b/tests/test_stage_release_k3.py
+@@ -29,6 +29,13 @@ Owner:  grade before release (logs/e2e_session/OWNER_RULING_next_work_20261126.t
+   KE7  lane A interface candidate_status(); Publications sees the candidate's version file
+   KE8  a step that WATCHER starts in a practice workspace has the card setting WATCHER was given
+   KE9  the tool run as a program hides the card before the project modules load
++  KE10 items 52/53: Chapter 13 on a stream whose own switch is on: sealed a second before the draw
++                   time counts (draw_time_utc recorded), exactly at or a second after it is
++                   ERROR_NOT_FROZEN although the outcome became known only later; midday and evening
++                   and the two days the clocks change; an unreadable config or a session with no time
++                   grades nothing and fails
++  KE11 items 52/53: without the switch every grade line is the same as on 9691f25 (K3_BASE_TREE, or
++                   git show 9691f25)
+   KX0  CONTROL (not a gate): default byte-identity against the base pool_contract
+ 
+ Run:  python3 -u tests/test_stage_release_k3.py                 all gates
+@@ -295,13 +302,13 @@ def pool_hit(k=20):
+     return [v] + [(v + 1 + j) % 1000 for j in range(k - 1)]
+ 
+ 
+-def grade_due(d, pointer="daily3_current.json", arm="step6_k20"):
++def grade_due(d, pointer="daily3_current.json", arm="step6_k20", c13=None, **more):
+     pred = d / "predictions"
+-    _p, _a, blk = C13().load_sealed_grading(dataset_pointer=str(d / pointer),
+-                                            sealed_ledger=str(pred / "sealed_pools.jsonl"),
+-                                            pool_grades=str(pred / "pool_grades.jsonl"),
+-                                            sealed_arm=arm,
+-                                            outcome_known_log=str(pred / "outcome_known.jsonl"))
++    _p, _a, blk = (c13 or C13()).load_sealed_grading(dataset_pointer=str(d / pointer),
++                                                     sealed_ledger=str(pred / "sealed_pools.jsonl"),
++                                                     pool_grades=str(pred / "pool_grades.jsonl"),
++                                                     sealed_arm=arm,
++                                                     outcome_known_log=str(pred / "outcome_known.jsonl"), **more)
+     return blk
+ 
+ 
+@@ -1136,6 +1143,346 @@ def test_KE9_program_hides_card_first():
+     return {"seen": seen}
+ 
+ 
++def _draw_cfg(d, midday, evening="18:30:00", tz="UTC", mode="on"):
++    """The stream folder's own scraper config (the committed one) with these draw times, and its switch."""
++    raw = json.loads((CODE / "configs" / "scraper_6p2.json").read_text())
++    raw["schedule"] = {"timezone": tz, "midday": midday, "evening": evening}
++    p = d / "configs" / "scraper_6p2.json"
++    p.parent.mkdir(exist_ok=True)
++    p.write_text(json.dumps(raw))
++    (d / "watcher_policies.json").write_text(json.dumps({"grade_draw_time": {"mode": mode}}))
++    return p
++
++
++def _late_stream(d):
++    """TARGET (2000-01-11 midday) sealed at T.seal (09:00:01), its outcome known at T.k2 (20:00) and
++    published in V2 at T.v2 (21:00): the grader without the draw times counts it."""
++    s1 = _stream(d, T["seal"], "2000-01-11T08:59:00.000000Z")
++    PC().append_outcome_known(d / "predictions" / "outcome_known.jsonl", [TARGET], T["k2"],
++                              source="practice:k3t", run_id="t")
++    publish(d, V2, T["v2"], s1)
++
++
++def test_KE10_draw_time_in_the_grader():
++    """Items 52/53 (owner 2026-12-27 2:16 PM): the seal against the draw's time, given a scraper config."""
++    need(C13(), "_draw_times_from")
++    out = {}
++    for name, midday, want in (("before", "09:00:02", "GRADED_HIT"), ("at", "09:00:01", "ERROR_NOT_FROZEN"),
++                               ("after", "09:00:00", "ERROR_NOT_FROZEN"), ("off", "09:00:00", "GRADED_HIT"),
++                               ("workspace", "09:00:00", "GRADED_HIT"), ("stray", "09:00:00", "ERROR_NOT_FROZEN")):
++        d = fresh(f"ke10_{name}")
++        _late_stream(d)
++        cfg = _draw_cfg(d, midday, mode="off" if name == "off" else "on")
++        if name == "workspace":            # a replay workspace's own stream, whatever the setting says
++            (d / "loop_workspace.json").write_text(json.dumps({
++                "schema": "tfm.loop.workspace.v1", "mode": "replay", "workspace": str(d),
++                "stream": {"ledger_dir": str(d / "predictions")}}))
++        if name == "stray":                # a file of that name says nothing by itself
++            (d / "loop_workspace.json").write_text("{}")
++        blk = grade_due(d)
++        g, = [x for x in read_grades(d / "predictions" / "pool_grades.jsonl") if x.get("arm_id") == "step6_k20"]
++        check((blk["due_grade"] or {}).get("state") == g.get("state") == want, "KE10", f"{name}: {g.get('state')} ({g.get('reason')})")
++        if want == "ERROR_NOT_FROZEN":
++            check(f"draw time 2000-01-11T{midday}Z" in (g.get("reason") or ""), "KE10", f"{name}: reason {g.get('reason')!r}")
++            check(g.get("outcome_known_utc") is None and "draw_time_utc" not in g, "KE10", f"{name}: times on a refused grade")
++        elif name == "before":
++            check(g.get("draw_time_utc") == f"2000-01-11T{midday}.000000Z" and g.get("seal_durable_utc")
++                  and g.get("outcome_known_utc"), "KE10", f"{name}: times {g}")
++            check((blk.get("draw_times_config") or {}).get("sha256") == sha256_bytes(cfg.read_bytes()),
++                  "KE10", f"{name}: the config read is not recorded by its sha256: {blk.get('draw_times_config')}")
++        else:
++            check("draw_time_utc" not in g and "draw_times_config" not in blk, "KE10", f"{name}: a draw time was recorded")
++        policy = d / ("loop_workspace.json" if name == "workspace" else "watcher_policies.json")   # s950a: the marker
++        check(blk.get("draw_time_policy") == {"path": str(policy.resolve()), "sha256": sha256_bytes(policy.read_bytes())},
++            "KE10", f"{name}: the switch as read is not recorded: {blk.get('draw_time_policy')}")
++        out[name] = g.get("state")
++    # midday and evening, and the two days the clocks change (America/Los_Angeles, the committed zone)
++    d = fresh("ke10_zone")
++    at = C13()._draw_times_from(str(_draw_cfg(d, "13:00:00", "18:30:00", "America/Los_Angeles")))
++    for key, utc in ((("2026-03-07", "midday"), "2026-03-07T21:00:00"), (("2026-03-08", "midday"), "2026-03-08T20:00:00"),
++                     (("2026-03-08", "evening"), "2026-03-09T01:30:00"), (("2026-10-31", "evening"), "2026-11-01T01:30:00"),
++                     (("2026-11-01", "midday"), "2026-11-01T21:00:00"), (("2026-11-01", "evening"), "2026-11-02T02:30:00")):
++        check(at(key).strftime("%Y-%m-%dT%H:%M:%S") == utc, "KE10", f"{key}: {at(key)} not {utc}")
++    try:
++        at(("2026-03-08", "night"))
++        check(False, "KE10", "a session with no time gave a time")
++    except ValueError as e:
++        check("no draw time" in str(e), "KE10", f"no-time reason {e}")
++    # Beta R1 Q1: the switch is on and its file cannot be read for a moment, is damaged, or holds another word:
++    # nothing is graded, and once it is put right the late seal is refused (never a final counted hit before)
++    import builtins
++    import errno
++    real_open = builtins.open
++    for name in ("read error", "no permission", "damaged", "no object", "another word", "no block object", "link to nothing",
++                 "word twice, off last", "word twice, on last", "block twice, off last", "block twice, on last", "put above the shipped"):
++        d = fresh("ke10_policy_" + name.replace(" ", "_"))
++        _late_stream(d)
++        _draw_cfg(d, "09:00:00")
++        policy = d / "watcher_policies.json"
++        good = policy.read_bytes()
++        fault = {"damaged": "{", "no object": "[]", "another word": '{"grade_draw_time": {"mode": "On"}}',
++                 "no block object": '{"grade_draw_time": "on"}',
++                 # Beta R2 Q1: json keeps the last of two and says nothing
++                 "word twice, off last": '{"grade_draw_time": {"mode": "on", "mode": "off"}}',
++                 "word twice, on last": '{"grade_draw_time": {"mode": "off", "mode": "on"}}',
++                 "block twice, off last": '{"grade_draw_time": {"mode": "on"}, "grade_draw_time": {"mode": "off"}}',
++                 "block twice, on last": '{"grade_draw_time": {"mode": "off"}, "grade_draw_time": {"mode": "on"}}',
++                 "put above the shipped": (CODE / "watcher_policies.json").read_text().replace(
++                     "{", '{"grade_draw_time": {"mode": "on"},', 1)}.get(name)
++        if fault is not None:
++            policy.write_text(fault)
++        elif name == "link to nothing":
++            policy.unlink()
++            policy.symlink_to(d / "gone.json")
++
++        def failing(file, *a, **k):
++            if str(file) == str(policy.resolve()) and name in ("read error", "no permission"):
++                raise (OSError(errno.EIO, "Input/output error") if name == "read error"
++                       else PermissionError(errno.EACCES, "Permission denied"))
++            return real_open(file, *a, **k)
++        for all_new in (False, True):
++            try:
++                with mock.patch("builtins.open", failing):
++                    grade_due(d, all_new_draws=all_new)
++                check(False, "KE10", f"{name}: graded without the switch")
++            except (OSError, ValueError) as e:
++                check("watcher_policies.json" in str(e) or "gone.json" in str(e), "KE10", f"{name}: reason {e}")
++            gl = d / "predictions" / "pool_grades.jsonl"
++            check(not gl.exists() or not gl.read_bytes().strip(), "KE10", f"{name}: a grade line was written")
++        policy.unlink()
++        policy.write_bytes(good)
++        blk = grade_due(d)
++        check(blk["due_grade"]["state"] == "ERROR_NOT_FROZEN" and not blk["counted_due"] and not blk["counted_due_new"],
++              "KE10", f"{name}: after it is put right: {blk['due_grade']}")
++    # a name twice in a block that is not the switch's is no concern of the switch
++    d = fresh("ke10_policy_twice_elsewhere")
++    _late_stream(d)
++    _draw_cfg(d, "09:00:00")
++    (d / "watcher_policies.json").write_text('{"x": {"mode": 1, "mode": 2}, "y": 1, "y": 2, "grade_draw_time": {"mode": "on"}}')
++    blk = grade_due(d)
++    check(blk["due_grade"]["state"] == "ERROR_NOT_FROZEN" and blk["draw_time_policy"]["sha256"] == sha256_bytes(
++        (d / "watcher_policies.json").read_bytes()), "KE10", f"twice elsewhere: {blk['due_grade']}")
++    # Beta R2 Q2: a declaration that leaves its folder out, or says two things, frees no stream from the check
++    here = os.getcwd()
++    for name in ("no workspace", "empty workspace", "dot workspace", "ledger by a relative path", "mode twice", "workspace twice",
++                 "schema twice", "whole"):
++        d = fresh("ke10_marker_" + name.replace(" ", "_"))
++        _late_stream(d)
++        _draw_cfg(d, "09:00:00")
++        said = {"schema": "tfm.loop.workspace.v1", "mode": "replay",
++                "workspace": {"empty workspace": "", "dot workspace": "."}.get(name, str(d)),
++                "stream": {"ledger_dir": "predictions" if name.startswith("ledger") else str(d / "predictions")}}
++        if name == "no workspace":
++            del said["workspace"]
++        raw = json.dumps(said)
++        if name.endswith(" twice"):
++            said_twice = f'"{name.split()[0]}": '
++            raw = raw.replace(said_twice, f'{said_twice}"/elsewhere", {said_twice}')
++        (d / "loop_workspace.json").write_text(raw)
++        real_lstat = os.lstat
++
++        def no_look(path, *a, **k): # Q4: the setting of a made-up stream is not even looked up
++            if name == "whole" and str(path).endswith("watcher_policies.json"):
++                raise OSError(errno.EIO, "Input/output error")
++            return real_lstat(path, *a, **k)
++        os.chdir(d)
++        try:
++            with mock.patch("os.lstat", no_look):
++                got = grade_due(d)["due_grade"]["state"]
++        finally:
++            os.chdir(here)
++        check(got == ("GRADED_HIT" if name == "whole" else "ERROR_NOT_FROZEN"), "KE10", f"marker, {name}: {got}")
++    # an unreadable config, or one without a usable schedule: nothing is graded, the call fails
++    for name in ("missing", "broken"):
++        d = fresh(f"ke10_{name}")
++        _late_stream(d)
++        cfg = _draw_cfg(d, "09:00:02")
++        cfg.unlink()
++        if name == "broken":
++            cfg.write_text(json.dumps(dict(json.loads((CODE / "configs" / "scraper_6p2.json").read_text()), schedule={})))
++        grades = d / "predictions" / "pool_grades.jsonl"
++        try:
++            grade_due(d)
++            check(False, "KE10", f"{name}: graded with an unreadable config")
++        except ValueError as e:
++            check("cannot be read" in str(e) and "nothing is graded" in str(e), "KE10", f"{name}: reason {e}")
++        check(not grades.exists() or not grades.read_bytes().strip(), "KE10", f"{name}: a grade line was written")
++    # the session of the target has no time: nothing is graded either
++    d = fresh("ke10_nosession")
++    _late_stream(d)
++    with mock.patch("utils.draw_source_decide.scheduled_epoch", side_effect=KeyError("midday")):
++        try:
++            _draw_cfg(d, "09:00:02")
++            grade_due(d)
++            check(False, "KE10", "graded without a time for the session")
++        except ValueError as e:
++            check("no draw time" in str(e), "KE10", f"no-session reason {e}")
++    gl = d / "predictions" / "pool_grades.jsonl"
++    check(not gl.exists() or not gl.read_bytes().strip(), "KE10", "no-session: a grade line was written")
++    return out
++
++
++def _base_module(fname, modname):
++    """The module as it is on 9691f25: from K3_BASE_TREE (a git archive of it), else git show."""
++    tree = os.environ.get("K3_BASE_TREE")
++    src = (Path(tree) / fname).read_text(encoding="utf-8") if tree else subprocess.run(
++        ["git", "-C", str(REPO), "show", f"9691f25:{fname}"], capture_output=True, check=True).stdout.decode()
++    mod = types.ModuleType(modname)
++    mod.__file__ = str(CODE / fname)
++    exec(compile(src, f"9691f25:{fname}", "exec"), mod.__dict__)
++    return mod
++
++
++def test_KE11_switch_off_bytes_as_base():
++    """Items 52/53: no switch in the stream's folder, the grade lines (graded_at_utc aside) and the sealed block are
++    those of 9691f25, for a late seal (counted), a seal in time and a seal after the publication."""
++    N = PC()
++    B = _base_module(PCF, "pool_contract")
++    sys.modules["pool_contract"] = N
++    BC = _base_module("chapter_13_diagnostics.py", "chapter_13_diagnostics_base")
++    grades, blocks = {}, {}
++    for tag, M, c13 in (("base", B, BC), ("new", N, C13())):
++        sys.modules["pool_contract"] = M
++        try:
++            d = fresh(f"ke11_{tag}")
++            _late_stream(d)
++            M.append_sealed(d / "predictions" / "sealed_pools.jsonl", [make_record(pool_hit(), T["bad"], arm="late_k20")],
++                            _now=lambda: T["v2"])
++            blk = grade_due(d, c13=c13)
++        finally:
++            sys.modules["pool_contract"] = N
++        grades[tag] = [{k: v for k, v in g.items() if k != "graded_at_utc"}
++                       for g in read_grades(d / "predictions" / "pool_grades.jsonl")]
++        blocks[tag] = json.dumps({k: v for k, v in blk.items() if k not in ("graded_at_utc",)}, sort_keys=True,
++                                 default=str).replace(f"ke11_{tag}", "ke11_X")
++    check([g["state"] for g in grades["new"]] == ["GRADED_HIT", "ERROR_NOT_FROZEN"], "KE11",
++          f"fixture: {[g['state'] for g in grades['new']]}")
++    check(json.dumps(grades["base"], sort_keys=True).replace("ke11_base", "X")
++          == json.dumps(grades["new"], sort_keys=True).replace("ke11_new", "X"), "KE11", "grade lines differ from 9691f25")
++    check(blocks["base"] == blocks["new"], "KE11", "the sealed block differs from 9691f25")
++    return {"grade_lines": len(grades["new"]), "states": [g["state"] for g in grades["new"]]}
++
++
++def test_KE12_made_up_stream_marker():
++    """s950a (items 52/53 switched on; Beta R3): the stream of a replay or practice workspace keeps the grades of a
++    tree without the package and its sealed block names the marker by its sha256; a marker that is there and cannot
++    be read stops before the grader, and a later look grades; the two folders are compared by os.path.samefile:
++    two spellings and a link of one folder free the stream, a path that leads nowhere frees nothing."""
++    import builtins
++    N = PC()
++    B = _base_module(PCF, "pool_contract")
++    BC = _base_module("chapter_13_diagnostics.py", "chapter_13_diagnostics_base")
++    out = {}
++
++    def layout(name, practice=False, workspace=None, ledger=None):
++        root = fresh("ke12_" + name.replace(" ", "_")).resolve()
++        d = root / "data" / "practice" / "s" if practice else root
++        d.mkdir(parents=True, exist_ok=True)
++        _late_stream(d)
++        _draw_cfg(d, "09:00:00")                          # the switch on, and a draw time before the seal
++        marker = root / "loop_workspace.json"
++        marker.write_text(json.dumps({"schema": "tfm.loop.workspace.v1", "mode": "replay",
++                                      "workspace": workspace(root) if workspace else str(root),
++                                      "stream": {"ledger_dir": ledger(d) if ledger else str(d / "predictions")}}))
++        return d, marker
++
++    def graded(d, c13=None, base=False):
++        sys.modules["pool_contract"] = B if base else N
++        try:
++            blk = grade_due(d, c13=c13)
++        finally:
++            sys.modules["pool_contract"] = N
++        return blk, [{k: v for k, v in g.items() if k != "graded_at_utc"} for g in read_grades(d / "predictions" / "pool_grades.jsonl")]
++
++    # replay and practice: the grades of the tree without the package; the marker by its sha256
++    for kind in ("replay", "practice"):
++        got = {}
++        for tag, c13 in (("base", BC), ("new", C13())):
++            d, marker = layout(f"{kind}_{tag}", practice=kind == "practice")
++            got[tag] = graded(d, c13, base=tag == "base") + (d, marker)
++        (bb, bg, bd, _), (nb, ng, nd, nm) = got["base"], got["new"]
++        check([g["state"] for g in ng] == ["GRADED_HIT"], "KE12", f"{kind}: {[g['state'] for g in ng]}")
++        check(json.dumps(bg, sort_keys=True).replace(f"ke12_{kind}_base", "X")
++              == json.dumps(ng, sort_keys=True).replace(f"ke12_{kind}_new", "X"), "KE12", f"{kind}: grade lines differ from base")
++        check(nb.get("draw_time_policy") == {"path": str(nm.resolve()), "sha256": sha256_bytes(nm.read_bytes())}
++              and "draw_times_config" not in nb, "KE12", f"{kind}: marker not recorded: {nb.get('draw_time_policy')}")
++        rest = {k: v for k, v in nb.items() if k not in ("graded_at_utc", "draw_time_policy")}
++        check(json.dumps(rest, sort_keys=True, default=str).replace(f"ke12_{kind}_new", "X") == json.dumps(
++            {k: v for k, v in bb.items() if k != "graded_at_utc"}, sort_keys=True, default=str).replace(
++            f"ke12_{kind}_base", "X"), "KE12", f"{kind}: the sealed block differs from base beyond the marker")
++        out[kind] = ng[0]["state"]
++    # one read error on the marker: nothing graded, nothing final; then a clean look grades
++    real_open = builtins.open
++    for fault in (OSError(errno.EIO, "Input/output error"), PermissionError(errno.EACCES, "Permission denied")):
++        d, marker = layout("read_error_" + type(fault).__name__)
++
++        def failing(file, *a, **k):
++            if str(file) == str(marker):
++                raise fault
++            return real_open(file, *a, **k)
++        try:
++            with mock.patch("builtins.open", failing):
++                grade_due(d)
++            check(False, "KE12", f"{type(fault).__name__}: graded with the marker unread")
++        except OSError as e:
++            check("loop_workspace.json" in str(e), "KE12", f"read error reason {e}")
++        gl = d / "predictions" / "pool_grades.jsonl"
++        check(not gl.exists() or not gl.read_bytes().strip(), "KE12", "read error: a grade line was written")
++        blk = grade_due(d)
++        check(blk["due_grade"]["state"] == "GRADED_HIT", "KE12", f"the later look: {blk['due_grade']}")
++    out["read_error"] = "stopped, then graded"
++    # s968a (SEAL-ON R1 Q3): one EIO or permission fault at either folder lookup of os.path.samefile, replay and
++    # nested practice: it stops before the grader, nothing is written, and the next look grades as usual
++    real_stat = os.stat
++    for kind in ("replay", "practice"):
++        for which in ("workspace", "ledger"):
++            for fault in (OSError(errno.EIO, "Input/output error"), PermissionError(errno.EACCES, "Permission denied")):
++                d, marker = layout(f"lookup_{kind}_{which}_{type(fault).__name__}", practice=kind == "practice")
++                target = json.loads(marker.read_text())["workspace" if which == "workspace" else "stream"]
++                target = target if which == "workspace" else target["ledger_dir"]
++                hit = []
++
++                def failing_stat(p, *a, **k):
++                    if not hit and str(p) == target and sys._getframe(1).f_code.co_name == "samefile":
++                        hit.append(p)
++                        raise fault
++                    return real_stat(p, *a, **k)
++                tag = f"lookup {kind} {which} {type(fault).__name__}"
++                try:
++                    with mock.patch("os.stat", failing_stat):
++                        blk = grade_due(d)
++                    check(False, "KE12", f"{tag}: not stopped: {(blk.get('due_grade') or {}).get('state')}")
++                except OSError as e:
++                    check(target in str(e), "KE12", f"{tag}: reason {e}")
++                check(hit, "KE12", f"{tag}: the fault was not met")
++                gl = d / "predictions" / "pool_grades.jsonl"
++                check(not gl.exists() or not gl.read_bytes().strip(), "KE12", f"{tag}: a grade line was written")
++                blk = grade_due(d)
++                check(blk["due_grade"]["state"] == "GRADED_HIT", "KE12", f"{tag}: the later look: {blk['due_grade']}")
++                check(len(read_grades(gl)) == 1, "KE12", f"{tag}: {len(read_grades(gl))} grade lines after the later look")
++    out["lookup_error"] = "stopped, then graded (8 cases)"
++    # spellings, a link, paths that lead nowhere
++    for name, ws, ledger, want in (
++            ("dot", lambda r: str(r) + "/.", lambda d: str(d) + "//predictions/.", "GRADED_HIT"),
++            ("link", lambda r: str(_link(r, r.parent / (r.name + "_alias"))), None, "GRADED_HIT"),
++            ("missing dotdot", lambda r: str(r / "missing" / ".."), None, "ERROR_NOT_FROZEN"),
++            ("file dotdot", None, lambda d: str(d / "watcher_policies.json" / ".." / "predictions"), "ERROR_NOT_FROZEN"),
++            ("alias dotdot", lambda r: str(_link(r.parent / "ke12_other" / "child", r / "alias") / ".."), None, "ERROR_NOT_FROZEN"),
++            ("nowhere", lambda r: str(r.parent / "ke12_no_such_folder"), None, "ERROR_NOT_FROZEN")):
++        d, _ = layout(name, workspace=ws, ledger=ledger)
++        got = grade_due(d)["due_grade"]["state"]
++        check(got == want, "KE12", f"marker, {name}: {got}, want {want}")
++        out[name] = got
++    return out
++
++
++def _link(target, at):
++    Path(target).mkdir(parents=True, exist_ok=True)
++    if not os.path.lexists(at):
++        os.symlink(target, at)
++    return Path(at)
++
++
+ def control_KX0_default_parity():
+     """CONTROL, not a gate (green on base and candidate by design): the base pool_contract
+     (BASELINE_REV) and this one give identical bytes for K1 first writes, identical
+@@ -1184,7 +1531,8 @@ GATES = [test_KD1_retry_after_failed_file_fsync, test_KD2_directory_fsync_error_
+          test_KE1_dry_run_default, test_KE2_write_ahead_order, test_KE3_no_values,
+          test_KE4_loop_one_draw, test_KE5_refusals, test_KE6_release_crash, test_KE7_lane_a_interface,
+          test_KE8_step_keeps_watchers_card_setting, test_KE9_program_hides_card_first,
+-         control_KX0_default_parity]
++         test_KE10_draw_time_in_the_grader, test_KE11_switch_off_bytes_as_base,
++         test_KE12_made_up_stream_marker, control_KX0_default_parity]
+ 
+ 
+ def gate_id(fn):
+diff --git a/tests/test_watcher_loop_lane_a.py b/tests/test_watcher_loop_lane_a.py
+index ef80b5a..bdd993c 100644
+--- a/tests/test_watcher_loop_lane_a.py
++++ b/tests/test_watcher_loop_lane_a.py
+@@ -3200,6 +3200,45 @@ def g57_second_decision_read():
+     return f"{n + 2} read errors, each refused and then sealed once"
+ 
+ 
++def g58_draw_time_switch_real_mode_only():
++    """Items 52/53: grade_draw_time is read in the folder of the graded stream, and never acts in a loop
++    workspace (replay, practice), whatever the setting says; shipped on (owner 2026-12-28 6:33 PM)."""
++    import chapter_13_diagnostics as D
++    shipped = json.loads((CODE / "watcher_policies.json").read_text())
++    check(shipped.get(D.DRAW_TIME_SWITCH, {}).get("mode") == "on", "G58", "the shipped setting is not on")
++    f = make_ws("g58")
++    (f["root"] / "watcher_policies.json").write_text(json.dumps({D.DRAW_TIME_SWITCH: {"mode": "on"}}))
++    rc, w = run_loop(f)
++    check(rc == 0 and cycle_state(f)["state"] == "COMPLETE", "G58", f"replay cycle with the setting on: {rc}")
++    argv = jread(last_cycle(f) / "grade_call.json")["argv"]
++    grades = Path(argv[argv.index("--pool-grades") + 1])
++    check(grades.exists() and "draw_time" not in grades.read_text(), "G58", "a replay grade was held against a draw time")
++    out = {}
++    for mode, marker in (("on", None), ("off", None), ("missing", None), ("on", "stray"), ("on", "replay"), ("on", "practice"),
++                         ("on", "another stream"), ("on", "real")):
++        root = (WORK / f"g58_{mode}_{marker}").resolve()
++        shutil.rmtree(root, ignore_errors=True)
++        root.mkdir(parents=True)
++        if mode != "missing":
++            (root / "watcher_policies.json").write_text(json.dumps({D.DRAW_TIME_SWITCH: {"mode": mode}}))
++        home = root / "data" / "practice" / "s" if marker == "practice" else root
++        (home / "predictions").mkdir(parents=True)
++        if marker == "practice":           # practice keeps its stream deeper than its marker
++            (home / "watcher_policies.json").write_bytes((root / "watcher_policies.json").read_bytes())
++        if marker:
++            said = {"schema": WL().SCHEMA_WORKSPACE, "mode": "real" if marker == "real" else "replay", "workspace": str(root),
++                    "stream": {"ledger_dir": str((root / "elsewhere" if marker == "another stream" else home) / "predictions")}}
++            (root / WL().MARKER_NAME).write_text(json.dumps({} if marker == "stray" else said))
++        got, policy = D.stream_draw_times(home / "predictions")
++        made_up = marker in ("replay", "practice")
++        want = str(root / "configs" / "scraper_6p2.json") if mode == "on" and not made_up else None
++        check(got == want and (policy is None) == (mode == "missing" and not made_up)
++              and (not made_up or policy["path"] == str(root / WL().MARKER_NAME)), "G58",
++              f"{mode} marker={marker}: {got!r}, {policy!r}, want {want!r}")
++        out[f"{mode}/{marker or 'stream'}"] = got is not None
++    return out
++
++
+ GATES = [g01_claim_fixed_path, g02_claim_not_inherited, g03_c13_child_journaled,
+          g04_grade_call_recovery_none, g05_approval_precedence, g06_abstain_refs,
+          g07_stopped_disposition, g08_fixture_pinned, g09_genesis_exact_missing,
+@@ -3213,7 +3252,8 @@ GATES = [g01_claim_fixed_path, g02_claim_not_inherited, g03_c13_child_journaled,
+          g48_regime_replay_review, g49_regime_fault_guards, g50_seal_without_decision,
+          g51_one_read_error_is_not_a_lost_record, g52_audit_that_may_not_be_read,
+          g53_words_in_betas_sequence, g54_both_records_lost, g55_result_read_error,
+-         g56_no_second_seal_without_boundary, g57_second_decision_read]
++         g56_no_second_seal_without_boundary, g57_second_decision_read,
++         g58_draw_time_switch_real_mode_only]
+ 
+ 
+ # ===================================================================== child modes =========
+diff --git a/watcher_policies.json b/watcher_policies.json
+index 44a7784..ace4ac0 100644
+--- a/watcher_policies.json
++++ b/watcher_policies.json
+@@ -238,6 +238,10 @@
+     "description": "[M1 item 16] The loop (--loop) on the real stream. mode on: works only together with configs/real_stream.json and a workspace made by scripts/make_loop_workspace.py create --real. off (default): the loop runs replay workspaces only.",
+     "mode": "off"
+   },
++  "grade_draw_time": {
++    "description": "[items 52/53] Chapter 13 compares each durable seal time with its draw's time: a pool sealed at or after the draw time is ERROR_NOT_FROZEN, never counted. Read from the watcher_policies.json in the folder of the stream whose sealed ledger is graded, with the draw times of configs/scraper_6p2.json in that folder, so the loop's grading and grading by hand follow one switch. on (shipped on, owner 2026-12-28 6:33 PM; make_loop_workspace.py create --real copies this file and that config from its clone into a separate stream folder when they are absent there): the check is made, but never on the stream of a practice or replay workspace. off, or no such file or block there: no such check; the grader's other rules as before. A file there that cannot be read, or another word: nothing is graded until it is put right.",
++    "mode": "on"
++  },
+   "step1_loopback": {
+     "description": "[B109] A failing window gets a new window search. mode on: when Step 1 or Step 3 ends with fewer than min_own_survivors of the run's OWN survivors (never the cumulative file), or Step 5 exits with step5_all_families_failed_exit_code, WATCHER replaces the failed Step 1 search by a new one with no pins and returns to Step 1, at most max_loopbacks times in a chain (only a search opened by the operator, or a window that passed Step 5, starts a new count), then escalates. With step1_manifest_pin true, WATCHER opens the successor on the newest release. Off or missing mode: loop-back disabled.",
+     "mode": "on",

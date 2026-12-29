@@ -4,7 +4,8 @@
 Plan: docs/drafts/item6_v1/PLAN_ITEM6_v4_20261130.md §3.9, §3.11 (lane D files).
 Probe that shaped the offline part: docs/drafts/item6_v1/PROBE_OFFLINE_D_20261130.md.
 
-Subcommands (each exits 0 on success, 2 on a refusal; a refusal writes nothing):
+Subcommands (each exits 0 on success, 2 on a refusal; a refusal writes nothing, but for one case: the two stream
+settings files of `create --real` are whole and stay when a later step of it refuses):
 
   create            --source REPO --workspace DIR [--rev REV] [--execution-set-nodes localhost]
                     [--manifest-fragments DIR] [--overlay-uncommitted] [--shared] [--real]
@@ -24,7 +25,11 @@ Subcommands (each exits 0 on success, 2 on a refusal; a refusal writes nothing):
       --real (M1 item 16): the marker says mode real and names the real stream of the clone's
       configs/real_stream.json (read by item 6's load_real_binding; refused without it): the root's
       real path and the config's sha256, which the loop compares at every start, and the root's
-      device and inode as a note that nothing compares. Nothing of the stream is opened or written.
+      device and inode as a note that nothing compares. [items 52/53] The stream's folder, unless it is
+      the source itself, gets the clone's configs/scraper_6p2.json and watcher_policies.json where they
+      are absent (the grade_draw_time switch Chapter 13 reads there), before the clone is put in place;
+      the same bytes there are left as they are; other bytes, or a file that cannot be read, refuse.
+      Nothing else of the stream is opened; a missing configs/ folder there is made.
 
   import-checkpoint --workspace DIR --scored FILE --sidecar FILE --model FILE
                     [--survivors FINISHED_STEP1_NPZ]
@@ -53,7 +58,8 @@ Subcommands (each exits 0 on success, 2 on a refusal; a refusal writes nothing):
   check-offline     --workspace DIR
       Re-runs the resolver check of `create` and prints it as JSON.
 
-Hard rules kept: no git commit or push, no network, no GPU, writes only inside --workspace.
+Hard rules kept: no git commit or push, no network, no GPU, writes only inside --workspace
+(create --real: also the two files above in the stream's folder).
 """
 import argparse
 import hashlib
@@ -216,6 +222,53 @@ def real_marker_of(clone):
         raise Refused(f"{e}: {SR.REAL_CONFIG_REL} of the clone") from None
 
 
+def _look(path):
+    """os.lstat(path); None only for a name truly missing there (FileNotFoundError). Any other failure goes on."""
+    try:
+        return os.lstat(path)
+    except FileNotFoundError:
+        return None
+
+
+def stream_settings(clone, root, src, record=None):
+    """[items 52/53] What the real stream's folder lacks of the two files its grading reads there
+    (chapter_13_diagnostics.stream_draw_times): [(path there, the clone's bytes)], every one checked
+    before any is written. The same bytes there: nothing to do. Other bytes, or a file or folder that
+    cannot be read, or a link or no plain file in its place (the link half of item 6's _isolated_file; a second
+    hard link is no fault here, as nothing is written over a file there): refused by name. The folder is the source
+    checkout itself: nothing is copied or compared. `record`, when given, gets {"path", "sha256"} of both files as
+    they stand there after the copy (the marker's "stream_settings"; sha256 None: absent in the source checkout)."""
+    try:
+        same = _look(src) is not None and os.path.samefile(root, src) or root == src   # src gone: never written at its name
+        todo, SR = [], stage_release()
+        for rel in (SR.SCRAPER_CONFIG_REL, "watcher_policies.json"):  # the switch last
+            there = os.path.join(root, rel)
+            if same:
+                want = None if _look(there) is None else Path(there).read_bytes()
+                if record is not None:
+                    record.append({"path": there, "sha256": want if want is None else hashlib.sha256(want).hexdigest()})
+                continue
+            if Path(there).resolve() != Path(there) or (st := _look(there)) is not None and not stat.S_ISREG(st.st_mode):
+                raise Refused(f"STREAM_ISOLATION: {there} is not a plain file in a folder without links; nothing was copied")
+            with open(os.path.join(clone, rel), "rb") as f:
+                want = f.read()
+            if record is not None:
+                record.append({"path": there, "sha256": hashlib.sha256(want).hexdigest()})
+            try:
+                with open(there, "rb") as f:
+                    have = f.read()
+                if have != want:
+                    raise Refused(f"STREAM_SETTINGS_DIFFER: {there} (sha256 {hashlib.sha256(have).hexdigest()}) is not "
+                                  f"the clone's {rel} (sha256 {hashlib.sha256(want).hexdigest()}); nothing was copied. The "
+                                  "stream's own programs read that file there: replace it whole by the clone's bytes "
+                                  "(a new name, then a rename over it), never by removing it first")
+            except FileNotFoundError:
+                todo.append((there, want))
+        return todo
+    except OSError as e:
+        raise Refused(f"STREAM_SETTINGS_UNREADABLE: {e.filename or root} ({type(e).__name__}); nothing was copied") from None
+
+
 # -------------------------------------------------------------------------------- create ----
 def _merge_default_params(root, path, add, deltas, why):
     before = sha256_file(path)
@@ -321,9 +374,17 @@ def cmd_create(a, *, prepare_practice=None):
         _merge_default_params(stage, os.path.join(stage, STEP1_MANIFEST), {"execution_set_nodes": None},
                               deltas, "explicit local-only execution set (PROBE_OFFLINE_D W-3)")
         real_part = real_marker_of(stage) if real else {}
+        record = real_part.setdefault("stream_settings", []) if real else None   # beside "real" and "stream"
+        settings = stream_settings(stage, real_part["real"]["root"], src, record) if real else []
         chk = resolve_in_clone(stage, a.execution_set_nodes)
         if not chk["offline"]:
             raise Refused(f"OFFLINE_CHECK_FAILED: {json.dumps(chk)[:600]}")
+        for there, data in settings:          # whole files, never over one (item 6's writer); they stay if a later step fails
+            try:
+                os.makedirs(os.path.dirname(there), exist_ok=True)
+                stage_release()._write_new_file(there, data)
+            except OSError as e:
+                raise Refused(f"STREAM_SETTINGS_NOT_WRITTEN: {there} ({type(e).__name__})") from None
         if prepare_practice is not None:
             os.chmod(stage, 0o700)
         os.rename(stage, ws)
@@ -747,7 +808,8 @@ def main(argv=None):
                    help="[ITEM6 sync] declared stream id (default replay-<workspace dir name>)")
     c.add_argument("--manifest-fragments", default=None)
     c.add_argument("--real", action="store_true",
-                   help="[M1 item 16] a workspace on the real stream of configs/real_stream.json")
+                   help="[M1 item 16] a workspace on the real stream of configs/real_stream.json; "
+                        "supplies the stream's folder with the clone's watcher_policies.json (the draw-time switch) and draw times")
     c.add_argument("--shared", action="store_true",
                    help="borrow the source's git objects (git clone --shared); for test workspaces. "
                         "Default: an independent copy (--no-hardlinks)")

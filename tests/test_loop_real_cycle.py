@@ -670,6 +670,82 @@ def test_a_seal_at_or_after_the_draw_time(stream, how):
     assert stream.codes().count("LOOP_NO_SEAL") == (how != "stopped, sealed in time")
 
 
+def draw_time_switch(stream, mode):
+    """The owner's switch, in the folder of the stream itself."""
+    (stream.root / "watcher_policies.json").write_text(json.dumps({"grade_draw_time": {"mode": mode}}))
+
+
+@pytest.mark.parametrize("switch", ["off", "on", "as created"])
+@pytest.mark.parametrize("by", ["loop", "chapter_13_diagnostics.py", "chapter_13_orchestrator.py"])
+def test_items_52_53_a_pool_sealed_at_the_draw_time_is_not_counted_with_the_switch_on(stream, by, switch):
+    """Items 52/53: Step 6 finishes at 13:00 in Los Angeles, the midday's own time; its outcome becomes
+    known only later. The same answer whether the loop grades or a person starts Chapter 13 by hand, with
+    no option for it. Off: the grader's other rules count it, as before. On: ERROR_NOT_FROZEN naming the
+    draw time; the draw sealed in time carries its draw time; the loop's release goes on. As created (s950a):
+    nothing is written by hand; create --real put main's own switch and draw times in the stream's folder."""
+    if switch == "as created":
+        for rel in ("watcher_policies.json", sr.SCRAPER_CONFIG_REL):
+            assert (stream.root / rel).read_bytes() == (REPO / rel).read_bytes(), rel
+        switch = "on"
+    else:
+        draw_time_switch(stream, switch)
+    step6 = stream.watcher.run_step
+
+    def late(step, params, _loop=None):
+        if len(stream.watcher.calls) == 1:
+            stream.at("2026-01-04T21:00")                   # 13:00 in Los Angeles: the midday's own time
+        return step6(step, params, _loop)
+    stream.watcher.run_step = late
+    stream.go()
+    stream.stage("2026-01-03")
+    stream.go()
+    cycle = json.loads((stream.cycles()[1] / "cycle.json").read_text())
+    assert (cycle["state"], cycle["reason"]) == (WL.COMPLETE_UNSEALED, "seal_too_late")
+    cand = stream.stage("2026-01-04")
+    if by == "loop":
+        stream.go()
+        assert stream.last()["state"] == WL.COMPLETE and stream.released() == cand["sha256"]
+        block = stream.last("c13_result")["sealed"]
+        assert (block.get("draw_times_config") or {}).get("path") == (
+            str(stream.root / sr.SCRAPER_CONFIG_REL) if switch == "on" else None)
+        assert stream.codes().count("LOOP_NO_SEAL") == 1
+    else:
+        def by_hand():
+            return subprocess.run([sys.executable, str(stream.ws / by), "--pool-source", "sealed",
+                                  "--dataset-pointer", str(stream.root / sr.CANDIDATE_POINTER_NAME),
+                                  "--sealed-ledger", str(stream.root / "predictions/sealed_pools.jsonl"),
+                                  "--pool-grades", str(stream.root / sr.POOL_GRADES_REL),
+                                  "--outcome-known-log", str(stream.root / sr.OUTCOME_KNOWN_REL), "--sealed-arm", "step6_k20",
+                                  *(["--once", "--json", "--no-llm"] if "orchestrator" in by else [])],
+                                 cwd=stream.ws, capture_output=True, text=True, timeout=300)
+
+        if switch == "on":                  # Beta R1 Q1: its file damaged for a moment: no grade, a plain reason
+            policy, ledger = stream.root / "watcher_policies.json", stream.root / sr.POOL_GRADES_REL
+            good, before = policy.read_bytes(), ledger.read_bytes()
+            policy.write_bytes(good[:-3])
+            got = by_hand()
+            # the orchestrator answers 0 and, on a version not released yet, says "error" without the reason, as on main
+            want = '"outcome": "error"' if "orchestrator" in by else str(policy)
+            assert want in got.stdout + got.stderr, (got.returncode, got.stdout[-1500:], got.stderr[-1500:])
+            assert got.returncode != 0 or "orchestrator" in by
+            assert ledger.read_bytes() == before
+            policy.write_bytes(good)
+        got = by_hand()
+        assert got.returncode in (0, 1), (got.returncode, got.stdout[-1500:], got.stderr[-1500:])
+    grades = [g for g in PC._read_grades(str(stream.root / sr.POOL_GRADES_REL)) if g.get("ledger_line") is not None]
+    late_g = [g for g in grades if PC.draw_key(g["target"]) == ("2026-01-04", "midday")
+              and g["grading_dataset_sha256"] == cand["sha256"]]
+    in_time = [g for g in grades if PC.draw_key(g["target"]) == ("2026-01-03", "midday")
+               and g["state"] in PC.IN_HIT_RATE]
+    assert len(late_g) == 1 and in_time
+    if switch == "on":
+        assert late_g[0]["state"] == PC.ERROR_NOT_FROZEN and not late_g[0]["in_hit_rate"]
+        assert "draw time 2026-01-04T21:00:00Z" in late_g[0]["reason"]
+        assert in_time[0]["draw_time_utc"] == "2026-01-03T21:00:00.000000Z"
+    else:
+        assert late_g[0]["state"] in PC.IN_HIT_RATE and "draw_time_utc" not in in_time[0]
+
+
 def test_step_6_gets_the_time_that_is_left(stream, monkeypatch):
     """Half an hour before the draw time: WATCHER's limit for Step 6 is that half hour, and the next cycle
     has the usual one again. No time left at the last moment: Step 6 does not start."""
@@ -1999,3 +2075,40 @@ def find_dataset_by_sha256(sha, dirs):
         "GRADED_HIT", "GRADED_MISS")
     assert [(x["date"], x["session"]) for x in stream.world.lines()[-1]["not_counted"]] == [("2026-01-03", "evening")]
     assert stream.seals() == [("2026-01-03", "midday"), ("2026-01-04", "midday")]
+
+
+def test_s926a_cut_grade_with_the_switch_on(stream, monkeypatch):
+    """s926a probe: the late pool's grade is cut after the grader wrote it; the next look finishes the
+    cycle. Both grades follow the stream's switch, and the late pool is ERROR_NOT_FROZEN once."""
+    draw_time_switch(stream, "on")
+    step6 = stream.watcher.run_step
+
+    def late(step, params, _loop=None):
+        if len(stream.watcher.calls) == 1:
+            stream.at("2026-01-04T21:00")
+        return step6(step, params, _loop)
+    stream.watcher.run_step = late
+    stream.go()
+    stream.stage("2026-01-03")
+    stream.go()
+    cand = stream.stage("2026-01-04")
+    child, argvs = WL.LoopRunner._run_child, []
+
+    def cut(self, folder, kind, step, argv, *a):
+        rc = child(self, folder, kind, step, argv, *a)
+        if step == "grade":
+            argvs.append(list(argv))
+            if len(argvs) == 1:
+                Path(argv[argv.index("--result-json") + 1]).unlink()
+                raise lane.SimKill("dead")
+        return rc
+    monkeypatch.setattr(WL.LoopRunner, "_run_child", cut)
+    with pytest.raises(lane.SimKill):
+        stream.go()
+    stream.go()
+    assert len(argvs) == 2, argvs
+    assert WL.C13_FLAG_RETRY in argvs[1]
+    grades = [g for g in PC._read_grades(str(stream.root / sr.POOL_GRADES_REL)) if g.get("ledger_line") is not None
+              and PC.draw_key(g["target"]) == ("2026-01-04", "midday") and g["grading_dataset_sha256"] == cand["sha256"]]
+    assert [g["state"] for g in grades] == [PC.ERROR_NOT_FROZEN], grades
+    assert stream.last()["state"] == WL.COMPLETE and stream.released() == cand["sha256"]

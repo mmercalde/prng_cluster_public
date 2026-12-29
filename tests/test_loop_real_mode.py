@@ -67,6 +67,8 @@ class Real:
         self.halt = tmp / "old_halt"
         (self.source / ".git").mkdir()
         shutil.copytree(REPO / "agent_manifests", self.source / "agent_manifests")
+        for rel in ("watcher_policies.json", sr.SCRAPER_CONFIG_REL):     # s950a: as every checkout of main has them
+            shutil.copy2(REPO / rel, self.source / rel)
         self.policy = json.loads((REPO / "watcher_policies.json").read_text())
         mp.setattr(MW, "_git", self.git)
         mp.setattr(MW, "resolve_in_clone", lambda clone, nodes: {"offline": True})
@@ -278,7 +280,9 @@ def test_only_the_setup_makes_a_workspace_real(tmp_path, monkeypatch, capsys):
     assert MW.main(["publish", "--workspace", str(r.ws), "--history", str(tmp_path / "hist.json"),
                     "--upto", "1"]) == 2
     assert "is not inside the workspace" in capsys.readouterr().err
-    assert r.world.files() == before and not (r.ws / "loop_pub").exists()
+    # s950a (owner 2026-12-28 6:33 PM): create --real adds main's switch file to the stream, and nothing else
+    assert r.world.files() == {**before, "watcher_policies.json": (REPO / "watcher_policies.json").read_bytes()}
+    assert not (r.ws / "loop_pub").exists()
 
 
 def test_a_replay_workspace_is_not_made_real_by_the_loop(tmp_path, monkeypatch, capsys):
