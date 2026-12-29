@@ -414,3 +414,17 @@ def test_recipe_names_every_program_the_step3_script_starts():
     assert all(list(root.glob(name)) for name in rs.PROGRAMS)
     # What those programs load themselves: the training target, and the trials of a neural net.
     assert {"holdout_quality.py", "subprocess_trial_coordinator.py"} <= set(rs.PROGRAMS)
+
+
+@pytest.mark.parametrize("value, error", [(None, False), (False, False), (True, False), ("yes", True), (1, True)])
+def test_refit_setting_is_known(value, error):
+    """s924a: refit_on_all_draws is true or false; missing is off; the shipped value is on."""
+    from pathlib import Path
+
+    shipped = json.loads((Path(__file__).resolve().parents[1] / "watcher_policies.json").read_text())["retrain_swap"]
+    assert shipped["refit_on_all_draws"] is True and rs.settings_error(shipped) is None
+    settings = {key: item for key, item in shipped.items() if key != "refit_on_all_draws"}
+    if value is not None:
+        settings["refit_on_all_draws"] = value
+    assert (rs.settings_error(settings) == f"refit_on_all_draws is {value!r}; it must be true or false") == error
+    assert (rs.settings_error(settings) is None) != error

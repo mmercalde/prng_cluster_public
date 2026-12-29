@@ -232,7 +232,11 @@ def _finish(root, directory, approval_id, row):
                              "at its next look") from exc
         raise CheckRefused(why)
 
-    now = {name: _sum(Path(root) / name) for name, _ in files}
+    try:
+        now = {name: _sum(Path(root) / name) for name, _ in files}
+    except OSError as unread:     # [s987a] a failed read is no refusal: the promotion stays open
+        raise Unfinished(f"going live is not finished: the present state of the live files could not be verified "
+                         f"({unread}); WATCHER tries again at its next look") from unread
     if any(now[name] not in (want, old[name]) for name, want in files):
         # Someone made another model after PROMOTING. With the old record still there only a part
         # was made: then the files of this promotion go out again.
@@ -258,12 +262,21 @@ def _finish(root, directory, approval_id, row):
     except OSError as exc:
         try:
             _put_back(root, files, old)
-        except OSError as worse:
-            count = sum(_sum(Path(root) / name) == want for name, want in files)
-            raise Unfinished(f"{exc}; going live is not finished: {count} of {len(files)} live files are new and "
-                             f"the old ones could not be put back ({worse}). Step 6 refuses the live folder; "
-                             "WATCHER tries again at its next look") from exc
-        close(f"{exc}; the live model stays")
+        except OSError as worse:        # [Beta R2 Q3] the words from the sums of every file of this promotion
+            try:
+                now = [_sum(Path(root) / name) for name, _ in files]
+            except OSError as unread: # [Beta R3 Q2] no sums: nothing is said of the files
+                raise Unfinished(f"{exc}; going live is not finished and putting back failed ({worse}). The present state "
+                                 f"of the live files could not be verified ({unread}); WATCHER tries again at its next look") from exc
+            new, was = (sum(now_ == want for (_, want), now_ in zip(files, now)),
+                        sum(now_ == old[name] for (name, _), now_ in zip(files, now)))
+            raise Unfinished(f"{exc}; going live is not finished and putting back failed ({worse}). " + (
+                f"All {len(files)} files of this promotion are as they were before it" if was == len(files) else "The new model stands whole in the live folder; its Step 6 "
+                "starts when going live is finished" if new == len(files) else
+                f"{new} of {len(files)} live files are new, {was} old") + (
+                "; no operational model is available" if old[record] is None and now[-1] is None else "") +
+                "; WATCHER tries again at its next look") from exc
+        close(f"{exc}; " + ("the live model stays" if old[record] is not None else "no model goes live"))
     try:
         reports = clone / "diagnostics_outputs"      # Chapter 14 reads this training's reports
         live, lost = Path(root) / reports.name, None
@@ -291,7 +304,8 @@ def _finish(root, directory, approval_id, row):
     except OSError as exc:
         raise Unfinished(f"{exc}; the new model stands whole in the live folder, but going live is not finished: "
                          "WATCHER writes it down and starts Step 6 at its next look") from exc
-    text = f"promoted ({len(files)} files, record sha {files[-1][1][:12]})"
+    text = f"promoted ({len(files)} files, record sha {files[-1][1][:12]})" + (
+        f"; the live model is the {row['refit']['words']}" if row.get("refit") else "")
     logger.info("[item 26] %s", text)
     print(text)
 
@@ -340,6 +354,9 @@ def recover(watcher, root, directory, state, halted):
         except (OSError, ValueError, KeyError, TypeError, Unfinished) as exc:
             words = str(exc) if isinstance(exc, Unfinished) else f"{type(exc).__name__}: {exc}"
             problems.append((approval_id, words, Unfinished.action))
+            for launch in launches if promoting else ():  # [Beta R4 Q2] an earlier diagnosis of going live gives way
+                if str(launch.get("reason")).startswith(PROMOTION_UNFINISHED):
+                    launch["reason"] = f"{PROMOTION_UNFINISHED}: {words}"
             continue
         for decision in state["decisions"].values():
             if decision["approval_id"] == approval_id and decision.get("launch"):
@@ -414,7 +431,7 @@ def _step6_after_kill(watcher, path, row):
         return None
     except Exception as exc:
         logger.exception("Step 6 after a finished promotion failed")
-        return _step6_missing(hook.begun, f"{type(exc).__name__}: {exc}")
+        return _step6_missing(hook.begun, f"Step 6 returned no result ({type(exc).__name__}: {exc})")
     finally:
         watcher.config.force_steps = force
         if previous is None:
@@ -517,6 +534,24 @@ def _names(folder, models, scored):
     return names, side
 
 
+JUDGED = "judged_reference"     # refit_on_all_draws: the judged model of the live pair, laid out as the live folder
+
+
+def _reference(root, fit, models, scored):
+    """(folder, pair) of the model that votes for the live side: the judged one when its pair file names
+    exactly the live record and every judged file is whole; else the live folder itself, as without the setting."""
+    folder = Path(root) / JUDGED
+    try:
+        pair = json.loads((folder / "pair.json").read_bytes())
+        names, _ = _names(folder, models, scored)
+        if (pair["refit"]["files"]["sidecar"] == _sum(_live_record(root, fit))
+                and pair["judged"]["files"] == {role: _sum(folder / name) for role, name in names.items()}):
+            return folder, pair
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        pass
+    return Path(root), None
+
+
 def _bundle(clone, models, scored, built, recipe):
     """The files Step 5 left, with their sums, after checking they are this training's."""
     names, side = _names(clone, models, scored)
@@ -583,9 +618,10 @@ def _working_in(watcher, root, clone):
         del watcher._live_root
 
 
-def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
+def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params, workspace=None):
     """The approved request from the recipe to Step 6. `steps(numbers, params, verify)` is WATCHER's
-    own step loop; `step_params(folder)` its parameters for histories in that folder."""
+    own step loop; `step_params(folder)` its parameters for histories in that folder. `workspace`: the dispatch's one
+    reading of the loop marker; a refit only on an accepted request where it said "pair" (never on loop_trigger)."""
     from utils.step2_config import load_pinned, pin_path_for
 
     root = Path.cwd().resolve()
@@ -608,15 +644,18 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
     first = len(rows) - left_out
     live, record_sum = has_live_model(root, fit), _sum(_live_record(root, fit))
     stays = "the live model stays" if live else "no model goes live"
-    seen = _live_seen(root, fit, rows, first, recipe) if live else None
+    refit = (limits.get("refit_on_all_draws") is True and (workspace or [None])[0] == "pair"
+             and hook.request.get("provenance") == "accepted")
+    ref, pair = _reference(root, fit, models, scored) if refit and live else (root, None)
+    seen = _live_seen(ref, fit, rows, first, recipe) if live else None     # of the very model that votes
     if not (root / predict["config"]).is_file():
         raise ValueError(f"the vote needs {predict['config']}, which is not there")
     if clone.exists():
         raise ValueError(f"{clone} exists and is not of this request")
     append_jsonl(journal, {"event": "CLONE", "clone": str(clone), "recipe": recipe})
 
-    def verify():
-        check = histories.verify_histories(str(clone), frozen.sha256, leave_out_last=left_out)
+    def verify(leave_out=left_out):
+        check = histories.verify_histories(str(clone), frozen.sha256, leave_out_last=leave_out)
         if not check.ok:
             raise ValueError(check.reason)
 
@@ -638,12 +677,13 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
 
         old_votes = old_votes_sha = old_sums = None
         if live:        # It votes before the training: if it cannot, no training is spent.
-            old_names, side = _names(root, models, scored)
-            old_sums = {role: _copy_checked(root / name, clone / name) for role, name in old_names.items()}
-            if old_sums["sidecar"] != record_sum:
+            old_names, side = _names(ref, models, scored)
+            old_sums = {role: _copy_checked(ref / name, clone / name) for role, name in old_names.items()}
+            if (old_sums["sidecar"] != (pair["judged"]["files"]["sidecar"] if pair else record_sum)
+                    or _sum(_live_record(root, fit)) != record_sum):
                 raise ValueError("the live model changed while it was read")
             swap.verify_bundle(clone, old_names, old_sums, lambda paths: True)
-            old_votes, old_votes_sha = vote((old_names, old_sums, side), "live")
+            old_votes, old_votes_sha = vote((old_names, old_sums, side), "judged" if pair else "live")
             for name in old_names.values():         # Step 5 starts without the old model's files
                 (clone / name).unlink()
 
@@ -679,10 +719,12 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
             broken_floor=limits["broken_floor"])
         totals = verdict["totals"]
         broken, worse = (totals.get(limits[name], {}) for name in ("k_broken", "k_worse"))
+        other = ("judged reference" if pair else "reference (the live model, which has not seen them)") if refit \
+            else "live model"
         why = verdict.get("reason") or (
             f"{limits['k_broken']}-number pool {broken['challenger_hits']} of {len(targets)}, floor "
             f"{limits['broken_floor']}; {limits['k_worse']}-number pool {worse['challenger_hits']}, " +
-            (f"live model {worse['incumbent_hits']}, at most {limits['loss_margin']} fewer allowed" if live
+            (f"{other} {worse['incumbent_hits']}, at most {limits['loss_margin']} fewer allowed" if live
              else "no live model to compare with"))
         words = {"pass": "not refused", "broken": "refused: broken", "worse": "refused: worse"}
         check = {"verdict": words.get(verdict["status"], "not decided"), "reason": why, "recipe": recipe,
@@ -692,11 +734,15 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
                  "search": _search_sentence(root), "dataset_sha256": frozen.sha256, "inputs": copied,
                  "histories": {part: built[part]["sha256"] for part in ("train", "holdout")},
                  "new_model": {"files": sums, "made_with_draws": first, "votes_sha256": votes_sha},
-                 "live_model": {"files": old_sums, "made_with_draws": seen, "votes_sha256": old_votes_sha}
-                 if live else None,
+                 "reference" if refit else "live_model": {"files": old_sums, "made_with_draws": seen,
+                                                          "votes_sha256": old_votes_sha} if live else None,
                  "training_reports": kept.name if kept.is_dir() and not lost else None}
         if lost:
             check["training_reports_lost"] = lost
+        if workspace:
+            check["loop_marker"] = workspace[1]         # [Beta R2 finding 2] path and sha256, or "absent"
+        if refit:
+            check["compared"] = f"the new model against the {other}" if live else "the new model against the floor"
         append_jsonl(journal, dict(check, event="CHECK"))
         text = f"check: trained without the last {left_out} draws | {why} | verdict: {check['verdict']}"
         logger.info("[item 26] %s", text)
@@ -706,7 +752,39 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
 
         # The sums were taken before the vote: what goes live is what was judged.
         swap.verify_step6_bundle(clone, names, sums, timeout=900)
-        files = [(name, sums[role]) for role, name in names.items()]
+        files, refit_row = [(name, sums[role]) for role, name in names.items()], None
+        if refit:       # the judged files beside, then a second training on all draws (s847a's train(0))
+            for role, name in names.items():
+                (clone / JUDGED / name).parent.mkdir(parents=True, exist_ok=True)
+                os.replace(clone / name, clone / JUDGED / name)
+                if _sum(clone / JUDGED / name) != sums[role]:
+                    raise ValueError(f"{name}: the judged copy differs")
+            for name in MODEL_FILES:        # Step 5 starts without the first training's files, as the first did
+                (clone / models / name).unlink(missing_ok=True)
+            try:            # whole or not at all: no report of the first training is left for the live folder
+                if reports.exists():
+                    os.replace(reports, clone / f".{reports.name}.judged")
+            except OSError as exc:
+                raise CheckRefused(f"the first training's reports could not be set aside ({_cause(exc)}); {stays}") from exc
+            built_all = histories.build_from_frozen(frozen, str(clone), leave_out_last=0)
+            with _working_in(watcher, root, clone):
+                done = steps([3, 5], step_params(clone), lambda: verify(0))
+            if not done:
+                if hook.prevented:
+                    return False
+                raise CheckRefused(f"the second training, on all draws, failed ({hook.step_failure}); {stays}")
+            refit_names, refit_sums, _ = _bundle(clone, models, scored, built_all, recipe)
+            swap.verify_step6_bundle(clone, refit_names, refit_sums, timeout=900)
+            refit_row = {"refit_of": sums["sidecar"], "made_with_draws": len(rows), "files": refit_sums,
+                         "words": f"refit of {sums['sidecar']}, not judged on held-back draws"}
+            judged = {"files": sums, "made_with_draws": first, "held_back": [list(targets[0]), list(targets[-1])],
+                      "votes_sha256": votes_sha, "verdict": check["verdict"], "reason": why,
+                      "totals": check["totals"], "compared": check["compared"]}
+            (clone / JUDGED / "pair.json").write_text(json.dumps({"judged": judged, "refit": refit_row}, indent=1))
+            files = ([(f"{JUDGED}/{name}", sums[role]) for role, name in names.items()]
+                     + [(f"{JUDGED}/pair.json", _sum(clone / JUDGED / "pair.json"))]
+                     + [(name, refit_sums[role]) for role, name in refit_names.items()])
+            names = refit_names
         step6 = step_params(clone)[6]
         old = [(name, _sum(root / name)) for name, _ in files]
         if dict(old)[names["sidecar"]] != record_sum:
@@ -720,6 +798,8 @@ def run(watcher, hook, frozen, steps, *, manifest_defaults, step_params):
         row = {"event": "PROMOTING", "files": files, "old": old, "step6": step6,
                "dataset_sha256": frozen.sha256,
                "snapshot": hook.request["retrain_grade"]["snapshot_pointer"]["path"]}
+        if refit_row:
+            row["refit"] = refit_row
         append_jsonl(journal, row)
         promoting = True
         try:

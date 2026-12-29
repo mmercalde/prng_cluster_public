@@ -484,6 +484,8 @@ def _publish(directory, state, previous_notices):
 def notice_once(state, decision, reason, *, detail=None, **fields):
     if decision is not None:
         fields["approval_id"] = decision["approval_id"]
+    if reason == PROMOTION_UNFINISHED and detail is not None:  # [Beta R4 Q2] another diagnosis is told as well
+        fields["detail"] = detail
     if not any(row["code"] == reason and all(row.get(key) == value for key, value in fields.items())
                for row in state["notices"]):
         if detail is not None:

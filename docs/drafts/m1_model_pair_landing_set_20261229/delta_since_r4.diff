@@ -1,0 +1,32 @@
+--- a/agents/retrain_check.py
++++ b/agents/retrain_check.py
+@@ -354,6 +354,9 @@
+         except (OSError, ValueError, KeyError, TypeError, Unfinished) as exc:
+             words = str(exc) if isinstance(exc, Unfinished) else f"{type(exc).__name__}: {exc}"
+             problems.append((approval_id, words, Unfinished.action))
++            for launch in launches if promoting else ():  # [Beta R4 Q2] an earlier diagnosis of going live gives way
++                if str(launch.get("reason")).startswith(PROMOTION_UNFINISHED):
++                    launch["reason"] = f"{PROMOTION_UNFINISHED}: {words}"
+             continue
+         for decision in state["decisions"].values():
+             if decision["approval_id"] == approval_id and decision.get("launch"):
+@@ -428,7 +431,7 @@
+         return None
+     except Exception as exc:
+         logger.exception("Step 6 after a finished promotion failed")
+-        return _step6_missing(hook.begun, f"{type(exc).__name__}: {exc}")
++        return _step6_missing(hook.begun, f"Step 6 returned no result ({type(exc).__name__}: {exc})")
+     finally:
+         watcher.config.force_steps = force
+         if previous is None:
+--- a/agents/watcher_trigger_approval.py
++++ b/agents/watcher_trigger_approval.py
+@@ -484,6 +484,8 @@
+ def notice_once(state, decision, reason, *, detail=None, **fields):
+     if decision is not None:
+         fields["approval_id"] = decision["approval_id"]
++    if reason == PROMOTION_UNFINISHED and detail is not None:  # [Beta R4 Q2] another diagnosis is told as well
++        fields["detail"] = detail
+     if not any(row["code"] == reason and all(row.get(key) == value for key, value in fields.items())
+                for row in state["notices"]):
+         if detail is not None:

@@ -3670,15 +3670,18 @@ class LoopRunner:
         root, owed = Path(self.ws.root), self._promotion_to_copy(cdir, store)
         if owed is None:
             return {}
-        copy, files = owed
-        copy.mkdir(exist_ok=True)
+        from agents.retrain_check import JUDGED
+        copy, files = owed[0], [entry for entry in owed[1] if not entry[0].startswith(f"{JUDGED}/")]   # of a pair:
+        copy.mkdir(exist_ok=True)                   # its operational model only, never the judged reference
         for name, want in files:
             data = (root / name).read_bytes()
             if sha256_bytes(data) != want:
                 raise ValueError(f"{name} is not the file that went live")
             if name == files[-1][0]:
-                model = copy / os.path.basename(files[0][0])
-                data = json.dumps(dict(json.loads(data), checkpoint_path=str(model)), indent=2).encode()
+                model, side = copy / os.path.basename(files[0][0]), json.loads(data)
+                if (side.get("step5_identity") or {}).get("checkpoint_sha256") != files[0][1]:
+                    raise ValueError(f"{files[0][0]} is not the model that its record names")
+                data = json.dumps(dict(side, checkpoint_path=str(model)), indent=2).encode()
             write_bytes_atomic(copy / os.path.basename(name), data)
         record_cooldown(self.ws, ctx["cycle_id"])       # first: a kill here repeats both
         ck = checkpoint_from_step5(self.ws, ctx["cycle_id"], copy / os.path.basename(files[-2][0]),

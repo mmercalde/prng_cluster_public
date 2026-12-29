@@ -1266,6 +1266,7 @@ def checked(retrain, monkeypatch):
     write("reinforcement_engine_config.json", {})
     retrain.settings["retrain_swap"] = json.loads(
         (Path(__file__).resolve().parents[1] / "watcher_policies.json").read_text())["retrain_swap"]
+    retrain.settings["retrain_swap"]["refit_on_all_draws"] = False  # shipped on; the cases of the pair set it (refit_on)
     retrain.plan = {"hits": 75, "voted": 700, "live_hits": 75, "live_voted": 700, "dataset_sha256": sha,
                     "log": str(root / "votes.log")}
     retrain.log, retrain.step5_fault = root / "steps.log", None
@@ -2445,3 +2446,834 @@ def test_real_vote_harness_votes_as_step6_does(tmp_path, monkeypatch, file_order
     assert all("--allow-gpu" in argv for argv in argvs)        # e2e_walk_forward.py asks the same of a neural net
     assert sorted(votes) == sorted((row["date"], row["session"]) for row in rows[first:])
     assert all(len(set(order)) == 300 for order in votes.values())
+
+
+# ------------------------------------------------------------------ s924a: the judged model beside a refit on all draws
+JUDGED_DIR = "judged_reference"
+REFIT = ["3 clone", "5 clone", "3 clone", "5 clone", "6 live"]
+
+
+def refit_on(case, monkeypatch, value=True):
+    """The setting on, and the stand-in harness told which model votes for the live side."""
+    from agents import retrain_check
+
+    case.settings["retrain_swap"]["refit_on_all_draws"] = value
+    for path in Path("watcher_trigger_approvals/requests").iterdir():
+        path.unlink()
+    watcher_request(case, monkeypatch)
+    real = retrain_check._make_clone
+
+    def make_clone(source, clone):
+        real(source, clone)
+        judged = source / JUDGED_DIR / MODEL
+        if judged.exists():
+            write(clone / "plan.json", dict(json.loads((clone / "plan.json").read_text()), live_model=digest(judged)))
+    monkeypatch.setattr(retrain_check, "_make_clone", make_clone)
+
+
+def pair_now(case):
+    from agents import retrain_check
+
+    return retrain_check._reference(case.workspace, {}, "models/reinforcement", SCORED)
+
+
+def everything(case):
+    return {str(path.relative_to(case.workspace)): digest(path) for path in sorted(case.workspace.rglob("*"))
+            if path.is_file() and (path.parts[-2] == "reinforcement" or path.name in (SCORED, BINDING, "pair.json"))}
+
+
+def last_look(case):
+    dispatch._scan_watcher_requests(case.watcher)
+    return watcher_records()[-1]["launch"]
+
+
+def journal_rows():
+    path, = Path("watcher_trigger_approvals").glob("swap-*.jsonl")
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def grow(checked, monkeypatch, hits, live_hits):
+    """50 more draws and a second request, as in test_step6_and_the_next_retrain_accept_the_model_that_went_live."""
+    import datetime
+
+    from agents import watcher_trigger_approval as approval
+
+    rows = json.loads(checked.dataset.read_text())
+    rows.insert(-1, {"date": "2022-01-25", "session": "evening", "draw": 6})
+    for i in range(49):
+        day = str(datetime.date(2022, 1, 26) + datetime.timedelta(days=i // 2))
+        rows.insert(len(rows) - i % 2, {"date": day, "session": ("midday", "evening")[i % 2], "draw": i})
+    raw = json.dumps(rows).encode()
+    sha = hashlib.sha256(raw).hexdigest()
+    vid = f"daily3-20240111T000000000000Z-{sha[:12]}"
+    checked.dataset = checked.workspace / f"{vid}.json"
+    checked.dataset.write_bytes(raw)
+    snapshot = checked.workspace / "snapshot2.json"
+    write(snapshot, dict(manifest_schema_version=1, version_id=vid, filename=checked.dataset.name, sha256=sha,
+                         size_bytes=len(raw), record_count=len(rows)))
+    checked.request["retrain_grade"] = {"snapshot_pointer": {"path": str(snapshot), "sha256": digest(snapshot)},
+                                        "version_id": vid, "dataset_sha256": sha,
+                                        "target": {"date": "2022-02-19", "session": "midday"}}
+    checked.request["request_id"] = "second"
+    checked.plan.update(dataset_sha256=sha, hits=hits, live_hits=live_hits)
+    monkeypatch.setattr(approval, "_limits", lambda policies: (3, 0))
+    read = approval.read_authority(Path("."))["grades"]
+    watcher_request(checked, monkeypatch)
+    now = approval.read_authority(Path("."))
+    monkeypatch.setattr(approval, "read_authority", lambda root, request=None: dict(
+        now, current=dict(now["current"], cycle_id="cycle-2"), grades=[*read, dict(now["grades"][0], cycle_id="cycle-2")]))
+    for path in Path("watcher_trigger_approvals/requests").iterdir():
+        path.unlink()
+    approval.write_bound(checked.workspace, dict(checked.request, evaluation={
+        "should_trigger": True, "action": "learning_loop"}),
+        {"provenance": "accepted", "evidence": dict(now["grades"][0], cycle_id="cycle-2")}, checked.settings)
+    for path in Path("watcher_trigger_approvals").glob("swap-*.jsonl"):
+        path.rename(path.with_name("first-" + path.name[len("swap-"):]))       # journal_rows() reads the second one
+
+
+def test_refit_first_pair(checked, monkeypatch, capsys):
+    """The live model has not seen the held-back draws: it is its own reference. The judged model goes into
+    judged_reference/, the refit on all 1,511 draws goes live and Step 6 predicts with it."""
+    from prediction_generator import _w2_input_identity
+
+    refit_on(checked, monkeypatch)
+    launch = look(checked)
+    assert launch["outcome"] == "completed", launch
+    assert checked.steps() == REFIT
+    assert_whole(checked)
+    check, promoted = launch["check"], launch["promoted"]
+    judged = check["new_model"]["files"]
+    assert "live_model" not in check and check["reference"]["made_with_draws"] == 1150
+    assert check["compared"] == "the new model against the reference (the live model, which has not seen them)"
+    assert "live model 75" not in check["reason"]
+    files = [name for name, _ in promoted["files"]]
+    assert files[:5] == [f"{JUDGED_DIR}/{name}" for name in (MODEL, BINDING, SCORED, RECORD, "pair.json")]
+    assert files[5:] == [MODEL, BINDING, SCORED, RECORD]       # judged first, the operational record last
+    live = checked.live()
+    assert promoted["refit"]["files"] == {"model": live[MODEL], "binding": live[BINDING], "scored": live[SCORED],
+                                          "sidecar": live[RECORD]}
+    assert promoted["refit"]["words"] == f"refit of {judged['sidecar']}, not judged on held-back draws"
+    assert digest(Path(JUDGED_DIR) / RECORD) == judged["sidecar"] != live[RECORD]
+    record = json.loads(Path(RECORD).read_text())["data_context"]
+    assert record["holdout_window"]["end_draw"] == 1511            # the refit has seen every draw
+    folder, pair = pair_now(checked)
+    assert folder.name == JUDGED_DIR and pair["judged"]["made_with_draws"] == 1210
+    assert pair["judged"]["votes_sha256"] == check["new_model"]["votes_sha256"]
+    assert pair["refit"]["files"]["sidecar"] == live[RECORD] and pair["judged"]["files"] == judged
+    assert json.loads(Path("prediction.txt").read_text())["model"] == live[MODEL]      # Step 6: the refit only
+    seal = _w2_input_identity(json.loads(Path(SCORED).read_text()), Path(RECORD), 1511, SCORED)
+    assert seal["model_label_end_draw"] == 1511                     # the seal, unchanged, reads the refit
+    with pytest.raises(ValueError, match="may have seen the target"):
+        _w2_input_identity(json.loads(Path(SCORED).read_text()), Path(RECORD), 1510, SCORED)
+    assert json.loads(Path("diagnostics_outputs/compare_models_summary_latest.json").read_text())
+    printed = capsys.readouterr().out
+    assert "not judged on held-back draws" in printed and "better" not in printed
+    assert not checked.clones() and not leftovers()
+
+
+def test_refit_next_retrain_is_judged_against_the_judged_reference(checked, monkeypatch):
+    """The live model has seen all draws; the next check asks the judged model, which has not."""
+    refit_on(checked, monkeypatch)
+    assert look(checked)["outcome"] == "completed"
+    before = everything(checked)
+    judged = digest(Path(JUDGED_DIR) / MODEL)
+    grow(checked, monkeypatch, hits=80, live_hits=91)
+    count = len(checked.votes())
+    look(checked)
+    check = watcher_records()[1]["launch"]["check"]
+    assert check["verdict"] == "refused: worse" and everything(checked) == before    # the old pair stays whole
+    assert check["reference"]["files"]["model"] == judged and check["reference"]["made_with_draws"] == 1210
+    assert check["compared"] == "the new model against the judged reference"
+    assert "judged reference 91" in check["reason"] and "live model" not in check["reason"]
+    voted = {who: argv[argv.index("--expect-checkpoint-sha256") + 1] for who, _, argv in checked.votes()[count:]}
+    assert voted["live"] == judged != checked.live()[MODEL]     # the refit never votes in the comparison
+    assert pair_now(checked)[0].name == JUDGED_DIR
+
+
+@pytest.mark.parametrize("fault", ["other record", "damaged", "not whole", "judged changed"])
+def test_refit_pair_that_does_not_fit_asks_the_live_model(checked, monkeypatch, fault):
+    refit_on(checked, monkeypatch)
+    assert look(checked)["outcome"] == "completed"
+    pair = Path(JUDGED_DIR) / "pair.json"
+    if fault == "other record":
+        body = json.loads(pair.read_text())
+        body["refit"]["files"]["sidecar"] = "0" * 64
+        write(pair, body)
+    elif fault == "damaged":
+        pair.write_text("{")
+    elif fault == "not whole":
+        (Path(JUDGED_DIR) / BINDING).unlink()
+    else:
+        (Path(JUDGED_DIR) / MODEL).write_text("another model")
+    before = everything(checked)
+    grow(checked, monkeypatch, hits=80, live_hits=80)
+    launch = last_look(checked)
+    assert "so it has seen" in launch["reason"] and "Nothing was trained" in launch["reason"]
+    assert everything(checked) == before and checked.steps() == REFIT
+
+
+@pytest.mark.parametrize("fault", ["refused", "second training", "full disk", "stop", "his no"])
+def test_refit_failure_leaves_the_old_pair(checked, monkeypatch, fault):
+    from datetime import datetime, timezone
+
+    from agents import retrain_check
+
+    refit_on(checked, monkeypatch)
+    assert look(checked)["outcome"] == "completed"
+    grow(checked, monkeypatch, hits=74 if fault == "refused" else 80, live_hits=80)
+    before = everything(checked)
+    if fault == "second training":
+        real = checked.watcher.run_step
+        checked.watcher.run_step = lambda number, params=None, *, _loop=None: (
+            None if number == 5 and checked.steps()[5:].count("5 clone") == 1 else real(number, params, _loop=_loop))
+    elif fault == "full disk":
+        monkeypatch.setattr(retrain_check.shutil, "disk_usage", lambda path: SimpleNamespace(free=10))
+    elif fault == "stop":
+        after(checked, 8, lambda: (checked.workspace / "relative_halt").write_text("stop"))
+    elif fault == "his no":
+        after(checked, 8, lambda: write(checked.workspace / "retrain_history.json", {"triggers": [
+            {"action": "learning_loop", "steps": [3, 5, 6], "status": "rejected",
+             "timestamp": datetime.now(timezone.utc).isoformat()}]}))
+    launch = last_look(checked)
+    assert everything(checked) == before and pair_now(checked)[0].name == JUDGED_DIR
+    assert not checked.clones() and not leftovers() and "6 live" not in checked.steps()[5:]
+    want = {"refused": "refused: broken", "second training": "the second training, on all draws, failed",
+            "full disk": "the disk has 10 free", "stop": "HALTED_BETWEEN_STEPS", "his no": "PERSON_REJECTED_DRAW"}[fault]
+    assert want in str(launch.get("reason")), launch
+    assert checked.steps()[5:] == ["3 clone", "5 clone", "3 clone", "5 clone"][
+        :{"refused": 2, "second training": 3, "stop": 3}.get(fault, 4)]
+
+
+@pytest.mark.parametrize("part", ["new vote", "second 3", "second 5", *[f"copy{k}" for k in range(1, 10)],
+                                  "PROMOTED"])
+def test_refit_kill_at_every_place(checked, monkeypatch, part):
+    """A kill in the check, in the second training, between any two renames of the one list and before
+    Step 6. Until the record is in, the old live model stands; the next looks finish or keep it."""
+    import os
+    import time
+
+    from agents import retrain_check, watcher_loop
+
+    refit_on(checked, monkeypatch)
+    assert look(checked)["outcome"] == "completed"
+    grow(checked, monkeypatch, hits=80, live_hits=80)
+    before, old_pair = everything(checked), pair_now(checked)[1]
+    seen = []
+    if part == "new vote":
+        killed(checked, monkeypatch, watcher_loop.ChildJournal, "started", lambda args: args[2] != 99999999
+               and seen.append(1) is None and len(seen) == 2)
+    elif part.startswith("second"):
+        killed(checked, monkeypatch, checked.watcher, "run_step",
+               lambda args: len(checked.steps()) == (8 if part == "second 3" else 9))
+    elif part.startswith("copy"):
+        killed(checked, monkeypatch, retrain_check.os, "replace",
+               lambda args: str(args[0]).endswith(".promote") and seen.append(1) is None and len(seen) == int(part[4:]))
+    else:
+        killed(checked, monkeypatch, retrain_check, "append_jsonl", lambda args: args[1]["event"] == "PROMOTED")
+    torn = everything(checked)
+    if part != "PROMOTED" and part != "copy9":
+        assert torn[RECORD] == before[RECORD]                   # the operational record goes in last
+    folder, pair = pair_now(checked)
+    assert pair in (None, old_pair) or pair["refit"]["files"]["sidecar"] == torn[RECORD]   # never half a pair
+    time.sleep(1 if part == "new vote" else 0)
+    launch = last_look(checked)
+    launch = last_look(checked)
+    assert not checked.clones() and not leftovers()
+    if part in ("new vote", "second 3", "second 5"):
+        assert everything(checked) == before and pair_now(checked)[1] == old_pair
+        return
+    want, = [row for row in journal_rows() if row["event"] == "PROMOTING"]
+    assert dict(want["files"]) == {name: sha for name, sha in everything(checked).items() if name in dict(want["files"])}
+    assert pair_now(checked)[1]["refit"] == want["refit"] and launch["promoted"]["refit"] == want["refit"]
+    assert json.loads(Path("prediction.txt").read_text())["model"] == checked.live()[MODEL]
+    assert_whole(checked)
+
+
+KEYS_9691F25 = {"verdict", "reason", "recipe", "held_back_draws", "first_held_back", "last_held_back", "totals",
+                "broken_floor", "loss_margin", "search", "dataset_sha256", "inputs", "histories", "new_model",
+                "live_model", "training_reports"}
+
+
+def test_refit_off_is_as_today(checked):
+    """Off (it ships on): one training, the judged model goes live, the records as on 9691f25."""
+    assert json.loads((Path(__file__).resolve().parents[1] / "watcher_policies.json").read_text()
+                      )["retrain_swap"]["refit_on_all_draws"] is True
+    launch = look(checked)
+    assert set(launch["check"]) == KEYS_9691F25 and "refit" not in launch["promoted"] and checked.steps() == FULL
+    assert not Path(JUDGED_DIR).exists() and "live model 75" in launch["check"]["reason"]
+    assert [row["event"] for row in journal_rows()] == ["CLONE", "CHECK", "COPIES", "PROMOTING", "PROMOTED",
+                                                        "REMOVED", "STEP6"]
+
+
+@pytest.mark.parametrize("how", ["loop_trigger, a later look fails", "accepted, a replay workspace"])
+def test_refit_on_in_practice_is_as_today(checked, monkeypatch, how):
+    """Practice by the owner's word of 2026-12-25: the judged model itself plays, also with the setting on.
+    s943a (Beta R1 Q5): practice is what is already known, the dispatch's answer or the approved loop_trigger;
+    a later look at the marker that fails (here: the workspace is not one) never makes a refit."""
+    from agents import watcher_trigger_approval as approval
+
+    refit_on(checked, monkeypatch)
+    if how.startswith("accepted"):  # a person's yes in a replay workspace (s958a: an unreadable marker is refused)
+        plant_marker(checked, monkeypatch, "replay")
+    else:  # the approver's look at approval time found practice; every look after it fails
+        monkeypatch.setattr(approval, "is_practice_workspace", lambda root, evidence: True)
+        for path in Path("watcher_trigger_approvals/requests").iterdir():
+            path.unlink()
+        approval.write_bound(checked.workspace, dict(checked.request, evaluation={
+            "should_trigger": True, "action": "learning_loop"}), {"provenance": "loop_trigger", "evidence": dict(
+                approval.read_authority(Path("."))["grades"][0])}, checked.settings)
+    launch = look(checked)
+    # [s967a] a loop_trigger request never makes a pair, so the marker is not asked for it
+    assert set(launch["check"]) == KEYS_9691F25 | ({"loop_marker"} if how.startswith("accepted") else set())
+    assert checked.steps() == FULL
+    assert not Path(JUDGED_DIR).exists()
+
+
+def test_refit_setting_must_be_true_or_false(checked, monkeypatch):
+    refit_on(checked, monkeypatch, value="yes")
+    launch = look(checked)
+    assert "refit_on_all_draws is 'yes'; it must be true or false" in launch["reason"]
+    assert not checked.steps() and checked.live() == checked.old
+
+
+def test_refit_row_says_all_draws(checked, monkeypatch):            # P2
+    refit_on(checked, monkeypatch)
+    launch = look(checked)
+    assert launch["promoted"]["refit"]["made_with_draws"] == 1511
+    assert json.loads((Path(JUDGED_DIR) / "pair.json").read_text())["refit"]["made_with_draws"] == 1511
+
+
+@pytest.mark.parametrize("fault", [None, "one failed unlink", "setting aside fails"])
+def test_refit_live_reports_are_not_the_judged_trainings(checked, monkeypatch, fault):     # P1
+    """The judged training leaves a family report that the refit's training does not: it must not reach the
+    live folder as the operational model's. s943a (Beta R1 Q3): also when one unlink of the clean-up fails;
+    a separation that fails refuses the retrain and the old model stays."""
+    import errno
+    import os
+
+    from agents import retrain_check
+
+    refit_on(checked, monkeypatch)
+    real = checked.watcher.run_step
+    unlink, replace = os.unlink, retrain_check.os.replace
+
+    def step(number, params=None, *, _loop=None):
+        result = real(number, params, _loop=_loop)
+        if number == 5 and checked.steps().count("5 clone") == 1:
+            Path("diagnostics_outputs/xgboost_diagnostics.json").write_text('{"of": "the judged training"}')
+        return result
+
+    def failing_unlink(path, *args, **kwargs):     # Beta's fault: one EIO on that name inside a clean-up
+        if os.path.basename(path) == "xgboost_diagnostics.json" and kwargs.get("dir_fd") is not None and not fired:
+            fired.append(path)
+            raise OSError(errno.EIO, "made-up unlink fault", str(path))
+        return unlink(path, *args, **kwargs)
+
+    def failing(call):
+        def fault(path, *args, **kwargs):           # the first training's reports cannot be moved or removed
+            if Path(path).name == "diagnostics_outputs" and checked.steps().count("5 clone") == 1:
+                raise OSError(errno.EIO, "made-up clean-up fault", str(path))
+            return call(path, *args, **kwargs)
+        return fault
+
+    checked.watcher.run_step = step
+    before, fired = checked.live(), []
+    if fault == "one failed unlink":
+        monkeypatch.setattr(os, "unlink", failing_unlink)
+    elif fault == "setting aside fails":
+        monkeypatch.setattr(retrain_check.os, "replace", failing(replace))
+        monkeypatch.setattr(retrain_check.shutil, "rmtree", failing(retrain_check.shutil.rmtree))
+    launch = look(checked)
+    assert not Path("diagnostics_outputs/xgboost_diagnostics.json").exists()
+    assert fired or fault != "one failed unlink"        # the fault was met
+    if fault == "setting aside fails":
+        assert "the first training's reports could not be set aside" in launch["reason"], launch
+        assert "the live model stays" in launch["reason"] and checked.live() == before
+        assert checked.steps() == ["3 clone", "5 clone"] and not checked.clones()
+    else:
+        assert launch["outcome"] == "completed", launch
+
+
+def test_refit_live_record_changed_while_the_judged_reference_is_read(checked, monkeypatch):     # P3
+    from agents import retrain_check
+
+    refit_on(checked, monkeypatch)
+    assert look(checked)["outcome"] == "completed"
+    grow(checked, monkeypatch, hits=80, live_hits=80)
+    real, done = retrain_check._copy_checked, []
+
+    def copy_checked(source, target):
+        result = real(source, target)
+        if JUDGED_DIR in str(source) and source.name == "best_model.meta.json" and not done:
+            done.append(1)
+            record = json.loads(Path(RECORD).read_text())
+            record["by_hand"] = True
+            Path(RECORD).write_text(json.dumps(record))
+        return result
+
+    monkeypatch.setattr(retrain_check, "_copy_checked", copy_checked)
+    count = len(checked.steps())
+    launch = last_look(checked)
+    assert "the live model changed while it was read" in launch["reason"], launch
+    assert len(checked.steps()) == count            # no training spent
+
+
+@pytest.mark.parametrize("rollback", ["fails", "works"])
+def test_refit_first_deployment_that_fails_claims_no_old_model(checked, monkeypatch, rollback):
+    """s943a (Beta R1 Q4): an empty start, going live fails at pair.json's rename. No old model is claimed:
+    the words say that the promotion is unfinished and that no operational model is available."""
+    import errno
+
+    from agents import retrain_check
+
+    Path(RECORD).unlink()
+    Path(MODEL).unlink()
+    refit_on(checked, monkeypatch)
+    replace, unlink = retrain_check.os.replace, Path.unlink
+
+    def failing_replace(source, target, *args, **kwargs):
+        if Path(target).name == "pair.json" and "_retrain_" not in str(target):
+            raise OSError(errno.EIO, "made-up rename fault", str(target))
+        return replace(source, target, *args, **kwargs)
+
+    def failing_unlink(self, *args, **kwargs):
+        if str(self).endswith(f"{JUDGED_DIR}/{MODEL}") and "_retrain_" not in str(self):
+            raise OSError(errno.EIO, "made-up unlink fault", str(self))
+        return unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(retrain_check.os, "replace", failing_replace)
+    if rollback == "fails":
+        monkeypatch.setattr(Path, "unlink", failing_unlink)
+    launch = look(checked)
+    reason = str(launch.get("reason"))
+    assert "made-up rename fault" in reason, launch
+    assert "the old one, whole" not in reason and "predicts with it" not in reason and "live model stays" not in reason
+    assert not Path(RECORD).exists()
+    if rollback == "fails":
+        assert "no operational model is available" in reason, reason
+    else:
+        assert "no model goes live" in reason and not Path(JUDGED_DIR, MODEL).exists(), reason
+
+
+@pytest.mark.parametrize("refit", [False, True])
+@pytest.mark.parametrize("empty", [False, True])
+def test_refit_words_when_the_new_model_stands_whole(checked, monkeypatch, refit, empty):
+    """[s946a] Every new file is in place, then the last flush and the put-back fail: the new model stands whole, and
+    neither "refuses the live folder" nor "no operational model" nor "the old one" is true."""
+    import errno
+
+    from agents import retrain_check
+
+    if empty:
+        Path(RECORD).unlink()
+        Path(MODEL).unlink()
+    if refit:
+        refit_on(checked, monkeypatch)
+    replace, flush, unlink, done = retrain_check.os.replace, retrain_check.fsync_dir, Path.unlink, []
+
+    def failing_replace(source, target, *args, **kwargs):
+        live = "_retrain_" not in str(target)
+        if done and live and str(source).endswith(".before"):
+            raise OSError(errno.EIO, "made-up put-back fault", str(target))
+        result = replace(source, target, *args, **kwargs)
+        if live and str(source).endswith(".promote") and str(target).endswith(RECORD) and JUDGED_DIR not in str(target):
+            done.append(1)
+        return result
+
+    def failing_flush(path):
+        if done == [1]:
+            done.append(2)
+            raise OSError(errno.EIO, "made-up flush fault", str(path))
+        return flush(path)
+
+    def failing_unlink(self, *args, **kwargs):
+        if done and "_retrain_" not in str(self) and not self.name.startswith("."):
+            raise OSError(errno.EIO, "made-up put-back fault", str(self))
+        return unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(retrain_check.os, "replace", failing_replace)
+    monkeypatch.setattr(retrain_check, "fsync_dir", failing_flush)
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
+    reason = str(look(checked).get("reason"))
+    record = json.loads(Path(RECORD).read_text())
+    assert record["step5_identity"]["checkpoint_sha256"] == digest(Path(MODEL))
+    assert "The new model stands whole in the live folder" in reason, reason
+    assert "refuses" not in reason and "no operational model" not in reason and "the old one, whole" not in reason
+
+
+# ------------------------------------------------------------------ s958a (Beta R2 Q1, Q3, finding 2)
+MARKER_STATES = ["none", "real", "EIO", "directory", "dangling", "mode real alone", "mode replay alone", "replay"]
+
+
+def plant_marker(case, monkeypatch, state):
+    """The loop marker of the live folder in one of eight states. "real", "EIO" and "replay" hold a whole marker, and the
+    check of a workspace is a stand-in here; tests/test_model_pair_workspace_s958a.py asks the real one."""
+    import errno
+    import inspect
+
+    from agents import watcher_loop
+
+    path = Path(watcher_loop.MARKER_NAME)
+    if state == "directory":
+        path.mkdir()
+    elif state == "dangling":
+        path.symlink_to("nowhere.json")
+    elif state == "mode real alone":
+        path.write_text(json.dumps({"mode": "real"}))
+    elif state == "mode replay alone":
+        path.write_text(json.dumps({"mode": "replay"}))
+    elif state != "none":
+        path.write_text(json.dumps({"schema": "made-up", "mode": "replay" if state == "replay" else "real",
+                                    "workspace": str(case.workspace)}))
+    if state in ("real", "EIO", "replay"):
+        load = watcher_loop.load_workspace
+
+        def stand_in(root=None):
+            if Path(root or os.getcwd()).resolve() != Path(case.workspace).resolve():
+                return load(root)
+            return SimpleNamespace(marker=json.loads(path.read_text()), root=str(case.workspace),
+                                   stream_id="made-up", watch_pointer="none")
+        monkeypatch.setattr(watcher_loop, "load_workspace", stand_in)
+    asked, read, is_file = [], Path.read_bytes, Path.is_file
+
+    def reads(self):
+        if self.name == watcher_loop.MARKER_NAME:
+            asked.append([frame.function for frame in inspect.stack(0)])
+            if state == "EIO":
+                raise OSError(errno.EIO, "made-up marker read fault", str(self))
+        return read(self)
+
+    def looks(self):
+        if self.name == watcher_loop.MARKER_NAME:
+            asked.append([frame.function for frame in inspect.stack(0)])
+        return is_file(self)
+
+    monkeypatch.setattr(Path, "read_bytes", reads)
+    monkeypatch.setattr(Path, "is_file", looks)
+    return asked
+
+
+@pytest.mark.parametrize("state", MARKER_STATES)
+@pytest.mark.parametrize("on", [True, False])
+def test_refit_workspace_told_once(checked, monkeypatch, state, on):
+    """[Beta R2 Q1] With the setting on: no marker or a verified real one, the pair; a replay one, one model, as today;
+    a marker that is there and cannot be told, no training, the live model stays and the words say why. With it off:
+    one model as on main, and the marker is asked at this place by nothing but main's own practice question."""
+    from agents import watcher_loop
+
+    if on:
+        refit_on(checked, monkeypatch)
+    asked = plant_marker(checked, monkeypatch, state)
+    launch = look(checked)
+    if not on:
+        assert launch["outcome"] == "completed" and checked.steps() == FULL and set(launch["check"]) == KEYS_9691F25
+        here = [stack for stack in asked if "_dispatch_checked_request" in stack]
+        assert all("is_practice_workspace" in stack or "run" in stack for stack in here), here
+        return
+    if state in ("none", "real", "replay"):
+        assert launch["outcome"] == "completed", launch
+        assert checked.steps() == (FULL if state == "replay" else REFIT)
+        check, = [row for row in journal_rows() if row["event"] == "CHECK"]
+        path = checked.workspace / watcher_loop.MARKER_NAME
+        assert check["loop_marker"] == ("absent" if state == "none" else
+                                        {"path": str(path), "sha256": digest(path)})      # [Beta R2 finding 2]
+        return
+    reason = str(launch.get("reason"))
+    assert not checked.steps() and checked.live() == checked.old and not Path(JUDGED_DIR).exists()
+    assert "cannot be told for a workspace" in reason and "no training starts" in reason, reason
+    assert "the live model stays" in reason and launch["outcome"] == "prevented", launch
+    assert any("cannot be told for a workspace" in str(notice.get("detail")) for notice in approval_state()["notices"])
+
+
+def test_a_failed_look_at_a_replay_marker_starts_no_training(checked, monkeypatch):
+    """[Beta R3 Q1] One EIO on the look for a valid replay marker is not "no marker": no training, every file as before,
+    the error in the reason and in the notice. The next approval, with the marker readable, trains the one model."""
+    import errno
+    import os
+
+    from agents import watcher_loop
+
+    refit_on(checked, monkeypatch)
+    plant_marker(checked, monkeypatch, "replay")
+    kind, before, left = dispatch._workspace_kind, everything(checked), [1]
+
+    def once(real):
+        def look_at(path, *args, **kwargs):
+            if Path(path).name == watcher_loop.MARKER_NAME and left:
+                left.pop()
+                raise OSError(errno.EIO, "made-up lookup fault", str(path))
+            return real(path, *args, **kwargs)
+        return look_at
+
+    def told():
+        with monkeypatch.context() as fault:
+            fault.setattr(os, "lstat", once(os.lstat))
+            fault.setattr(Path, "lstat", once(Path.lstat))
+            return kind()
+    monkeypatch.setattr(dispatch, "_workspace_kind", told)
+    launch = look(checked)
+    reason = str(launch.get("reason"))
+    assert not left and not checked.steps() and everything(checked) == before and not Path(JUDGED_DIR).exists()
+    assert launch["outcome"] == "prevented" and "made-up lookup fault" in reason and "no training starts" in reason, launch
+    assert any("made-up lookup fault" in str(notice.get("detail")) for notice in approval_state()["notices"])
+    assert dispatch._workspace_kind()[0] == "single"
+
+
+@pytest.mark.parametrize("pair", [False, True])
+def test_a_read_fault_before_the_first_rename_is_no_refusal(checked, monkeypatch, pair):
+    """[s987a] The first sum behind PROMOTING cannot be read: nothing is renamed, the promotion stays open, and the words
+    say so. Before, it was told as RETRAIN_REFUSED, though the next look put the new model live."""
+    import errno
+
+    from agents import retrain_check
+
+    if pair:
+        refit_on(checked, monkeypatch)
+        assert look(checked)["outcome"] == "completed"
+        grow(checked, monkeypatch, hits=80, live_hits=80)
+    before, real, add, left = everything(checked), retrain_check._finish, retrain_check._sum, [1]
+
+    def finish(*args, **kwargs):
+        def once(path):
+            if left:
+                left.pop()
+                raise OSError(errno.EIO, "made-up read fault", str(path))
+            return add(path)
+        with monkeypatch.context() as fault:
+            fault.setattr(retrain_check, "_sum", once)
+            return real(*args, **kwargs)
+    with monkeypatch.context() as faults:
+        faults.setattr(retrain_check, "_finish", finish)
+        launch = last_look(checked)
+    reason = str(launch.get("reason"))
+    assert not left and {n: s for n, s in everything(checked).items() if not Path(n).name.startswith(".")} == before
+    assert "made-up read fault" in reason and "could not be verified" in reason, reason
+    assert "RETRAIN_REFUSED" not in reason and "the live model stays" not in reason, reason
+    assert [row["event"] for row in journal_rows()][-1] == "PROMOTING" and last_look(checked)["outcome"] == "completed"
+
+
+@pytest.mark.parametrize("pair", [False, True])
+@pytest.mark.parametrize("fault", ["a read behind the put back", "no file can be counted"])
+def test_read_faults_while_putting_back_are_told_as_they_are(checked, monkeypatch, pair, fault):
+    """[Beta R3 Q2] (1) The second rename fails, the one changed file is put back, then reading the next file fails once:
+    all old, and the words name the read error and no flush. (2) The flush behind the last rename fails and the first
+    file cannot be read again: all new, and the words say that the state could not be verified, not that the old model
+    stays. The next look finishes both."""
+    import errno
+
+    from agents import retrain_check
+
+    if pair:
+        refit_on(checked, monkeypatch)
+        assert look(checked)["outcome"] == "completed"
+        grow(checked, monkeypatch, hits=80, live_hits=80)
+    before, second = everything(checked), fault == "no file can be counted"
+    replace, flush, add, seen, targets = retrain_check.os.replace, retrain_check.fsync_dir, retrain_check._sum, [], []
+
+    def failing_replace(source, target, *args, **kwargs):
+        live = "_retrain_" not in str(target)
+        if live and str(source).endswith(".promote"):
+            targets.append(Path(target))
+            if len(targets) == 2 and not second:
+                raise OSError(errno.EIO, "made-up rename fault", str(target))
+        result = replace(source, target, *args, **kwargs)
+        if live and str(source).endswith(".before"):
+            seen.append("before")
+        return result
+
+    def failing_flush(path):
+        if second and targets and "flush" not in seen and not list(checked.workspace.rglob(".*.promote")):
+            seen.append("flush")
+            raise OSError(errno.EIO, "made-up flush fault", str(path))
+        return flush(path)
+
+    def failing_sum(path):
+        if seen[-1:] == ["before"] or ("flush" in seen and Path(path) == targets[0]):
+            seen.extend([] if second else ["read"])
+            raise OSError(errno.EIO, "made-up read fault", str(path))
+        return add(path)
+
+    with monkeypatch.context() as faults:
+        faults.setattr(retrain_check.os, "replace", failing_replace)
+        faults.setattr(retrain_check, "fsync_dir", failing_flush)
+        faults.setattr(retrain_check, "_sum", failing_sum)
+        launch = last_look(checked)
+    reason = str(launch.get("reason"))
+    now = {name: sha for name, sha in everything(checked).items() if not Path(name).name.startswith(".")}
+    assert "made-up read fault" in reason and "only the flush" not in reason and "RETRAIN_REFUSED" not in reason, reason
+    assert "the live model stays" not in reason and [row["event"] for row in journal_rows()][-1] == "PROMOTING", reason
+    if second:
+        assert now != before and "made-up flush fault" in reason and "could not be verified" in reason, reason
+        assert "as they were" not in reason and "live files are new" not in reason, reason
+    else:
+        assert now == before and f"All {9 if pair else 4} files of this promotion are as they were" in reason, reason
+    assert last_look(checked)["outcome"] == "completed"
+
+
+@pytest.mark.parametrize("pair", [False, True])
+def test_a_later_look_tells_its_own_diagnosis(checked, monkeypatch, pair):
+    """[Beta R4 Q2] The first look fails at a rename and at putting back, the next two at reading. The saved reason is
+    the last look's, the other words are told once, the first notice stays as it was, and the healthy look finishes."""
+    import errno
+
+    from agents import retrain_check
+
+    if pair:
+        refit_on(checked, monkeypatch)
+        assert look(checked)["outcome"] == "completed"
+        grow(checked, monkeypatch, hits=80, live_hits=80)
+    replace, seen = retrain_check.os.replace, []
+
+    def failing_replace(source, target, *args, **kwargs):
+        if "_retrain_" not in str(target) and str(source).endswith((".promote", ".before")):
+            seen.append(source)
+            if len(seen) > 1:
+                raise OSError(errno.EIO, "made-up rename fault", str(target))
+        return replace(source, target, *args, **kwargs)
+
+    def failing_sum(path):
+        raise OSError(errno.EIO, "made-up read fault", str(path))
+
+    def told():
+        return [row for row in approval_state()["notices"] if row["code"] == "RETRAIN_PROMOTION_UNFINISHED"]
+
+    with monkeypatch.context() as faults:
+        faults.setattr(retrain_check.os, "replace", failing_replace)
+        first = last_look(checked)["reason"]
+    one = told()
+    assert "made-up rename fault" in first and f"1 of {9 if pair else 4} live files are new" in first, first
+    assert len(one) == 1 and first == f"RETRAIN_PROMOTION_UNFINISHED: {one[0]['detail']}"
+    with monkeypatch.context() as faults:
+        faults.setattr(retrain_check, "_sum", failing_sum)
+        for _ in range(2):
+            reason = last_look(checked)["reason"]
+            assert "made-up read fault" in reason and "rename fault" not in reason, reason
+            assert "live files are new" not in reason and "could not be verified" in reason, reason
+            assert told()[0] == one[0] and len(told()) == 2
+            assert reason == f"RETRAIN_PROMOTION_UNFINISHED: {told()[1]['detail']}"
+    launch = last_look(checked)
+    assert launch["outcome"] == "completed" and "UNFINISHED" not in launch["reason"] and len(told()) == 2, launch
+
+
+def test_a_clone_that_stays_does_not_hide_a_failed_step6(checked, monkeypatch):
+    """[s991a G1] The model is live and its Step 6 failed; then the clone cannot be removed at two looks. The saved reason
+    goes on telling the failed Step 6, the clone's error is told once in a notice, and the third look removes the clone."""
+    import errno
+
+    from agents import retrain_check
+
+    real, remove, calls = checked.watcher.run_step, retrain_check._remove_clone, []
+
+    def step(number, params=None, *, _loop=None):
+        if number != 6:
+            return real(number, params, _loop=_loop)
+        key = _loop.intent(6, ["synthetic"])
+        _loop.started(key, 99999999)
+        _loop.ended(key, 1)
+        return {"success": False, "error": "made-up reason"}
+
+    def stays(*args):
+        calls.append(1)
+        if len(calls) < 4:
+            raise OSError(errno.EACCES, "made-up clone fault", "clone")
+        return remove(*args)
+
+    checked.watcher.run_step = step
+    monkeypatch.setattr(retrain_check, "_remove_clone", stays)
+    reasons = {look(checked)["reason"] for _ in range(4)}
+    told = [row["detail"] for row in approval_state()["notices"]]
+    assert len(reasons) == 1 and "the new model is live, but Step 6 failed" in min(reasons), reasons
+    assert len(told) == 2 and "Step 6 failed" in told[0] and "made-up clone fault" in told[1], told
+    assert len(calls) == 4 and not checked.clones()
+
+
+@pytest.mark.parametrize("pair", [False, True])
+def test_flush_fails_behind_the_last_file_put_back(checked, monkeypatch, pair):
+    """[Beta R2 Q3] The second rename into the live folder fails, the one changed file is put back, and the flush
+    behind it fails: every old file is there, and the words say so, nothing about Step 6 or the reference."""
+    import errno
+
+    from agents import retrain_check
+
+    if pair:
+        refit_on(checked, monkeypatch)
+        assert look(checked)["outcome"] == "completed"
+        grow(checked, monkeypatch, hits=80, live_hits=80)
+    before = everything(checked)
+    replace, flush, seen = retrain_check.os.replace, retrain_check.fsync_dir, []
+
+    def failing_replace(source, target, *args, **kwargs):
+        live = "_retrain_" not in str(target)
+        if live and str(source).endswith(".promote"):
+            seen.append("promote")
+            if seen.count("promote") == 2:
+                raise OSError(errno.EIO, "made-up rename fault", str(target))
+        result = replace(source, target, *args, **kwargs)
+        if live and str(source).endswith(".before"):
+            seen.append("before")
+        return result
+
+    def failing_flush(path):
+        if seen[-1:] == ["before"]:
+            seen.append("flush")
+            raise OSError(errno.EIO, "made-up flush fault", str(path))
+        return flush(path)
+
+    with monkeypatch.context() as faults:
+        faults.setattr(retrain_check.os, "replace", failing_replace)
+        faults.setattr(retrain_check, "fsync_dir", failing_flush)
+        launch = last_look(checked)
+    reason = str(launch.get("reason"))
+    assert seen[-2:] == ["before", "flush"] and {name: sha for name, sha in everything(checked).items()
+                                                 if not Path(name).name.startswith(".")} == before, seen
+    assert "made-up flush fault" in reason and f"All {9 if pair else 4} files of this promotion are as they were" \
+        in reason, reason
+    assert "refuses" not in reason and "not whole" not in reason and "stands whole" not in reason
+    assert last_look(checked)["outcome"] == "completed"        # the next look goes on as today
+
+
+@pytest.mark.parametrize("fault", ["first Step 6 check", "judged set aside", "second bundle", "second Step 6 check",
+                                   "pair.json", "COPIES", "newer live model"])
+def test_refit_failure_from_the_check_to_promoting(checked, monkeypatch, fault):
+    """[s958a] Every step from the passed check to PROMOTING fails once: nothing goes live, never one model in place
+    of the pair; the live model stays and no Step 6 runs."""
+    from agents import retrain_check
+
+    refit_on(checked, monkeypatch)
+    calls, replace, write_text = [], retrain_check.os.replace, Path.write_text
+
+    def once(name, real, when=lambda *args: True):
+        def failing(*args, **kwargs):
+            calls.extend([name] if when(*args) else [])
+            if when(*args) and calls.count(name) == (2 if name.startswith("second") else 1):
+                raise ValueError(f"made-up fault: {fault}")
+            return real(*args, **kwargs)
+        return failing
+
+    if fault.endswith("Step 6 check"):
+        monkeypatch.setattr(retrain_check.swap, "verify_step6_bundle", once(fault.split()[0] + " step6",
+                                                                            retrain_check.swap.verify_step6_bundle))
+    elif fault == "second bundle":
+        monkeypatch.setattr(retrain_check, "_bundle", once("second bundle", retrain_check._bundle))
+    elif fault == "judged set aside":
+        monkeypatch.setattr(retrain_check.os, "replace", lambda source, target, *a, **k: (_ for _ in ()).throw(
+            OSError(5, "made-up fault: judged set aside")) if f"/{JUDGED_DIR}/" in str(target) and "_retrain_" in
+            str(target) else replace(source, target, *a, **k))
+    elif fault == "pair.json":
+        monkeypatch.setattr(Path, "write_text", lambda self, *a, **k: (_ for _ in ()).throw(
+            OSError(5, "made-up fault: pair.json")) if self.name == "pair.json" else write_text(self, *a, **k))
+    elif fault == "COPIES":
+        monkeypatch.setattr(retrain_check, "append_jsonl", once("COPIES", retrain_check.append_jsonl,
+                                                                lambda path, row: row.get("event") == "COPIES"))
+    else:
+        live_record = checked.workspace / RECORD        # during a training the current folder is the clone
+        after(checked, 4, lambda: write(live_record, dict(json.loads(live_record.read_text()), by_hand=True)))
+    hand = digest(Path(RECORD))
+    launch = look(checked)
+    live = checked.live()
+    assert "6 live" not in checked.steps() and not checked.clones() and not leftovers(), launch
+    assert {name: live[name] for name in live if name != RECORD} == {
+        name: checked.old[name] for name in checked.old if name != RECORD}
+    assert (digest(Path(RECORD)) == hand) == (fault != "newer live model")      # a newer live model stays
+    assert not Path(JUDGED_DIR, "pair.json").exists() and launch["outcome"] != "completed"
+    assert ("another model went live" if fault == "newer live model" else "made-up fault") in str(launch.get("reason"))

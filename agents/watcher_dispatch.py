@@ -49,6 +49,7 @@ BINDING:
     Or from patch_watcher_dispatch.py for automated installation.
 """
 
+import hashlib
 import json
 import glob
 import logging
@@ -505,6 +506,26 @@ def _is_practice_request(request):
     return is_practice_workspace(Path.cwd(), request.get("evidence"))
 
 
+def _workspace_kind():
+    """[Beta R2 Q1] One read of the loop marker, its answer used to the end: ("pair", what was read) where none is
+    or load_workspace verifies a real one; ("single", ...) where it verifies a replay one; ("unknown", why) else."""
+    from agents.watcher_loop import MARKER_NAME, LoopRefusal, load_workspace
+
+    path = Path.cwd() / MARKER_NAME
+    try:
+        try:
+            path.lstat()
+        except FileNotFoundError: # [Beta R3 Q1] absent only when the name is truly missing; a failed look is "unknown"
+            return "pair", "absent"
+        data = path.read_bytes()
+        marker, seen = json.loads(data.decode("utf-8")), {"path": str(path), "sha256": hashlib.sha256(data).hexdigest()}
+        if load_workspace(Path.cwd()).marker != marker:     # the existing check of a workspace decides, replay too
+            raise ValueError("the marker changed while it was read")
+        return ("single" if marker.get("mode") == "replay" else "pair"), seen
+    except (LoopRefusal, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return "unknown", f"{path} cannot be told for a workspace: {type(exc).__name__}: {exc}"
+
+
 def _verify_request_histories(folder, frozen, built):
     from miner.dataset_authority import sha256_file
 
@@ -530,6 +551,8 @@ def _dispatch_checked_request(watcher, request, scope, run_id, build_context, ho
     try:
         frozen = _request_dataset(request, Path.cwd())
         practice = _is_practice_request(request)        # asked here: the training runs in a clone
+        workspace = _workspace_kind() if (hook.policies["retrain_swap"].get("refit_on_all_draws") is True
+                                           and request.get("provenance") == "accepted") else None
         check_range(step1_holdout_split_point(frozen.record_count), frozen.record_count,
                     purpose="step1_split", dataset_path=frozen.path, dataset_sha256=frozen.sha256)
         try:
@@ -538,6 +561,8 @@ def _dispatch_checked_request(watcher, request, scope, run_id, build_context, ho
             DA.freeze_run_dataset(frozen, run_label=run_id)
         except _retrain_refusals() as exc:
             raise RepairableRefusal(str(exc)) from exc
+        if workspace and workspace[0] == "unknown":      # never a single model in place of the pair
+            raise Refused(f"{workspace[1]}; with refit_on_all_draws on, no training starts")
         watcher.config.force_steps = set(RETRAIN_STEPS)
 
         def steps(numbers, params, verify):
@@ -545,6 +570,7 @@ def _dispatch_checked_request(watcher, request, scope, run_id, build_context, ho
                                             verify=verify, _approval_hook=hook)
 
         return retrain_check.run(watcher, hook, frozen, steps, manifest_defaults=defaults,
+                                 workspace=workspace,
                                  step_params=lambda folder: _request_step_params(
                                      watcher, frozen, folder, practice))
     except _retrain_refusals() as exc:

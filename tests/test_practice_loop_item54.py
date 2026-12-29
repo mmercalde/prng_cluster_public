@@ -2198,3 +2198,106 @@ def test_replaced_live_record_after_two_retrains_stops_nothing(tmp_path, monkeyp
         assert "does not stand in the live folder" in records[5]["reason"]
         seals = game.sealed()
         assert len(set(seals)) == 3 and set(seals[3:]) == {records[3]["sidecar"]["sha256"]}
+
+
+# ------------------------------------------------------------------ s943a: Beta X-M1-MODEL-PAIR R1, Q5 and Q2
+def test_refit_setting_in_practice_with_a_marker_read_error(tmp_path, monkeypatch):
+    """Q5, in Beta's own way: refit on, and every look at the practice marker made during the retrain fails
+    (EIO). Practice is known from what was approved: one training, no pair, the judged model itself plays."""
+    import errno
+
+    from agents import retrain_check, watcher_dispatch
+
+    real, armed = W.is_practice_workspace, []
+
+    def looked(root, evidence):
+        if not armed:
+            return real(root, evidence)
+        read = Path.read_bytes
+
+        def broken(self):
+            if self.name == W.MARKER_NAME:
+                raise OSError(errno.EIO, "made-up read fault", str(self))
+            return read(self)
+        with monkeypatch.context() as scope:
+            scope.setattr(Path, "read_bytes", broken)
+            return real(root, evidence)
+
+    def checked_request(*args, real_dispatch=watcher_dispatch._dispatch_checked_request, **kwargs):
+        armed.append(1)
+        try:
+            return real_dispatch(*args, **kwargs)
+        finally:
+            armed.clear()
+
+    with played(tmp_path, monkeypatch, 4) as game:
+        game.policy(retrain_swap={"refit_on_all_draws": True})
+        monkeypatch.setattr(W, "is_practice_workspace", looked)          # the dispatch's look
+        monkeypatch.setattr(retrain_check, "is_practice_workspace", looked, raising=False)    # R1's second look
+        monkeypatch.setattr(watcher_dispatch, "_dispatch_checked_request", checked_request)
+        assert game.run() == 0
+        game.once(4)
+        game.whole()
+        assert game.steps() == [(6, "live")] + FULL_RETRAIN + [(6, "live")] * 3     # one training, no refit
+        assert not (game.out / "judged_reference").exists()
+
+
+@pytest.mark.parametrize("winner", ["same family", "two families", "a model entry that is not the record's"])
+def test_loop_takes_the_operational_model_of_a_pair(tmp_path, monkeypatch, capsys, winner):
+    """Q2: a pair that reaches the loop (made here by hand; practice never makes one). The loop takes the
+    operational entries only, and the model whose digest its own record names; a difference stops with the reason."""
+    import inspect
+
+    from agents import retrain_check
+
+    real_run, popen = retrain_check.run, None
+
+    def run(watcher, hook, *args, **kwargs):            # as a request on real draws would be
+        hook.request = dict(hook.request, provenance="accepted")
+        if "practice" in inspect.signature(real_run).parameters:
+            kwargs["practice"] = False
+        if "workspace" in inspect.signature(real_run).parameters:     # s958a: the dispatch's one reading
+            kwargs["workspace"] = ("pair", "absent")
+        return real_run(watcher, hook, *args, **kwargs)
+
+    def start(cmd, *more, **options):
+        result = popen(cmd, *more, **options)
+        here = Path.cwd()
+        if ("meta_prediction_optimizer" in " ".join(map(str, cmd)) and "_retrain_" in here.name
+                and [step for step, where in game.steps()].count(5) == 2):         # the refit's Step 5
+            record = json.loads((here / LIVE_RECORD).read_text())
+            if winner != "same family":
+                os.replace(here / LIVE_MODEL, here / "models/reinforcement/best_model.txt")
+                record.update(model_type="lightgbm", checkpoint_path="models/reinforcement/best_model.txt")
+            (here / LIVE_RECORD).write_text(json.dumps(record))
+        return result
+
+    with played(tmp_path, monkeypatch, 4) as game:
+        game.policy(retrain_swap={"refit_on_all_draws": True})
+        monkeypatch.setattr(retrain_check, "run", run)
+        monkeypatch.setattr(retrain_check, "is_practice_workspace", lambda root, evidence: False, raising=False)
+        popen = game.runner.subprocess.Popen
+        monkeypatch.setattr(game.runner.subprocess, "Popen", start)
+        if winner == "a model entry that is not the record's":     # the old model of the other family, still live
+            owed = W.LoopRunner._promotion_to_copy
+
+            def offered(self, cdir, store):
+                found = owed(self, cdir, store)
+                if found:
+                    found = (found[0], [(LIVE_MODEL, game.runner.workspace.sha256_file(game.out / LIVE_MODEL))
+                                        if name.endswith("best_model.txt") else (name, want) for name, want in found[1]])
+                return found
+            monkeypatch.setattr(W.LoopRunner, "_promotion_to_copy", offered)
+        code = game.run()
+        said = capsys.readouterr()
+        assert (game.out / "judged_reference" / "pair.json").exists()
+        record = json.loads((game.out / LIVE_RECORD).read_bytes())
+        if winner == "a model entry that is not the record's":
+            assert code == 2 and "is not the model that its record names" in said.err, said.err
+            return
+        assert code == 0, said.err
+        ck = W.load_checkpoint(game.ws)
+        assert ck["model"]["sha256"] == record["step5_identity"]["checkpoint_sha256"]       # one identity
+        assert ck["model"]["sha256"] != game.runner.workspace.sha256_file(game.out / "judged_reference" / LIVE_MODEL)
+        assert Path(ck["model"]["path"]).name == Path(record["checkpoint_path"]).name
+        assert not list(Path(ck["model"]["path"]).parent.glob("best_model.cbm")) or winner == "same family"

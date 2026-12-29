@@ -66,7 +66,9 @@
     "k_worse": 100,
     "k_broken": 300,
     "broken_floor": 75,
-    "loss_margin": 10
+    "loss_margin": 10,
+    "_refit_note": "Item 26 (s924a): true keeps the judged model in judged_reference/ as the reference of the next check and trains a second time on all draws; Step 6 predicts with that refit. Real draws are held by retrain_histories.mode, trigger_approver.retrain and loop_real_mode, not by this setting; practice keeps one model.",
+    "refit_on_all_draws": true
   },
   "v1_approval_required": {
     "_description": "Actions requiring human approval in v1 (autonomous in future)",

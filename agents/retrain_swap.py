@@ -315,6 +315,8 @@ def settings_error(settings):
         value = settings.get(name)
         if type(value) is not int or not low <= value <= high:
             return f"{name} is {value!r}; it must be a whole number from {low} to {high}"
+    if type(settings.get("refit_on_all_draws", False)) is not bool:
+        return f"refit_on_all_draws is {settings['refit_on_all_draws']!r}; it must be true or false"
     if not settings["k_record"] < settings["k_worse"] < settings["k_broken"]:
         return (f"the pool sizes must rise from k_record over k_worse to k_broken, they are "
                 f"{settings['k_record']}, {settings['k_worse']} and {settings['k_broken']}")

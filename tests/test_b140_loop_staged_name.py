@@ -971,7 +971,8 @@ class TestEverySite(unittest.TestCase):
         # The three of a practice retrain are caught in _watcher_retrain, which says them once.
         self.assertEqual(sorted(x for x in others if x[1] not in RAISED_BY_NAME), sorted(
             [("load_checkpoint", "ValueError")] * CAUGHT_VALUE_ERRORS
-            + [(name, "ValueError") for name in ("_watcher_retrain", "_retrain_request", "_adopt_live_model")]
+            + [(name, "ValueError") for name in ("_watcher_retrain", "_retrain_request", "_adopt_live_model",
+                                                 "_adopt_live_model")]      # s943a: a model its record does not name
             + RECORD_REFUSED))
 
     def test_7_a_new_site_is_noticed(self):
