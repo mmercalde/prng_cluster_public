@@ -88,3 +88,4 @@ Written only by `scripts/beta_relay.py`. One row per `OBJECTION` that Beta label
 | X-M1-SEAL-ON | R2 | Q1 · Read errors and finality | 2026-12-29 05:30 PST | Moving a replay marker between lookup and open causes a permanent wrong refusal, and I found no normal writer that does this during grading. |
 | X-M1-SEAL-ON | R3 | Q2 · Source writes and false records | 2026-12-29 08:06 PST | A concurrent move away and back can publish two null hashes for intact settings, and I found no normal setup operation that moves the checkout this way. |
 | X-M1-STEP1-ROWS | R3 | Q3 · Does a skipped KeyError prove absence? | 2026-12-29 10:01 PST | A damaged direction redirected selection on the partition path, which requires the unused n_parallel > 1 configuration. |
+| X-M1-REGIME-RERUN | R4 | Q1 · Ownership | 2026-12-29 10:28 PST | I had to damage the earlier cleanup record as well as lose the current journal for a completed rerun to claim the later backups. |
