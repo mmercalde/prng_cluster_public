@@ -2260,6 +2260,35 @@ def _skip_delivery_study_check(study, deliver_on, trial_number):
             f"({SKIP_DELIVERY_STUDY_ATTR}={tag!r}); a baseline run may not add trials to it")
 
 
+SESSION_OPTIONS_STUDY_ATTR = "step1_session_index_range"
+
+
+def _session_options_conflict(study, offered, trial_number=None):
+    """[s956a] _session_options_study_check's rule, answering only (writes nothing): why the study may not
+    continue under `offered`, else None. trial_number None: every trial is earlier (study selection)."""
+    offered = list(offered) if offered else None
+    tag = (study.user_attrs or {}).get(SESSION_OPTIONS_STUDY_ATTR)
+    earlier = [t for t in study.trials if trial_number is None or t.number < int(trial_number)]
+    if tag == offered or (tag is None and not earlier):
+        return None
+    return (f"study {study.study_name!r} was searched with session_idx {tag or 'all'} offered "
+            f"({len(earlier)} earlier trial(s)), and this run's dataset offers {offered or 'all'}; a "
+            f"study is continued only under the session sets it was opened with")
+
+
+def _session_options_study_check(study, offered, trial_number):
+    """[s935a B2] session_idx indexes SearchBounds.session_options; the dataset decides which of
+    them are offered (`offered`: [first, last], None when all are). A study opened under one offer
+    is not continued under another: at the first trial, before its sieve, a fresh study is tagged
+    with a narrowed offer, and a study whose tag differs is refused. A study with all sets offered
+    carries no tag, so every study made before this resumes on a dataset that holds every set."""
+    why = _session_options_conflict(study, offered, trial_number)
+    if why:
+        raise Step1SearchPreflightError(why + ". Refused before the sieve")
+    if (study.user_attrs or {}).get(SESSION_OPTIONS_STUDY_ATTR) != offered:
+        study.set_user_attr(SESSION_OPTIONS_STUDY_ATTR, offered)
+
+
 SKIP_DELIVERY_ROOT_MARKER = os.path.join(".s172_accumulator", "skip_delivery_arm")
 
 
@@ -2428,6 +2457,8 @@ class Step1ChunkState:
             self.study_name = optuna_trial.study.study_name
             _skip_delivery_study_check(optuna_trial.study,
                                        getattr(self, "skip_delivery_on", False), n)
+            _session_options_study_check(optuna_trial.study,                    # [s935a B2]
+                                         getattr(self, "session_tag", None), n)
             # [WINDOW-ANCHOR BRIEF II] same arm separation for the anchor domain
             from utils.window_anchor_domain import anchor_domain_study_check
             anchor_domain_study_check(optuna_trial.study,
@@ -3293,6 +3324,7 @@ def add_window_optimizer_to_coordinator():
                         screen_config: str = None,                     # [SCREEN] hop 3 of 3
                         step1_sampler: str = 'optuna_bayesian',   # [STEP1 SAMPLER] hop 3 of 3
                         step1_sampler_seed: int = None,           # [STEP1 SAMPLER] hop 3 of 3
+                        session_index_range=None,    # [s935a B2] hop 3: the offered session sets
                         rule_a_cap: str = 'on'):     # [ITEM 6 LANE C] Step 0 switch b, hop 3 of 3
         # `resume_checkpoint` accepts an exact run ID or a checkpoint label.
         # Empty means no resume. It is resolved exclusively beneath
@@ -3386,6 +3418,12 @@ def add_window_optimizer_to_coordinator():
             warm_start_skip_min, warm_start_skip_max)
         _step1_skip_delivery_preflight(_s1_search_ctx, _s1_skip_delivery_on,
                                        resume_study=resume_study, study_name=study_name)
+        if _s1_pinned and session_index_range and not (                    # [s935a B2]
+                session_index_range[0] <= warm_start_session_idx <= session_index_range[1]):
+            raise Step1SearchPreflightError(
+                f"warm_start_session_idx={warm_start_session_idx} names a session set this run's "
+                f"dataset does not hold; it offers session_idx {list(session_index_range)}. "
+                f"No study was opened and no sieve was started")
         _step1_skip_delivery_root_arm(_s1_skip_delivery_on, create=True)
         # [WINDOW-ANCHOR BRIEF II] the setting's one validator and its fail-closed edges,
         # before any study is created or loaded and before any dispatch. Off: the only effect
@@ -3438,6 +3476,8 @@ def add_window_optimizer_to_coordinator():
         _s1_chunk = Step1ChunkState(_s1_search_ctx, prng_base, test_both_modes,
                                     seed_start, seed_count, max_iterations, None)
         _s1_chunk.skip_delivery_on = _s1_skip_delivery_on
+        # [s935a B2] the offered session sets are part of the study's identity (None: all of them)
+        _s1_chunk.session_tag = list(session_index_range) if session_index_range else None
         _s1_chunk.anchor_domain_tag = _s1_anchor_tag      # [WINDOW-ANCHOR BRIEF II]
         # [STEP1 CHEAP SCREEN] validated here, before any study or dispatch. Default: nothing
         # is set, and the scorer below is BidirectionalCountScorer() as before.
@@ -3524,7 +3564,6 @@ def add_window_optimizer_to_coordinator():
             # (v6 8.2) and raises here; with it off this returns None and does nothing.
             _u34_open_allocation(self, n_parallel)
             import multiprocessing as _mp
-            import glob as _mpglob
             import time as _mptime
 
             # [S140b-NP2] Build warm_start_params from DB
@@ -3691,6 +3730,8 @@ def add_window_optimizer_to_coordinator():
                             optuna_trial=optuna_trial,
                         )
 
+                    _local_bounds.session_index_range = (       # [s935a B2] the offered sets
+                        _s1_chunk.session_tag and tuple(_s1_chunk.session_tag))
                     _pstorage = _opt2.storages.RDBStorage(
                         url=storage_url,
                         engine_kwargs={"connect_args": {"timeout": 20}}
@@ -3707,8 +3748,8 @@ def add_window_optimizer_to_coordinator():
                         off = trial.suggest_int('offset',
                                                 _local_bounds.min_offset,
                                                 _local_bounds.max_offset)
-                        si  = trial.suggest_int('session_idx', 0,
-                                                len(_local_bounds.session_options) - 1)
+                        si  = trial.suggest_int('session_idx',      # [s935a B2]
+                                                *_local_bounds.session_indices())
                         skn = trial.suggest_int('skip_min',
                                                 _local_bounds.min_skip_min,
                                                 _local_bounds.max_skip_min)
@@ -3723,7 +3764,7 @@ def add_window_optimizer_to_coordinator():
                                                   _local_bounds.max_reverse_threshold)
                         cfg = WindowConfig(
                             window_size=ws, offset=off,
-                            sessions=_local_bounds.session_options[si],
+                            sessions=_local_bounds.offered_session(si),   # [s935a B2]
                             skip_min=skn, skip_max=skx,
                             forward_threshold=round(ft, 2),
                             reverse_threshold=round(rt, 2),
@@ -3773,8 +3814,9 @@ def add_window_optimizer_to_coordinator():
             # trial; automatic selection skips such studies. Reads only. Fix pass 4 (attack
             # s92x #3): a store that exists but cannot be read (locked, damaged) is never handed
             # to the workers as legacy: named, refused before any worker starts; automatic,
-            # skipped with one printed line (utils/step1_sampler.default_resume_pick).
-            from utils.step1_sampler import default_resume_pick as _s1s_mp_pick
+            # refused as well since 2026-12-29 (owner): utils/step1_sampler.default_resume_pick.
+            from utils.step1_sampler import (default_resume_pick as _s1s_mp_pick, driver_error as _s1s_mp_why,
+                                             Step1SamplerError as _s1s_mp_err)
             _s1s_mp_url = (lambda _n: "sqlite:////home/michael/distributed_prng_analysis/"
                                       f"optuna_studies/{_n}.db")
             if resume_study and study_name:
@@ -3785,8 +3827,16 @@ def add_window_optimizer_to_coordinator():
                 )
                 print(f"   [n_parallel] Workers RESUME study: {_mp_study_name}")
             elif resume_study:
+                try:
+                    _mp_names = os.listdir("optuna_studies")  # [Beta R3 Q1] read once: glob answers [] for a failed read
+                except FileNotFoundError:
+                    _mp_names = []
+                except OSError as _e:  # [s992a] said as with one worker
+                    raise _s1s_mp_err("automatic resume refused before any worker starts: the folder optuna_studies "
+                                      f"could not be read ({_s1s_mp_why(_e)}); no other study is taken or opened in "
+                                      "its place; nothing was written to a study") from _e
                 _mp_dbs = sorted(
-                    _mpglob.glob("optuna_studies/window_opt_*.db"),
+                    [f"optuna_studies/{_n}" for _n in _mp_names if _n.startswith("window_opt_") and _n.endswith(".db")],
                     key=os.path.getmtime, reverse=True
                 )
                 _s1s_mp_first = _s1s_mp_pick("", [
@@ -3842,6 +3892,8 @@ def add_window_optimizer_to_coordinator():
                     sampler=_setup_sampler,
                     load_if_exists=True,
                 )
+                _session_options_study_check(_setup_study, _s1_chunk.session_tag,   # [s935a B2]
+                                             len(_setup_study.trials))
                 if len(_setup_study.trials) == 0:
                     # [S140b-NP2] Dynamic warm-start with fallback
                     _ws_trial = dict(_warm_start_params) if _warm_start_params else {}
@@ -4192,6 +4244,7 @@ def add_window_optimizer_to_coordinator():
             # [SKIP-DELIVERY SWITCH] on: the bounds object checked at preflight is the one
             # the sampler uses; off: loaded exactly as before
             bounds = _s1_skip_bounds if _s1_skip_bounds is not None else SearchBounds.from_config()
+            bounds.session_index_range = _s1_chunk.session_tag and tuple(_s1_chunk.session_tag)  # [s935a B2]
             # [S172 D6.2 §4.4] The record's `trial_number` comes from THIS
             # counter (see `test_config` below), not from `trial.number`. It is
             # a process-local RECORD ORDINAL, 1-based, that restarts at 1 every
@@ -4216,11 +4269,21 @@ def add_window_optimizer_to_coordinator():
             # produced the off-by-one that rejected every normal resume. It is
             # never forwarded to the study body and never compared against
             # `trial.number`.
+            # [s935a B1] and above every row number of the generation this run merges into (the
+            # finalizer below takes the root's current generation): a run that adds to a cumulative
+            # generation, fresh, by --resume-study or by a checkpoint, never repeats a row number
+            from window_optimizer_bayesian import step1_generation_row_floor as _s1_gen_floor
+            _s1_generation_floor = _s1_gen_floor(Path.cwd())
             trial_counter = {'count': int(_d6_2_resume_record_ordinal_floor or 0)}
+            trial_counter['count'] = max(trial_counter['count'], _s1_generation_floor)
+            if _s1_generation_floor:
+                print(f"[s935a] the current generation's highest row number is "
+                      f"{_s1_generation_floor}; this run numbers its rows from "
+                      f"{trial_counter['count'] + 1}")
             if _d6_2_resume_record_ordinal_floor:
                 print(f"[S172-D6.2-CHECKPOINT] record trial ordinal begins "
                       f"above the recovered namespace: next trial_number = "
-                      f"{int(_d6_2_resume_record_ordinal_floor) + 1}")
+                      f"{trial_counter['count'] + 1}")
 
         def test_config(config,
                         ss=seed_start, sc=seed_count,

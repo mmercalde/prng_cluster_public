@@ -111,8 +111,9 @@ class Root:
         self.tmp, self.mp, self.studies, self.ordinals = tmp, mp, [], []
         self.lottery = str(tmp / "lottery.json")
         Path(self.lottery).write_text(json.dumps(
-            [{"draw": (100 + i * 37) % 1000, "date": f"2026-01-{i + 1:02d}", "session": "midday"}
-             for i in range(24)]))
+            # [s935a B2] both sessions, so that every session set A, B and C pin is offered
+            [{"draw": (100 + i * 37) % 1000, "date": f"2026-01-{i // 2 + 1:02d}",
+              "session": ("midday", "evening")[i % 2]} for i in range(24)]))
         self.out = tmp / "optimal_window_config.json"
         self.legacy_checkpoint = True
         # [B123 d4, s409a] False for a run in a REAL process that stays alive and holds its
@@ -345,11 +346,18 @@ def test_every_contributing_trial_is_listed_newest_first(root):
     for entry, params, number in zip(c["published_trials"], (B, C, A), (2, 1, 0)):
         describes(entry, params, trial_number=number, **thresholds(params))
     describes(c, B, counts=(24, 36, 12), this_run_contributed_survivors=True)
-    # the row ordinal restarted at 1 in run 2: only the generation tells trials 0 and 2 apart
-    assert [t["row_trial_number"] for t in c["published_trials"]] == [1, 2, 1]
+    # [s935a B1] run 2 numbers its rows above the generation it adds to (before: [1, 2, 1])
+    assert [t["row_trial_number"] for t in c["published_trials"]] == [3, 2, 1]
+
+
+def _numbering_before_s935a(root):
+    """[s935a B1] Row numbers as before s935a (from 1 in every run), as a generation published
+    before it holds them: the readers' defences against two trials under one row number."""
+    root.mp.setattr(wob, "step1_generation_row_floor", lambda *a, **k: 0)
 
 
 def test_same_settings_in_two_runs_stay_two_trials(root):
+    _numbering_before_s935a(root)      # [s947a NIT 2] both runs number from 1: two runs share row 1
     root.run([(A, 4)], seed_start=0)
     c = root.run([(A, 6)], resume=root.studies[0], seed_start=1000)
     assert [(t["trial_number"], t["seed_start"], t["rows_in_published_generation"])
@@ -373,6 +381,7 @@ def _rejoin(root, run_trial_numbers):
 
 def test_rows_join_the_trial_of_the_run_that_published_them(root):
     """Same settings, seed range, row ordinal and survivor counts in two runs of one study."""
+    _numbering_before_s935a(root)
     root.run([(A, 4)])
     c = root.run([(A, 4)], resume=root.studies[0])
     assert root.ordinals == [1, 1]
@@ -389,6 +398,7 @@ def test_rows_join_the_trial_of_the_run_that_published_them(root):
 def test_checkpointed_rows_are_not_joined_by_seed_range(root):
     """s285a: both runs' records name the same checkpoint id and row number (one process). The seed
     range no longer picks one of them: the record that describes other rows is a doubt."""
+    _numbering_before_s935a(root)
     root.run([(A, 4)], seed_start=0)
     root.run([(A, 6)], resume=root.studies[0], seed_start=1000)
     entry = _rejoin(root, [])

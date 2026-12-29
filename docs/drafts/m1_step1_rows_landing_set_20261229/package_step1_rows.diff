@@ -1,0 +1,1956 @@
+diff --git a/tests/test_discovery_boundary.py b/tests/test_discovery_boundary.py
+index 515c75b..5c2b7fe 100644
+--- a/tests/test_discovery_boundary.py
++++ b/tests/test_discovery_boundary.py
+@@ -2098,7 +2098,15 @@ def _nonscreen_live(rel):
+ # line offsets. Pin offsets exclude s95f, item 7 U4 and B161 (registered by text above), and
+ # include earlier registrations.
+ # Landed offsets come from the exact parent-to-commit diff with zero lines of context.
+-_D4_THIS_COMMIT = "B166-d4-this-commit"   # [s550a] see _register_nonscreen_hunks
++_ROWS_THIS_COMMIT = "step1-rows-this-commit"  # see _register_nonscreen_hunks
++_ROWS_LINES_SHA256 = {  # the added lines of the listed ranges, in order
++    "window_optimizer.py":
++        "9f6cb0432f3424d6650806f5686d6b69a33e1c7e41ca7553caee346ab0d9ec89",
++    "window_optimizer_bayesian.py":
++        "af8233e11b4b85e62b3de03ff136466302f2d6eebb78e04fb60800fe152869ee",
++    "window_optimizer_integration_final.py":
++        "e28de5110c33a78aeeab17c43345bc05872ec86dcf43af570b7155023e0786a0",
++}
+ _NONSCREEN_HUNKS = {
+     "window_optimizer.py": (
+         # Land 8 70dedf8, B106/B107 and Run 3 option (i).
+@@ -2133,8 +2141,8 @@ _NONSCREEN_HUNKS = {
+             (2087, 5, 2100, 7),
+         )),
+         # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
+-        # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
+-        (_D4_THIS_COMMIT, (
++        # existed; it landed as aafa0c0.
++        ("aafa0c09e7b9eacc56762ff55225ef9f1540bbb7", (
+             (1180, 0, 1185, 2),
+             (1381, 0, 1396, 2),
+             (1416, 0, 1433, 2),
+@@ -2142,6 +2150,14 @@ _NONSCREEN_HUNKS = {
+             (1482, 0, 1503, 2),
+             (1490, 1, 1513, 4),
+         )),
++        # Step 1's rows (corrections B1 and B2), landed with this registration.
++        (_ROWS_THIS_COMMIT, (
++            (165, 1, 166, 32),
++            (264, 1, 296, 2),
++            (1012, 0, 1050, 4),
++            (1178, 0, 1220, 2),
++            (1371, 1, 1415, 1),
++        )),
+     ),
+     "window_optimizer_bayesian.py": (
+         # B39 75b4e8c, remove the S149 per-trial alias writes.
+@@ -2200,7 +2216,7 @@ _NONSCREEN_HUNKS = {
+             (2419, 0, 2471, 10),
+         )),
+         # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
+-        # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
++        # existed; it landed as aafa0c0.
+         # [s557a, s552b GAP-3; owner 2026-12-22 3:24 PM item 1] one hunk added, (1254, 0, 1284, 4):
+         # the guard before the settings-pair loop in write_published_trials_record; the landed
+         # starts after it move by 4. Recomputed against the pin and checked by replay.
+@@ -2220,6 +2236,30 @@ _NONSCREEN_HUNKS = {
+             (2366, 0, 2449, 1),
+             (2530, 0, 2614, 1),
+         )),
++        # Step 1's rows (corrections B1 and B2), landed with this registration.
++        (_ROWS_THIS_COMMIT, (
++            (635, 2, 635, 2),
++            (652, 2, 652, 2),
++            (715, 0, 715, 24),
++            (2052, 3, 2077, 1),
++            (2061, 4, 2084, 2),
++            (2105, 1, 2126, 1),
++            (2225, 1, 2246, 0),
++            (2244, 1, 2264, 8),
++            (2250, 0, 2277, 6),
++            (2251, 1, 2284, 1),
++            (2259, 1, 2292, 3),
++            (2262, 0, 2297, 2),
++            (2270, 0, 2307, 1),
++            (2297, 0, 2335, 2),
++            (2315, 0, 2373, 3),
++            (2332, 0, 2393, 3),
++            (2348, 1, 2412, 1),
++            (2350, 1, 2414, 3),
++            (2352, 0, 2418, 2),
++            (2808, 2, 2885, 1),
++            (2878, 1, 2954, 2),
++        )),
+     ),
+     "window_optimizer_integration_final.py": (
+         # Land 8 70dedf8, B106/B107 and Run 3 option (i).
+@@ -2301,8 +2341,8 @@ _NONSCREEN_HUNKS = {
+             (4140, 0, 4378, 4),
+         )),
+         # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
+-        # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
+-        (_D4_THIS_COMMIT, (
++        # existed; it landed as aafa0c0.
++        ("aafa0c09e7b9eacc56762ff55225ef9f1540bbb7", (
+             (807, 0, 807, 11),
+             (852, 0, 863, 8),
+             (940, 0, 959, 10),
+@@ -2325,24 +2365,43 @@ _NONSCREEN_HUNKS = {
+             (4698, 0, 4840, 2),
+             (4726, 0, 4870, 5),
+         )),
++        # Step 1's rows (corrections B1 and B2), landed with this registration.
++        (_ROWS_THIS_COMMIT, (
++            (2262, 0, 2262, 29),
++            (2430, 0, 2459, 2),
++            (3295, 0, 3326, 1),
++            (3388, 0, 3420, 6),
++            (3440, 0, 3478, 2),
++            (3526, 1, 3566, 0),
++            (3693, 0, 3732, 2),
++            (3709, 2, 3750, 2),
++            (3725, 1, 3766, 1),
++            (3775, 2, 3816, 3),
++            (3787, 0, 3829, 8),
++            (3788, 1, 3838, 1),
++            (3844, 0, 3894, 2),
++            (4194, 0, 4246, 1),
++            (4218, 0, 4271, 5),
++            (4219, 0, 4277, 5),
++            (4222, 1, 4285, 1),
++        )),
+     ),
+ }
+ 
+ 
+-# [s550a, row B166 d4; owner 2026-12-22 1:20 PM item 2] d4's hunks are registered in the same
+-# landing as d4 itself, so the landed commit cannot be named in the file (a commit cannot carry its
+-# own sha). _D4_THIS_COMMIT stands for "this commit": its landed lines are read from the working
+-# tree, which at that commit is the committed file. NOTE FOR THE LEAD: after d4 lands, replace
+-# _D4_THIS_COMMIT in the three d4 entries with the landed sha (the offsets stay as they are), and
+-# then this branch and the name can go; until then a later edit inside one of d4's listed ranges
+-# would be replayed from the live file, while any shift of lines still reds the exact comparison.
++# [step 1's rows, 2026-12-29] Their hunks land in the same commit as this registration, so that commit
++# cannot be named here (a commit cannot carry its own sha). _ROWS_THIS_COMMIT stands for it: the listed
++# ranges are read from the working tree and must hold exactly the lines whose sha256 stands above. After
++# the landing the landed sha can take its place, as it did for B166 d4; the offsets stay as they are.
+ def _register_nonscreen_hunks(src, rel, commit, hunks):
+     """Replay only the listed landed hunks on the comparison base."""
+-    if commit == _D4_THIS_COMMIT:
++    if commit == _ROWS_THIS_COMMIT:
+         with open(os.path.join(ROOT, rel), "rb") as fh:
+             landed = fh.read()
+-        if rel == "window_optimizer.py":     # [l161a] its offsets are those of the file before items 43 and 35
+-            landed = _strip_item43(landed.decode()).encode()
++        rows = landed.decode().splitlines(keepends=True)
++        added = "".join("".join(rows[at:at + n]) for _, _, at, n in hunks)
++        check(hashlib.sha256(added.encode()).hexdigest() == _ROWS_LINES_SHA256[rel], "NS-text",
++              f"{rel}: the registered lines of Step 1's rows are not the ones that landed")
+     else:
+         landed = subprocess.check_output(["git", "-C", ROOT, "show", f"{commit}:{rel}"])
+     landed_lines = landed.decode().splitlines(keepends=True)
+diff --git a/tests/test_s935a_row_number_sessions.py b/tests/test_s935a_row_number_sessions.py
+new file mode 100644
+index 0000000..b32fbc7
+--- /dev/null
++++ b/tests/test_s935a_row_number_sessions.py
+@@ -0,0 +1,269 @@
++"""s935a: one row number in a cumulative generation (B1), and session sets from the dataset (B2).
++
++B1: Step 1 numbers its rows above the highest row number of the generation it merges into, so
++two or three launches chained into one study and one cumulative generation never share a number,
++whatever started each launch (fresh, --resume-study, a checkpoint resume).
++B2: the sampler is offered only the session sets whose sessions the dataset holds; session_idx
++keeps its meaning (the list of sets is unchanged), and the offered range is part of the study's
++identity.
++
++Stand-ins only: the sieve is the B123 harness stub (tests/test_step1_b123_published_trial_config.py),
++the alignment world is the s909a one (tests/test_sequence_alignment_s909a.py), every file lives in
++pytest's tmp_path. No GPU, rig, network, real dataset, pointer or database. Nothing here measures
++hit rate.
++"""
++import json
++import os
++import sys
++from pathlib import Path
++
++import numpy as np
++import pytest
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import test_step1_b123_published_trial_config as base   # noqa: E402
++import test_sequence_alignment_s909a as al              # noqa: E402
++
++wo, wob, wif, rf, da = base.wo, base.wob, base.wif, base.rf, base.da
++TODAY = [["midday", "evening"], ["midday"], ["evening"]]
++MIDDAY, BOTH, EVENING = 1, 0, 2
++
++
++def _lottery(sessions):
++    return [{"draw": (100 + i * 37) % 1000, "date": f"2026-01-{i // 2 + 1:02d}",
++             "session": sessions[i % len(sessions)]} for i in range(24)]
++
++
++def _use(r, sessions):
++    """Write the made-up dataset with these sessions and freeze it, as a run's start does."""
++    Path(r.lottery).write_text(json.dumps(_lottery(sessions)))
++    da.clear_frozen_dataset()
++    da.freeze_for_run(r.lottery, run_label="s935a", allow_unpublished_alias=True)
++
++
++@pytest.fixture
++def one(base_root):
++    _use(base_root, ("midday",))
++    return base_root
++
++
++@pytest.fixture
++def base_root(tmp_path, monkeypatch):
++    """The B123 harness root (base.root), written out: one run root in tmp_path."""
++    (tmp_path / "optuna_studies").mkdir()
++    monkeypatch.chdir(tmp_path)
++    monkeypatch.setenv("PRNG_CHECKPOINT_ROOT", str(tmp_path / "ckpt"))
++    monkeypatch.setattr(wob, "_OPTUNA_STORAGE_BASE", str(tmp_path))
++    monkeypatch.setattr(wif, "_repository_state", lambda *a, **k: ("0" * 40, True))
++    base.optuna.logging.set_verbosity(base.optuna.logging.ERROR)
++    r = base.Root(tmp_path, monkeypatch)
++    _use(r, ("midday", "evening"))
++    yield r
++    da.clear_frozen_dataset()
++
++
++def _p(cfg, idx=MIDDAY):
++    return dict(cfg, session_idx=idx)
++
++
++def _generation_numbers(r):
++    with np.load(r.current / rf.BINARY_NPZ_NAME) as z:
++        pairs = set(zip(z["trial_number"].tolist(), z["window_size"].tolist(), z["offset"].tolist()))
++    return sorted(pairs)
++
++
++# ================================================================ B1
++def test_single_trial_numbers_from_one_as_before(one):
++    """Control (cannot be red before: with no generation the floor is 0, as before)."""
++    one.run([(_p(base.A), 4)])
++    assert one.ordinals == [1]
++    assert {n for n, _w, _o in _generation_numbers(one)} == {1}
++
++
++def _chain(r):
++    """Three launches into one study and one cumulative generation: fresh, --resume-study,
++    --resume-study with two trials."""
++    r.run([(_p(base.A), 4)])
++    s = r.studies[0]
++    r.run([(_p(base.B), 4)], resume=s)
++    r.run([(_p(base.C), 4), (_p(dict(base.A, window_size=14)), 4)], resume=s)
++    return s
++
++
++def test_two_and_three_chained_launches_get_different_numbers(one):
++    _chain(one)
++    assert one.ordinals == [1, 2, 3, 4]                     # before s935a: [1, 1, 1, 2]
++    numbers = [n for n, _w, _o in _generation_numbers(one)]
++    assert sorted(numbers) == [1, 2, 3, 4]                  # one window per row number
++    listed = one.cfg()["published_trials"]
++    assert sorted(t["row_trial_number"] for t in listed) == [1, 2, 3, 4]
++    assert {tuple(t["sessions"]) for t in listed} == {("midday",)}   # B2: its own session only
++
++
++def test_chained_numbers_pass_step3_attach_and_records_of(one, tmp_path, monkeypatch):
++    """The numbers the chained launches really got, put on the four windows of the s909a world
++    (one session, alignment on): Step 3's attach and records_of take them. Before s935a the
++    launches give 1, 1, 1, 2 and records_of refuses three windows under trial 1."""
++    _chain(one)
++    numbers = dict(zip((1, 2, 3, 4), one.ordinals))
++    sub = tmp_path / "align"
++    sub.mkdir()
++    w = al.open_world(sub, monkeypatch)
++    for row in w.rows:
++        row["trial_number"] = numbers[row["trial_number"]]
++    cfg_path = w.ws / "optimal_window_config.json"
++    cfg = json.loads(cfg_path.read_text())
++    for t in cfg["published_trials"]:
++        t["row_trial_number"] = numbers[t["row_trial_number"]]
++    cfg_path.write_text(json.dumps(cfg))
++    rows = al.attach(w)
++    from utils.sequence_alignment import records_of
++    assert len(records_of(rows)) == len(w.rows)
++
++
++def test_collided_numbers_are_still_refused_by_records_of(tmp_path, monkeypatch):
++    """The reader's own refusal stays where the rows cannot tell their trials apart. [s947a] A trial is
++    its row number AND window (GROUP_KEYS, the published record): rows that carry their windows are
++    four trials under one number; rows without window fields under one number are refused."""
++    w = al.open_world(tmp_path, monkeypatch)
++    rows = al.attach(w)
++    from utils.sequence_alignment import records_of
++    for row in rows:
++        row["trial_number"] = 1
++    assert len(records_of(rows)) == len(rows)
++    for row in rows:
++        del row["window_size"], row["offset"]
++    with pytest.raises(ValueError, match="another window"):
++        records_of(rows)
++
++
++def test_checkpoint_resume_continues_above_checkpoint_and_generation(one):
++    """A published run (row 1), a crashed run of the same study (checkpoint only), then its
++    checkpoint resume: the crashed run numbers above the generation, the resume above both."""
++    one.run([(_p(base.A), 4)])
++    s = one.studies[0]
++    base._checkpoint_only(one, [(_p(base.B), 3)], run_id="ck", resume=s)
++    one.run([(_p(base.C), 2)], resume=s, resume_checkpoint="ck")
++    assert one.ordinals == [1, 2, 3]                        # before s935a: [1, 1, 2]
++    assert sorted(n for n, _w, _o in _generation_numbers(one)) == [1, 2, 3]
++
++
++def test_checkpoint_resume_without_generation_as_before(one):
++    """Control: no published generation, the D6.2 floor alone, as before."""
++    base._checkpoint_only(one, [(_p(base.A), 3)], run_id="ck")
++    one.run([(_p(base.B), 2)], resume=one.studies[0], resume_checkpoint="ck")
++    assert one.ordinals == [1, 2]
++
++
++def test_unreadable_generation_stops_before_the_first_trial(one):
++    one.run([(_p(base.A), 4)])
++    (one.current / rf.BINARY_NPZ_NAME).write_bytes(b"damaged")
++    with pytest.raises(rf.PriorGenerationError, match="stops before its first trial"):
++        one.run([(_p(base.B), 4)], resume=one.studies[0])
++    assert one.ordinals == [1]                              # no trial of the second launch ran
++
++
++def test_a_failed_look_at_the_pointer_is_not_no_generation(one, monkeypatch):
++    """One EIO on the look for the current generation: stopped before the first trial, never numbered from 1 again."""
++    one.run([(_p(base.A), 4)])
++    real, left = os.lstat, [1]
++
++    def lstat(path, *a, **k):
++        if os.path.basename(str(path)) == rf.CURRENT_POINTER_NAME and left:
++            left.pop()
++            raise OSError(5, "Input/output error (made up)", str(path))
++        return real(path, *a, **k)
++    floor = wob.step1_generation_row_floor
++
++    def looked(*a, **k):
++        with monkeypatch.context() as m:
++            m.setattr(os, "lstat", lstat)
++            return floor(*a, **k)
++    with monkeypatch.context() as m:
++        m.setattr(wob, "step1_generation_row_floor", looked)
++        with pytest.raises(rf.PriorGenerationError, match="stops before its first trial"):
++            one.run([(_p(base.B), 4)], resume=one.studies[0])
++    assert not left and one.ordinals == [1]
++    one.run([(_p(base.B), 4)], resume=one.studies[0])
++    assert one.ordinals == [1, 2]
++
++
++# ================================================================ B2
++def test_two_session_dataset_offers_todays_sets_in_todays_order():
++    b = wo.SearchBounds()
++    assert b.offer_sessions_held(_lottery(("midday", "evening"))) is None
++    assert b.session_options == TODAY and b.session_indices() == (0, 2)
++    assert [b.offered_session(i) for i in range(3)] == TODAY
++
++
++@pytest.mark.parametrize("held,idx", [(("midday",), MIDDAY), (("evening",), EVENING)])
++def test_one_session_dataset_offers_only_its_own(held, idx):
++    b = wo.SearchBounds()
++    assert b.offer_sessions_held(_lottery(held)) == (idx, idx)
++    assert b.session_options == TODAY                       # session_idx keeps its meaning
++    assert b.offered_session(idx) == [held[0]]
++    for other in {0, 1, 2} - {idx}:
++        with pytest.raises(ValueError, match="is not offered"):
++            b.offered_session(other)
++
++
++def test_dataset_without_any_offered_set_is_refused():
++    with pytest.raises(ValueError, match="No study was opened"):
++        wo.SearchBounds().offer_sessions_held(_lottery(("morning",)))
++
++
++def test_rows_without_sessions_keep_every_set():
++    b = wo.SearchBounds()
++    assert b.offer_sessions_held([1, 2, 3]) is None and b.session_indices() == (0, 2)
++
++
++def _study(r, name):
++    return base.optuna.load_study(study_name=name,
++                                  storage=f"sqlite:///{r.tmp}/optuna_studies/{name}.db")
++
++
++def test_one_session_run_samples_only_its_own_set(one):
++    """Sampled, not pinned: every trial draws session_idx from the offered range."""
++    one.run([({k: v for k, v in base.A.items() if k != "session_idx"}, 2)] * 5)
++    study = _study(one, one.studies[0])
++    assert [t.params["session_idx"] for t in study.trials] == [MIDDAY] * 5
++    assert study.user_attrs[wif.SESSION_OPTIONS_STUDY_ATTR] == [MIDDAY, MIDDAY]
++
++
++def test_one_session_pin_of_another_set_is_refused_before_any_study(one):
++    pin = dict(warm_start_window=12, warm_start_offset=34, warm_start_skip_min=0,
++               warm_start_skip_max=16, warm_start_fwd_thresh=0.5, warm_start_rev_thresh=0.55,
++               warm_start_session_idx=BOTH)
++    with pytest.raises(wif.Step1SearchPreflightError, match="does not hold"):
++        one.run([(_p(base.A, BOTH), 4)], **pin)
++    assert one.studies == [] and not list((one.tmp / "optuna_studies").glob("*.db"))
++
++
++def test_study_resumed_under_another_offer_is_refused(one):
++    one.run([(_p(base.A), 4)])
++    s = one.studies[0]
++    _use(one, ("midday", "evening"))
++    with pytest.raises(wif.Step1SearchPreflightError, match="only under the session sets it was"):
++        one.run([(_p(base.B, BOTH), 4)], resume=s)
++
++
++def test_study_made_before_this_package_resumes_on_a_two_session_dataset(base_root):
++    """A two-session run writes no tag, exactly like a study made before s935a; it resumes."""
++    r = base_root
++    _use(r, ("midday", "evening"))
++    r.run([(_p(base.A, BOTH), 4)])
++    s = r.studies[0]
++    study = _study(r, s)
++    assert wif.SESSION_OPTIONS_STUDY_ATTR not in study.user_attrs
++    r.run([(_p(base.B, EVENING), 4)], resume=s)
++    assert r.ordinals == [1, 2]
++
++
++def test_two_session_study_is_not_continued_on_a_one_session_dataset(base_root):
++    r = base_root
++    _use(r, ("midday", "evening"))
++    r.run([(_p(base.A, BOTH), 4)])
++    s = r.studies[0]
++    _use(r, ("midday",))
++    with pytest.raises(wif.Step1SearchPreflightError, match="only under the session sets it was"):
++        r.run([(_p(base.B), 4)], resume=s)
+diff --git a/tests/test_s947a_row_identity.py b/tests/test_s947a_row_identity.py
+new file mode 100644
+index 0000000..c5cc6bc
+--- /dev/null
++++ b/tests/test_s947a_row_identity.py
+@@ -0,0 +1,331 @@
++"""s947a: the fix round on s935a (B1 row numbers, B2 session sets), after the attack s940a.
++
++Point 1 (GAP 1): a trial is its row number AND its window in Step 3, as GROUP_KEYS and the published
++record name it; the row number alone is a per-process ordinal. Roads that put two windows under one
++row number (a crashed run's checkpoint resumed after another run published, two runs at once, a
++checkpoint numbered before s935a, the old 1, 1, 1, 2) pass Step 3's attach and records_of, and what
++Steps 5 and 6 ask of the rows (places_for, votes_at), with the same places as with numbers 1 to 4.
++Two published trials under one number and window with other settings are told apart by the
++survivor's provenance (skip range, skip mode, the run's seed range), or refused by name.
++Point 2 (GAP 2): the partition worker's offered range and the GP decode clip.
++Point 3 (NIT 1): a session that is not a text.
++
++Stand-ins only: the sieve is the B123 harness stub, the alignment world is the s909a one, every
++file lives in pytest's tmp_path. No GPU, rig, network, real dataset, pointer or database. Nothing
++here measures hit rate.
++"""
++import ast
++import copy
++import json
++import sys
++import textwrap
++import types
++from pathlib import Path
++
++import numpy as np
++import pytest
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import test_s935a_row_number_sessions as s935a          # noqa: E402
++import test_sequence_alignment_s909a as al              # noqa: E402
++
++base, wo, wob, wif = s935a.base, s935a.wo, s935a.wob, s935a.wif
++one, base_root = s935a.one, s935a.base_root             # the fixtures
++_p, _generation_numbers = s935a._p, s935a._generation_numbers
++ROOT = Path(__file__).resolve().parents[1]
++
++
++# ================================================================ point 1: the roads
++def _crash_publish_resume(r):
++    """s940a's road: run 1 publishes; run 2 crashes (checkpoint only); run 3 publishes; run 2's
++    checkpoint is resumed."""
++    r.run([(_p(base.A), 4, {"first_seed": 0})], seed_count=5000)
++    s = r.studies[0]
++    base._checkpoint_only(r, [(_p(base.B), 3, {"first_seed": 1000})], run_id="ck", resume=s, seed_count=5000)
++    r.run([(_p(base.C), 2, {"first_seed": 2000})], resume=s, seed_count=5000)
++    r.run([(_p(dict(base.A, window_size=14)), 2, {"first_seed": 3000})], resume=s,
++          resume_checkpoint="ck", seed_count=5000)
++
++
++def _two_at_once(r):
++    """READY s935a limit 2: runs 2 and 3 start before either publishes, so both read floor 1."""
++    r.run([(_p(base.A), 4)])
++    s = r.studies[0]
++    r.run([(_p(base.B), 4)], resume=s)
++    with r.mp.context() as m:
++        m.setattr(wob, "step1_generation_row_floor", lambda *a, **k: 1)
++        r.run([(_p(base.C), 4)], resume=s)
++    r.run([(_p(dict(base.A, window_size=14)), 4)], resume=s)
++
++
++def _old_checkpoint(r):
++    """A checkpoint written before s935a (numbered from 1) into a root whose generation holds row 1,
++    resumed after it."""
++    r.run([(_p(base.A), 4, {"first_seed": 0})], seed_count=5000)
++    s = r.studies[0]
++    with r.mp.context() as m:
++        m.setattr(wob, "step1_generation_row_floor", lambda *a, **k: 0)
++        base._checkpoint_only(r, [(_p(base.B), 3, {"first_seed": 1000})], run_id="ck", resume=s,
++                              seed_count=5000)
++    r.run([(_p(base.C), 2, {"first_seed": 2000})], resume=s, resume_checkpoint="ck", seed_count=5000)
++    r.run([(_p(dict(base.A, window_size=14)), 2, {"first_seed": 3000})], resume=s, seed_count=5000)
++
++
++def _before_s935a(r):
++    """Rows numbered as before s935a: 1, 1, 1, 2."""
++    r.mp.setattr(wob, "step1_generation_row_floor", lambda *a, **k: 0)
++    s935a._chain(r)
++
++
++ROADS = {"crash, publish, checkpoint resume": (_crash_publish_resume, [1, 2, 2, 3]),
++         "two runs at once": (_two_at_once, [1, 2, 2, 3]),
++         "checkpoint numbered before s935a": (_old_checkpoint, [1, 1, 2, 3]),
++         "numbered 1, 1, 1, 2": (_before_s935a, [1, 1, 1, 2])}
++
++
++def _renumbered(w, numbers):
++    """The s909a world (four trials, windows at 5, 20, 34 and 20) with the row numbers a road gave."""
++    for row in w.rows:
++        row["trial_number"] = numbers[row["trial_number"] - 1]
++    path = w.ws / "optimal_window_config.json"
++    cfg = json.loads(path.read_text())
++    for t in cfg["published_trials"]:
++        t["row_trial_number"] = numbers[t["row_trial_number"] - 1]
++    path.write_text(json.dumps(cfg))
++
++
++def _readers(rows):
++    """What Steps 3, 5 and 6 take of the rows: the places by seed, places_for and the votes."""
++    from utils.sequence_alignment import places_for, records_of, votes_at
++    places = {r["seed"]: r["sequence_alignment"] for r in rows}
++    assert records_of(rows) == [places[r["seed"]] for r in rows]
++    assert places_for(rows, sessions=["midday"]) == records_of(rows)
++    return places, votes_at(rows, [al.SPLIT, al.SPLIT + 1, al.SPLIT + 7]).tolist()
++
++
++@pytest.mark.parametrize("road", list(ROADS))
++def test_roads_that_share_a_row_number_pass_step3_with_the_right_places(road, one, tmp_path, monkeypatch):
++    make, want = ROADS[road]
++    make(one)
++    assert one.ordinals == want                             # the road really gives these numbers
++    pairs = _generation_numbers(one)
++    numbers = [n for n, _w, _o in pairs]
++    assert len(set(numbers)) < len(numbers), pairs          # two windows under one row number
++    listed = one.cfg()["published_trials"]                  # the published record: one entry each
++    assert sorted((t["row_trial_number"], t["window_size"], t["offset"]) for t in listed) == pairs
++    right = tmp_path / "right"
++    right.mkdir()
++    w = al.open_world(right, monkeypatch)
++    expected = _readers(al.attach(w))                        # numbers 1 to 4
++    shared = tmp_path / "shared"
++    shared.mkdir()
++    w = al.open_world(shared, monkeypatch)
++    _renumbered(w, want)
++    assert _readers(al.attach(w)) == expected
++
++
++# ================================================================ point 1c: one number and window, two runs
++def _world_with(tmp_path, monkeypatch, *others, real=None):
++    """The s909a world with more published trials put FIRST (so a join that takes the first one is
++    wrong), and `real` fields added to the world's own trial 3 (variable, window 12 at 34)."""
++    w = al.open_world(tmp_path, monkeypatch)
++    path = w.ws / "optimal_window_config.json"
++    cfg = json.loads(path.read_text())
++    for t in cfg["published_trials"]:
++        t["run_id"] = "the-run"
++        if t["row_trial_number"] == 3:
++            t.update(real or {})
++    cfg["published_trials"][:0] = [dict({"row_trial_number": 3, "window_size": 12, "offset": 34,
++                                         "sessions": ["midday"], "reverse_threshold": al.THRESHOLD,
++                                         "run_id": "another-run"}, **o) for o in others]
++    path.write_text(json.dumps(cfg))
++    return w
++
++
++def _right_places(tmp_path, monkeypatch):
++    sub = tmp_path / "plain"
++    sub.mkdir()
++    return al.attach(al.open_world(sub, monkeypatch))
++
++
++SEED_3 = 555000111          # the world's trial-3 survivor
++
++
++def test_other_threshold_without_provenance_is_checked_under_each(tmp_path, monkeypatch):
++    """[s948a] The threshold only checks the sieve's reverse count; the place does not name it. Under 0.5 the
++    survivor's 2 reverse matches are not made again, under its own 0.0 they are: placed, the same place."""
++    w = _world_with(tmp_path, monkeypatch, {"reverse_threshold": 0.5})
++    assert al.attach(w) == _right_places(tmp_path, monkeypatch)
++    sub = tmp_path / "neither"
++    sub.mkdir()
++    w = _world_with(sub, monkeypatch, {"reverse_threshold": 0.5}, real={"reverse_threshold": 0.6})
++    with pytest.raises(ValueError, match="wrong window or wrong draws"):
++        al.attach(w)
++
++
++def test_other_sessions_without_provenance_is_refused_by_name(tmp_path, monkeypatch):
++    w = _world_with(tmp_path, monkeypatch, {"sessions": ["midday", "evening"]})
++    with pytest.raises(ValueError, match=r"fits 2 published trials of the runs .* with other sessions, and their"):
++        al.attach(w)
++
++
++@pytest.mark.parametrize("told_by", ["seed range", "skip range", "skip mode"])
++def test_other_settings_are_told_apart_by_provenance(told_by, tmp_path, monkeypatch):
++    """The other run's trial is listed first with another threshold AND other sessions; the
++    survivor's provenance rules it out, so its own trial's settings are used."""
++    other = {"reverse_threshold": 0.5, "sessions": ["midday", "evening"], "seed_start": 0, "seed_count": 2**32,
++             "skip_min": 0, "skip_max": 16, "rows_by_skip_mode": {"variable": 1}}
++    real = {"seed_start": 0, "seed_count": 2**32, "skip_min": 0, "skip_max": 16, "rows_by_skip_mode": {"variable": 1}}
++    other.update({"seed range": {"seed_start": SEED_3 + 1},
++                  "skip range": {"skip_max": 40},
++                  "skip mode": {"rows_by_skip_mode": {"constant": 3}}}[told_by])
++    rows = al.attach(_world_with(tmp_path, monkeypatch, other, real=real))
++    assert rows == _right_places(tmp_path, monkeypatch)
++
++
++def test_equal_settings_go_through(tmp_path, monkeypatch):
++    """Nothing to choose: both trials have every setting attach uses alike (constant trial 1 has
++    another reverse threshold too, which a constant walk does not use)."""
++    w = _world_with(tmp_path, monkeypatch, {}, {"row_trial_number": 1, "window_size": 12, "offset": 5,
++                                                "reverse_threshold": 0.9})
++    assert al.attach(w) == _right_places(tmp_path, monkeypatch)
++
++
++def test_one_survivor_held_by_both_runs_is_refused(tmp_path, monkeypatch):
++    """Both seed ranges hold the survivor and the sessions differ: a doubt, refused."""
++    rng = {"seed_start": 0, "seed_count": 2**32}
++    w = _world_with(tmp_path, monkeypatch, dict(rng, sessions=["midday", "evening"]), real=rng)
++    with pytest.raises(ValueError, match="fits 2 published trials"):
++        al.attach(w)
++
++
++def test_a_survivor_of_no_published_trial_is_refused(tmp_path, monkeypatch):
++    """1d: a trial (number and window) that the published record does not name: refused as before,
++    also when the record names another run's trial under that number and window."""
++    w = _world_with(tmp_path, monkeypatch, {"reverse_threshold": 0.5, "seed_start": 0, "seed_count": 10},
++                    real={"seed_start": 0, "seed_count": 10})
++    with pytest.raises(ValueError, match=r"trial 3 \(window 12 at 34\) searched the sessions not known"):
++        al.attach(w)
++
++
++# ================================================================ point 1d: what records_of still refuses
++@pytest.fixture(scope="module")
++def placed(tmp_path_factory):
++    import miner.dataset_authority as DA
++    draws, rows, refs = al.make_world()
++    ws, version = al.make_workspace(tmp_path_factory.mktemp("s947a"), draws)
++    with pytest.MonkeyPatch.context() as mp:
++        mp.setattr(DA, "resolve_pointer", lambda path, **kw: types.SimpleNamespace(path=str(version)))
++        return al.attach(types.SimpleNamespace(draws=draws, rows=rows, refs=refs, ws=ws))
++
++
++def _bare(rows):
++    for r in rows:
++        r.pop("window_size"), r.pop("offset")
++    return rows
++
++
++def test_rows_without_window_fields_under_one_number_and_two_windows_are_refused(placed):
++    from utils.sequence_alignment import records_of
++    rows = copy.deepcopy(placed)
++    for r in rows:
++        r["trial_number"] = 1
++    assert records_of(rows)                                  # with their windows: four trials
++    with pytest.raises(ValueError, match="of another window than the other survivors of trial 1"):
++        records_of(_bare(rows))
++
++
++def test_a_whole_trial_shifted_or_one_place_shifted_is_refused(placed):
++    from utils.sequence_alignment import records_of
++    for which in ([0, 1], [1]):                              # both rows of trial 1, then one of them
++        rows = copy.deepcopy(placed)
++        for i in which:
++            rows[i]["sequence_alignment"]["walk"]["window_first_row"] += 3
++        with pytest.raises(ValueError, match="of another window"):
++            records_of(rows)
++        with pytest.raises(ValueError, match="of another window"):
++            records_of(_bare(rows) if which == [1] else rows)
++
++
++# ================================================================ point 2: GAP 2
++def _partition_statements():
++    """From _partition_worker: the statements that set _local_bounds' attributes after `def _local_test`,
++    and `def _worker_obj`, as optimize_window's closure runs them."""
++    text = (ROOT / "window_optimizer_integration_final.py").read_text()
++    fn, = [n for n in ast.walk(ast.parse(text)) if isinstance(n, ast.FunctionDef) and n.name == "_partition_worker"]
++    for n in ast.walk(fn):
++        body = getattr(n, "body", None)
++        if isinstance(body, list) and any(isinstance(s, ast.FunctionDef) and s.name == "_worker_obj" for s in body):
++            lines = text.splitlines(keepends=True)
++            keep = [s for s in body if isinstance(s, ast.FunctionDef) and s.name == "_worker_obj"
++                    or isinstance(s, ast.Assign) and (ast.get_source_segment(text, s) or "").startswith("_local_bounds.")]
++            return "".join(textwrap.dedent("".join(lines[s.lineno - 1:s.end_lineno])) for s in keep)
++    raise AssertionError("_worker_obj not found in _partition_worker")
++
++
++@pytest.mark.parametrize("tag,want", [([1, 1], [["midday"]]), ([2, 2], [["evening"]]),
++                                      (None, [["midday", "evening"], ["midday"], ["evening"]])])
++def test_partition_worker_samples_only_the_offered_sets(tag, want):
++    import optuna
++    optuna.logging.set_verbosity(optuna.logging.ERROR)
++    seen = []
++
++    def stand_in(cfg, optuna_trial=None):
++        seen.append(list(cfg.sessions))
++        return wo.TestResult(config=cfg, forward_count=1, reverse_count=1, bidirectional_count=1, iteration=0)
++
++    ns = dict(wif.__dict__, _local_bounds=wo.SearchBounds(), _s1_chunk=types.SimpleNamespace(session_tag=tag),
++              _local_test=stand_in, _step1_run_id="r", prng_base_w="java_lcg", seed_start_w=0, seed_count_w=10,
++              partition_idx=1)
++    exec(compile(_partition_statements(), "<partition-worker>", "exec"), ns)
++    study = optuna.create_study(direction="maximize", sampler=optuna.samplers.RandomSampler(seed=3))
++    study.optimize(ns["_worker_obj"], n_trials=30)
++    assert sorted(map(list, {tuple(s) for s in seen})) == sorted(want)
++
++
++@pytest.mark.parametrize("offer,want", [((1, 1), ["midday"]), ((2, 2), ["evening"])])
++def test_gp_search_stays_inside_the_offer(offer, want):
++    pytest.importorskip("sklearn")
++    seen = []
++
++    class Scorer:
++        def score(self, r):
++            return float(r.bidirectional_count)
++
++    def objective(cfg):
++        seen.append(list(cfg.sessions))
++        return wo.TestResult(config=cfg, forward_count=1, reverse_count=1,
++                             bidirectional_count=(cfg.window_size * 7 + cfg.offset) % 11, iteration=len(seen))
++
++    bounds = wo.SearchBounds()
++    bounds.session_index_range = offer
++    wob.GaussianProcessBayesianSearch(n_initial_points=5, seed=11).search(objective, bounds, 25, Scorer())
++    assert len(seen) == 25 and all(s == want for s in seen), seen
++
++
++# ================================================================ point 3: NIT 1
++def test_a_session_that_is_not_a_text_is_left_out_of_the_offer():
++    rows = s935a._lottery(("midday",)) + [{"draw": 5, "date": "2026-02-01", "session": ["midday"]},
++                                          {"draw": 6, "date": "2026-02-01", "session": None}]
++    assert wo.SearchBounds().offer_sessions_held(rows) == (1, 1)
++
++
++def test_a_group_walked_in_two_parts_places_every_survivor(tmp_path, monkeypatch):
++    """[s948a] Two runs' survivors in one group (trial 3, variable), told apart by seed range, other thresholds:
++    each part is walked under its own trial, and every survivor gets its place."""
++    from hybrid_strategy import get_all_strategies
++    from utils.sequence_alignment import _variable
++    w = al.open_world(tmp_path, monkeypatch)
++    strategies = [(s.max_consecutive_misses, s.skip_tolerance) for s in get_all_strategies()]
++    best, back = _variable(np.array([1007], np.uint64), np.array(w.draws[34:46]), strategies, 0.3)
++    row3 = next(r for r in w.rows if r["seed"] == SEED_3)
++    w.rows.append(dict(row3, seed=1007, forward_matches=int(best[0][0]) / 12, reverse_matches=int(back[0]) / 12))
++    path = w.ws / "optimal_window_config.json"
++    cfg = json.loads(path.read_text())
++    for t in cfg["published_trials"]:
++        t.update(seed_start=SEED_3, seed_count=1, run_id="the-run")
++    other = dict(next(t for t in cfg["published_trials"] if t["row_trial_number"] == 3),
++                 seed_start=1007, seed_count=1, reverse_threshold=0.3, run_id="another-run")
++    path.write_text(json.dumps(dict(cfg, published_trials=[other] + cfg["published_trials"])))
++    rows = al.attach(w)
++    assert [r["seed"] for r in rows if "sequence_alignment" not in r] == []
+diff --git a/tests/test_s956a_session_refusal_order.py b/tests/test_s956a_session_refusal_order.py
+new file mode 100644
+index 0000000..755f105
+--- /dev/null
++++ b/tests/test_s956a_session_refusal_order.py
+@@ -0,0 +1,269 @@
++"""s956a: the second fix round on Step 1's rows, after Beta's X-M1-STEP1-ROWS R1 review.
++
++Point 1 (Q1, Q4): a resume refused for its session sets is refused where the study is SELECTED
++(window_optimizer_bayesian.run_optimization), before the resume record (the finished marker, the
++provenance), the mixed mark and the first trial. Beta's two probes, each with a matching resume.
++
++Stand-ins only: the sieve is the B123 harness stub, every file lives in pytest's tmp_path. No GPU,
++rig, network, real dataset, pointer or database. Nothing here measures hit rate.
++"""
++import sys
++import time
++from pathlib import Path
++
++import pytest
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import test_s935a_row_number_sessions as s935a          # noqa: E402
++
++base, wo, wob, wif = s935a.base, s935a.wo, s935a.wob, s935a.wif
++one, base_root, _p, _use, _study = s935a.one, s935a.base_root, s935a._p, s935a._use, s935a._study
++MIDDAY, BOTH = s935a.MIDDAY, s935a.BOTH
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def _trials(r, name):
++    return [(t.number, t.state.name) for t in _study(r, name).trials]
++
++
++def _folder(path):
++    """The checkpoint folder's files by sha256 (the lock file by inode, never opened)."""
++    return {p.name: (("lock", p.stat().st_ino) if p.name == "checkpoint.lock" else base._sha(p))
++            for p in sorted(Path(path).iterdir()) if p.is_file()}
++
++
++# ================================================================ point 1, probe 1 (Q1)
++def _finished_labelled_run(r, monkeypatch, *, offer_like_main):
++    """One finished run under the label `oldoffer`, modern checkpoint. offer_like_main: its study
++    is opened as main opened it (every set offered, so no tag), as a study made before s935a."""
++    r.legacy_checkpoint = False
++    with monkeypatch.context() as m:
++        if offer_like_main:
++            m.setattr(wo.SearchBounds, "offer_sessions_held", lambda self, rows: None)
++        r.run([(_p(base.A), 4)], resume_checkpoint="oldoffer")
++    exact, = [p for p in (r.tmp / "ckpt" / ".s172_checkpoint").glob("oldoffer--step1_*")]
++    assert (exact / wif._CHECKPOINT_COMPLETE).exists()
++    assert wif._select_checkpoint_run_id("oldoffer") == ""     # finished: the label picks nothing
++    return exact
++
++
++def test_refused_exact_resume_leaves_a_finished_checkpoint_finished(one, monkeypatch):
++    """Beta R1 finding 2: before s956a the marker was gone, the provenance written and the label
++    selected the finished run, with one FAIL appended."""
++    exact = _finished_labelled_run(one, monkeypatch, offer_like_main=True)
++    s = one.studies[0]
++    trials, attrs, folder = _trials(one, s), dict(_study(one, s).user_attrs), _folder(exact)
++    with pytest.raises(wif.Step1SearchPreflightError, match="only under the session sets"):
++        one.run([(_p(base.B), 4)], resume=s, resume_checkpoint=exact.name)
++    assert (exact / wif._CHECKPOINT_COMPLETE).exists() and not (exact / "resume_provenance.json").exists()
++    assert wif._select_checkpoint_run_id("oldoffer") == ""
++    assert _folder(exact) == folder
++    assert _trials(one, s) == trials
++    assert dict(_study(one, s).user_attrs) == attrs
++    assert one.ordinals == [1]                                  # no sieve of the refused run
++
++
++def test_matching_exact_resume_of_a_finished_checkpoint_goes_on(one, monkeypatch):
++    exact = _finished_labelled_run(one, monkeypatch, offer_like_main=False)
++    s = one.studies[0]
++    one.run([(_p(base.B), 4)], resume=s, resume_checkpoint=exact.name)
++    assert one.ordinals == [1, 2] and [st for _n, st in _trials(one, s)] == ["COMPLETE"] * 2
++    assert (exact / "resume_provenance.json").exists() and (exact / wif._CHECKPOINT_COMPLETE).exists()
++
++
++# ================================================================ point 1, probe 2 (Q4)
++def test_refused_named_resume_leaves_the_study_fit_for_automatic_selection(one):
++    """Beta R1 finding 3: before s956a the refusal appended a FAIL and marked the study mixed."""
++    one.run([(_p(base.A), 4)])
++    s = one.studies[0]
++    study = _study(one, s)
++    identity, trials, attrs = study.user_attrs[wob._STUDY_IDENTITY_ATTR], _trials(one, s), dict(study.user_attrs)
++    _use(one, ("midday", "evening"))
++    with pytest.raises(wif.Step1SearchPreflightError, match="only under the session sets"):
++        one.run([(_p(base.B, BOTH), 4)], resume=s)
++    study = _study(one, s)
++    assert wob._STUDY_IDENTITY_MIXED_ATTR not in study.user_attrs
++    assert wob._autopick_identity_conflict(study, identity) is None
++    assert _trials(one, s) == trials and dict(study.user_attrs) == attrs
++    assert one.ordinals == [1]
++
++
++def test_matching_named_resume_goes_on(one):
++    one.run([(_p(base.A), 4)])
++    s = one.studies[0]
++    one.run([(_p(base.B), 4)], resume=s)
++    assert one.ordinals == [1, 2] and [st for _n, st in _trials(one, s)] == ["COMPLETE"] * 2
++    assert wob._STUDY_IDENTITY_MIXED_ATTR not in _study(one, s).user_attrs
++
++
++def test_automatic_selection_skips_a_study_of_other_sets_with_one_line(one, monkeypatch, capsys):
++    """An untagged study made as main made it (its identity matches this one-session dataset): the
++    automatic pick skips it with one line and opens a fresh study; before s956a it was picked and
++    refused at its first trial, with a FAIL appended."""
++    with monkeypatch.context() as m:
++        m.setattr(wo.SearchBounds, "offer_sessions_held", lambda self, rows: None)
++        one.run([(_p(base.A), 4)])
++    s = one.studies[0]
++    trials = _trials(one, s)
++    real = wo.run_bayesian_optimization
++    monkeypatch.setattr(wo, "run_bayesian_optimization",          # the harness names a study; AUTO: none
++                        lambda **k: real(**dict(k, study_name="" if k["study_name"] == "AUTO" else k["study_name"])))
++    time.sleep(1.1)                                   # the fresh study it opens is named by the second
++    one.run([(_p(base.B), 4)], resume="AUTO")
++    assert f"Study {s}: other session sets" in capsys.readouterr().out
++    assert one.studies[-1] != s and _trials(one, s) == trials
++    assert one.ordinals == [1, 2]
++
++
++def test_the_answer_only_form_writes_nothing(one):
++    """The rule exists once: the check at the first trial is the answering form plus the tag."""
++    import optuna
++    study = optuna.create_study(storage=f"sqlite:///{one.tmp}/optuna_studies/q.db", study_name="q")
++    assert wif._session_options_conflict(study, (1, 1)) is None
++    assert wif.SESSION_OPTIONS_STUDY_ATTR not in study.user_attrs     # answered, not tagged
++    wif._session_options_study_check(study, [1, 1], 0)
++    assert study.user_attrs[wif.SESSION_OPTIONS_STUDY_ATTR] == [1, 1]
++    assert wif._session_options_conflict(study, (1, 1)) is None
++    assert "only under the session sets" in wif._session_options_conflict(study, None)
++
++
++def _fail_only_study(r, name, state):
++    """A study as main made it (no session tag) whose only trial did not complete."""
++    import optuna
++    st = optuna.create_study(storage=f"sqlite:///{r.tmp}/optuna_studies/{name}.db", study_name=name)
++    t = st.ask()
++    st.tell(t, state=getattr(optuna.trial.TrialState, state))
++    return st
++
++
++@pytest.mark.parametrize("state", ["FAIL", "PRUNED"])
++def test_named_study_without_complete_trial_opens_fresh_as_main(one, state):
++    """[s966a G1] As on main: a named study with no COMPLETE trial is skipped and the run goes on with a fresh one."""
++    name = "window_opt_failonly"
++    _fail_only_study(one, name, state)
++    one.run([(_p(base.A), 4)], resume=name)                    # main/R1: goes on, fresh study
++    assert one.studies and one.studies[-1] != name
++    assert [t.state.name for t in _study(one, name).trials] == [state]   # untouched
++
++
++# ================================================================ Beta X-M1-STEP1-ROWS R2 Q2: a study that cannot be read
++def _auto(monkeypatch):
++    real = wo.run_bayesian_optimization
++    monkeypatch.setattr(wo, "run_bayesian_optimization", # the harness names a study; AUTO: none
++                        lambda **k: real(**dict(k, study_name="" if k["study_name"] == "AUTO" else k["study_name"])))
++
++
++def _locked_while_asked(m, r, name):
++    """Beta's probe: the session question is asked while a second connection holds the store."""
++    import sqlite3
++    real = wif._session_options_conflict
++
++    def asked(study, *a, **k):
++        con = sqlite3.connect(r.tmp / "optuna_studies" / f"{name}.db", isolation_level=None)
++        con.execute("BEGIN EXCLUSIVE")
++        try:
++            return real(study, *a, **k)
++        finally:
++            con.execute("ROLLBACK")
++            con.close()
++    m.setattr(wif, "_session_options_conflict", asked)
++
++
++def _look_fails(m, call, path, first=1):
++    """os.<call> of exactly `path` fails with EIO from its `first` call on."""
++    import os
++    real, seen = getattr(os, call), []
++
++    def look(p=".", *a, **k):
++        if p == path:
++            seen.append(1)
++            if len(seen) >= first:
++                raise OSError(5, "Input/output error (made up)", p)
++        return real(p, *a, **k)
++    m.setattr(os, call, look)
++
++
++@pytest.mark.parametrize("resume", ["named", "AUTO"])
++@pytest.mark.parametrize("fault", ["locked store", "failed look at the file", "failed look at the folder"])
++def test_a_study_that_cannot_be_read_is_never_replaced(one, monkeypatch, resume, fault):
++    """[owner 2026-12-29, 7:56 AM] Stopped before any trial, no study opened in its place, nothing appended; the same
++    start on the healthy store goes on in the original study."""
++    if fault == "failed look at the folder" and resume == "named":
++        pytest.skip("a named study is asked for by its file")
++    one.run([(_p(base.A), 4)])
++    s = one.studies[0]
++    trials, stores = _trials(one, s), sorted(p.name for p in (one.tmp / "optuna_studies").iterdir())
++    ordinals = list(one.ordinals)
++    _auto(monkeypatch)
++    resume = s if resume == "named" else resume
++    time.sleep(1.1) # a fresh study would be named by the second
++    with monkeypatch.context() as m:
++        if fault == "locked store":
++            _locked_while_asked(m, one, s)
++        elif fault == "failed look at the file": # automatic: the first look sorts by age
++            _look_fails(m, "stat", f"optuna_studies/{s}.db", first=1 if resume == s else 2)
++        else:
++            _look_fails(m, "listdir", "optuna_studies")
++        with pytest.raises(wif.Step1SearchPreflightError) as told:
++            one.run([(_p(base.B), 4)], resume=resume)
++    words = {"locked store": "could not be read (OperationalError: database is locked)",  # [Beta R3 Q4]
++             "failed look at the file": f"study file optuna_studies/{s}.db could not be checked (OSError: ",
++             "failed look at the folder": "the folder optuna_studies could not be read (OSError: "}[fault]
++    assert words in str(told.value) and "commit" not in str(told.value), told.value
++    assert _trials(one, s) == trials and one.ordinals == ordinals
++    assert sorted(p.name for p in (one.tmp / "optuna_studies").iterdir()) == stores
++    one.run([(_p(base.B), 4)], resume=resume)
++    assert len(_trials(one, s)) == len(trials) + 1 and one.ordinals == ordinals + [ordinals[-1] + 1]
++    assert sorted(p.name for p in (one.tmp / "optuna_studies").iterdir()) == stores
++
++
++def test_the_folder_is_read_once(one, monkeypatch):
++    """[Beta R3 Q1] The listing succeeds and every later scan of the folder fails: the automatic choice uses the names
++    it has and goes on in the original study."""
++    one.run([(_p(base.A), 4)])
++    s, stores = one.studies[0], sorted(p.name for p in (one.tmp / "optuna_studies").iterdir())
++    _auto(monkeypatch)
++    time.sleep(1.1)  # a fresh study would be named by the second
++    with monkeypatch.context() as m:
++        _look_fails(m, "scandir", "optuna_studies")
++        _look_fails(m, "listdir", "optuna_studies", first=2)
++        one.run([(_p(base.B), 4)], resume="AUTO")
++    assert len(_trials(one, s)) == 2 and one.ordinals == [1, 2]
++    assert sorted(p.name for p in (one.tmp / "optuna_studies").iterdir()) == stores
++
++
++@pytest.mark.parametrize("damaged", ["{}", '{"name":'])  # the second: Beta R4 Q2
++def test_a_damaged_trial_row_is_not_no_study(one, monkeypatch, damaged):
++    """[s988a G2] Optuna answers a damaged trial row with a KeyError too, after the study was found: refused, no new
++    study; the same start on the repaired row goes on in the original one."""
++    import sqlite3
++    one.run([(_p(base.A), 4)])
++    s, stores = one.studies[0], sorted(p.name for p in (one.tmp / "optuna_studies").iterdir())
++    con = sqlite3.connect(one.tmp / "optuna_studies" / f"{s}.db", isolation_level=None)
++    rows = con.execute("SELECT param_id, distribution_json FROM trial_params").fetchall()
++    assert rows
++    con.execute("UPDATE trial_params SET distribution_json=? WHERE param_id=?", (damaged, rows[0][0]))
++    _auto(monkeypatch)
++    time.sleep(1.1) # a fresh study would be named by the second
++    with pytest.raises(wif.Step1SearchPreflightError, match="could not be read") as told:
++        one.run([(_p(base.B), 4)], resume="AUTO")
++    assert "StopIteration" not in str(told.value) and (damaged == "{}" or "JSONDecodeError: " in str(told.value)), told.value
++    assert sorted(p.name for p in (one.tmp / "optuna_studies").iterdir()) == stores and one.ordinals == [1]
++    con.execute("UPDATE trial_params SET distribution_json=? WHERE param_id=?", (rows[0][1], rows[0][0]))
++    con.close()
++    one.run([(_p(base.B), 4)], resume="AUTO")
++    assert len(_trials(one, s)) == 2 and one.ordinals == [1, 2]
++
++
++@pytest.mark.parametrize("case", ["no study yet", "named file not there", "store of another name"])
++def test_confirmed_absence_still_opens_a_fresh_study(one, monkeypatch, case):
++    """As on main: a first run without any study, a named file that is not there, and (automatic) a store that was read
++    and holds no study of its name."""
++    import optuna
++    _auto(monkeypatch)
++    if case == "store of another name":
++        (one.tmp / "optuna_studies").mkdir(exist_ok=True)
++        optuna.create_study(storage=f"sqlite:///{one.tmp}/optuna_studies/window_opt_8.db", study_name="another")
++    one.run([(_p(base.A), 4)], resume="window_opt_7" if case == "named file not there" else "AUTO")
++    assert len(one.studies) == 1 and one.studies[0] not in ("window_opt_7", "window_opt_8")
++    assert one.ordinals == [1]
+diff --git a/tests/test_sequence_alignment_s909a.py b/tests/test_sequence_alignment_s909a.py
+index ab0a8cd..506c044 100644
+--- a/tests/test_sequence_alignment_s909a.py
++++ b/tests/test_sequence_alignment_s909a.py
+@@ -856,7 +856,10 @@ def test_a_rows_own_fields_fit_its_place(scored_once):
+         with pytest.raises(ValueError, match="of another window"):
+             records_of(rows)
+     rows = copy.deepcopy(placed)
+-    rows[0]["trial_number"] = 2                              # trial 2 searched another window
++    rows[0]["trial_number"] = 2                              # [s947a] row 2 at window 5: another run's trial 2
++    assert records_of(rows)
++    for row in rows:                                         # without its window, the number alone: refused
++        del row["window_size"], row["offset"]
+     with pytest.raises(ValueError, match="other survivors of trial 2"):
+         records_of(rows)
+ 
+diff --git a/tests/test_step1_b123_published_trial_config.py b/tests/test_step1_b123_published_trial_config.py
+index 0eae7a8..480061f 100644
+--- a/tests/test_step1_b123_published_trial_config.py
++++ b/tests/test_step1_b123_published_trial_config.py
+@@ -111,8 +111,9 @@ class Root:
+         self.tmp, self.mp, self.studies, self.ordinals = tmp, mp, [], []
+         self.lottery = str(tmp / "lottery.json")
+         Path(self.lottery).write_text(json.dumps(
+-            [{"draw": (100 + i * 37) % 1000, "date": f"2026-01-{i + 1:02d}", "session": "midday"}
+-             for i in range(24)]))
++            # [s935a B2] both sessions, so that every session set A, B and C pin is offered
++            [{"draw": (100 + i * 37) % 1000, "date": f"2026-01-{i // 2 + 1:02d}",
++              "session": ("midday", "evening")[i % 2]} for i in range(24)]))
+         self.out = tmp / "optimal_window_config.json"
+         self.legacy_checkpoint = True
+         # [B123 d4, s409a] False for a run in a REAL process that stays alive and holds its
+@@ -345,11 +346,18 @@ def test_every_contributing_trial_is_listed_newest_first(root):
+     for entry, params, number in zip(c["published_trials"], (B, C, A), (2, 1, 0)):
+         describes(entry, params, trial_number=number, **thresholds(params))
+     describes(c, B, counts=(24, 36, 12), this_run_contributed_survivors=True)
+-    # the row ordinal restarted at 1 in run 2: only the generation tells trials 0 and 2 apart
+-    assert [t["row_trial_number"] for t in c["published_trials"]] == [1, 2, 1]
++    # [s935a B1] run 2 numbers its rows above the generation it adds to (before: [1, 2, 1])
++    assert [t["row_trial_number"] for t in c["published_trials"]] == [3, 2, 1]
++
++
++def _numbering_before_s935a(root):
++    """[s935a B1] Row numbers as before s935a (from 1 in every run), as a generation published
++    before it holds them: the readers' defences against two trials under one row number."""
++    root.mp.setattr(wob, "step1_generation_row_floor", lambda *a, **k: 0)
+ 
+ 
+ def test_same_settings_in_two_runs_stay_two_trials(root):
++    _numbering_before_s935a(root)      # [s947a NIT 2] both runs number from 1: two runs share row 1
+     root.run([(A, 4)], seed_start=0)
+     c = root.run([(A, 6)], resume=root.studies[0], seed_start=1000)
+     assert [(t["trial_number"], t["seed_start"], t["rows_in_published_generation"])
+@@ -373,6 +381,7 @@ def _rejoin(root, run_trial_numbers):
+ 
+ def test_rows_join_the_trial_of_the_run_that_published_them(root):
+     """Same settings, seed range, row ordinal and survivor counts in two runs of one study."""
++    _numbering_before_s935a(root)
+     root.run([(A, 4)])
+     c = root.run([(A, 4)], resume=root.studies[0])
+     assert root.ordinals == [1, 1]
+@@ -389,6 +398,7 @@ def test_rows_join_the_trial_of_the_run_that_published_them(root):
+ def test_checkpointed_rows_are_not_joined_by_seed_range(root):
+     """s285a: both runs' records name the same checkpoint id and row number (one process). The seed
+     range no longer picks one of them: the record that describes other rows is a doubt."""
++    _numbering_before_s935a(root)
+     root.run([(A, 4)], seed_start=0)
+     root.run([(A, 6)], resume=root.studies[0], seed_start=1000)
+     entry = _rejoin(root, [])
+diff --git a/tests/test_step1_bayes_storage_path.py b/tests/test_step1_bayes_storage_path.py
+index ed194e6..31a3135 100644
+--- a/tests/test_step1_bayes_storage_path.py
++++ b/tests/test_step1_bayes_storage_path.py
+@@ -171,7 +171,7 @@ def _drive_study_body(module, *, resume):
+ 
+     def rec_load(*a, **k):
+         seen.append(("load_study", k.get("storage")))
+-        raise RuntimeError("recorder: load refused")  # caught by the resume loop
++        raise KeyError("recorder: no such study")  # "not found": the resume loop goes on
+ 
+     optuna.create_study, optuna.load_study = rec_create, rec_load
+     prev = os.getcwd()
+diff --git a/tests/test_step1_random_screen.py b/tests/test_step1_random_screen.py
+index 1f1bc50..76fe2d2 100644
+--- a/tests/test_step1_random_screen.py
++++ b/tests/test_step1_random_screen.py
+@@ -87,8 +87,9 @@ Gates
+   Fix pass 4 (s92h, attack s92x #3):
+   G-RESUME-LOCK-NP  n_parallel > 1 pick and route over a random study held under an EXCLUSIVE
+                     sqlite lock by a live holder, a legacy study beside it and a zero-byte
+-                    (damaged) store: automatic selection skips the unreadable stores with one
+-                    printed line each (store and reason) and returns the legacy study; the named
++                    (damaged) store: automatic selection is refused naming the unreadable
++                    store and reason, takes and opens no other study (owner 2026-12-29), and takes the
++                    legacy study once they can be read or are gone; the named
+                     locked study is refused before any worker starts (not treated as legacy);
+                     no store file changes; each locked read waits no longer than before; the
+                     holder keeps its lock and transaction, and no read leaves a lock behind
+@@ -1390,10 +1391,14 @@ def _run_route(src, wd, resume_study, study_name, clock=None):
+     `clock` (fix pass 5) replaces the route's time module (a fixed second).
+     Returns (study name, worker-load error or None, completed trial count)."""
+     import glob
++    from types import SimpleNamespace
+     import optuna
++    import window_optimizer_integration_final as wif
+     code = _route_block(src).replace(_PROD_STORE, f"sqlite:///{wd}/")
+     ns = {"os": os, "_mpglob": glob, "_mptime": clock or time, "_warm_start_params": None,
+-          "resume_study": resume_study, "study_name": study_name}
++          "resume_study": resume_study, "study_name": study_name,
++          # [s935a B2] the route asks the real session check; every session set offered, as in these cases
++          "_session_options_study_check": wif._session_options_study_check, "_s1_chunk": SimpleNamespace(session_tag=None)}
+     with contextlib.redirect_stdout(io.StringIO()):
+         exec(compile(code, "<n_parallel route block>", "exec"), ns)
+     try:
+@@ -1496,20 +1501,75 @@ def gate_resume_lock_np(fx):
+         rnd = _study_run(_bo_random(5), fx, 1, [])["optuna_study"]["study_name"]
+         bad = "window_opt_9999999999"                # a damaged store: zero bytes
+         open(os.path.join(sd, bad + ".db"), "wb").close()
+-        t0 = time.time() - 100                       # mtimes: leg < rnd < bad (newest)
++        import optuna
++        oth = "window_opt_5"  # a healthy store that holds no study of its name
++        optuna.create_study(storage=f"sqlite:///{sd}/{oth}.db", study_name="another")
++        t0 = time.time() - 100  # mtimes: leg < rnd < bad (newest)
+         for k, n in enumerate((leg, rnd, bad)):
+             os.utime(os.path.join(sd, n + ".db"), (t0 + 10 * k, t0 + 10 * k))
+         rpath, bpath = os.path.join(sd, rnd + ".db"), os.path.join(sd, bad + ".db")
+         url = (lambda n: f"sqlite:///{sd}/{n}.db")
+         before = _dir_state(sd)
+-        # unlocked: the random study is read and skipped, the damaged store is skipped
++
++        def refused(what, call, *words):
++            try:
++                got_ = call()
++                check(_dir_state(sd) == before, "RNP-lock-writes-nothing", f"{what}: the read changed a file")
++                raise GateFail(f"[RNP-lock-auto] {what}: automatic selection went on: {got_!r}")
++            except Step1SamplerError as e:
++                check(all(w in str(e) for w in (*words, "could not be read", "no other study")),
++                      "RNP-lock-auto", f"{what}: {e}")
++        # unlocked: the damaged store refuses the choice; without it the random study and the store that
++        # holds no study of its name are read and skipped
++        refused("damaged store", lambda: default_resume_pick("", [bad, rnd, leg], url), bpath)
+         buf = io.StringIO()
+         with contextlib.redirect_stdout(buf):
+-            got = default_resume_pick("", [bad, rnd, leg], url)
++            got = default_resume_pick("", [oth, rnd, leg], url)
+         check(got == leg, "RNP-lock-auto", f"unlocked: picked {got}; legacy is {leg}")
+-        bl = [l for l in buf.getvalue().splitlines() if bad in l]
+-        check(len(bl) == 1 and bpath in bl[0] and "could not be read" in bl[0],
+-              "RNP-lock-auto", f"damaged store line(s): {bl}")
++        bl = [l for l in buf.getvalue().splitlines() if oth in l]
++        check(len(bl) == 1 and "KeyError" in bl[0], "RNP-lock-auto", f"store of another name, line(s): {bl}")
++        # [s988a G3] one failed look at the file is not "no store file", by name and automatically
++        real_stat = os.stat
++
++        def no_look(p, *a, **k):
++            if p == rpath:
++                raise OSError(5, "Input/output error (made up)", p)
++            return real_stat(p, *a, **k)
++        os.stat = no_look
++        try:
++            for kind, named_, cand in (("named", rnd, ()), ("auto", "", [rnd, leg])):
++                try:
++                    got = default_resume_pick(named_, cand, url)
++                    raise GateFail(f"[RNP-lock-{kind}] failed look: took {got!r}")
++                except Step1SamplerError as e:
++                    check("the file could not be checked, OSError" in str(e) and "exists" not in str(e),
++                          "RNP-lock-auto", str(e))
++        finally:
++            os.stat = real_stat
++        # [Beta R3 Q1] the route's own lines use the names of the one listing: a later failed scan opens no new study
++        real_scan = os.scandir
++
++        def no_scan(p=".", *a, **k):
++            if p == "optuna_studies":
++                raise OSError(5, "Input/output error (made up)", p)
++            return real_scan(p, *a, **k)
++        os.scandir = no_scan
++        try:
++            refused("route, folder read once", lambda: _run_route(src, wd, True, ""), bpath)
++        finally:
++            os.scandir = real_scan
++        real_list = os.listdir
++
++        def no_list(p="."):
++            if p == "optuna_studies":
++                raise OSError(13, "Permission denied (made up)", p)
++            return real_list(p)
++        os.listdir = no_list
++        try:
++            refused("route, folder not readable", lambda: _run_route(src, wd, True, ""),
++                    "the folder optuna_studies", "PermissionError")
++        finally:
++            os.listdir = real_list
+         # the live holder takes its EXCLUSIVE lock (no read may have left a lock behind)
+         holder = sqlite3.connect(rpath, timeout=0, isolation_level=None)
+         try:
+@@ -1519,16 +1579,9 @@ def gate_resume_lock_np(fx):
+             took = str(e)
+         check(took is None, "RNP-lock-holder", f"the holder could not take its lock: {took}")
+         try:
+-            buf = io.StringIO()
+             t = time.time()
+-            with contextlib.redirect_stdout(buf):
+-                got = default_resume_pick("", [rnd, leg], url)
++            refused("locked store", lambda: default_resume_pick("", [rnd, leg], url), rpath, "locked")
+             el = time.time() - t
+-            check(got == leg, "RNP-lock-auto",
+-                  f"locked random store: picked {got}; legacy is {leg}, random {rnd}")
+-            rl = [l for l in buf.getvalue().splitlines() if rnd in l]
+-            check(len(rl) == 1 and rpath in rl[0] and "could not be read" in rl[0]
+-                  and "locked" in rl[0], "RNP-lock-auto", f"locked store line(s): {rl}")
+             check(el < 8.0, "RNP-lock-wait", f"automatic pick waited {el:.1f}s on the lock")
+             t = time.time()
+             try:
+@@ -1541,9 +1594,7 @@ def gate_resume_lock_np(fx):
+             el = time.time() - t
+             check(el < 8.0, "RNP-lock-wait", f"named pick waited {el:.1f}s on the lock")
+             # the route's own lines, executed, under the lock: glob order bad, rnd, leg
+-            name, err, n = _run_route(src, wd, True, "")
+-            check(name == leg and err is None and n == 1, "RNP-lock-auto",
+-                  f"route, automatic: took {name} ({err}); legacy is {leg}")
++            refused("route", lambda: _run_route(src, wd, True, ""), bpath)
+             try:
+                 got = _run_route(src, wd, True, rnd)
+                 raise GateFail(f"[RNP-lock-named] the route took named locked study {rnd}: {got}")
+@@ -1580,6 +1631,11 @@ def gate_resume_lock_np(fx):
+                 c.close()
+             check(left is None, "RNP-lock-holder", f"a read left a lock on {n}: {left}")
+         check(_dir_state(sd) == before, "RNP-lock-writes-nothing", "files changed at the end")
++        # healthy again: the route goes on in the legacy study
++        os.remove(bpath)
++        name, err, n = _run_route(src, wd, True, "")
++        check(name == leg and err is None and n == 1, "RNP-lock-auto",
++              f"route, automatic, healthy again: took {name} ({err}); legacy is {leg}")
+ 
+ 
+ def _snapshot_writes(store):
+@@ -2277,7 +2333,8 @@ def gate_fallback_name(fx):
+         sd = os.path.join(wd, "optuna_studies")
+         rnd = _study_run(_bo_random(5), fx, 1, [])["optuna_study"]["study_name"]
+         T = int(rnd.rsplit("_", 1)[1])
+-        open(os.path.join(sd, f"{rnd}_1.db"), "wb").close()      # the next name is taken too
++        # the next name is taken too: a healthy store that holds no study of its name
++        optuna.create_study(storage=f"sqlite:///{sd}/{rnd}_1.db", study_name="another")
+         before = _dir_state(sd)
+         n_rnd = _ncomplete(_iso_load(wd, rnd))
+         name, err, n = _run_route(src, wd, True, "",
+@@ -2580,8 +2637,8 @@ MUTANTS = {
+     # fix #1's file check off; fix pass 4 opens read-only, so a missing store is no longer
+     # created but is unreadable, and the named missing study is refused: re-credited
+     "G1": ("utils/step1_sampler.py", "G-RESUME-ID-NP", "RNP-legacy",               # fix #1 off
+-           "        if not os.path.isfile(storage_url[len(_SQLITE_PREFIX):]):\n",
+-           "        if not os.path.isfile(storage_url[len(_SQLITE_PREFIX):]) and _MUT_HIT():\n"),
++           "        except FileNotFoundError:\n            return STORE_ABSENT",
++           "        except FileNotFoundError:\n            if _MUT_HIT():\n                return STORE_ABSENT"),
+     "G2": ("utils/step1_sampler.py", "G-RESUME-ID", "RID-same-seed-refused",       # fix #2 off
+            "    return (f\"the study records sampler identity {have!r} and this run is {label!r} \"\n",
+            "    if (_MUT_HIT() or want is not None) and dict(have) == want:\n        return None\n"
+@@ -2667,8 +2724,8 @@ MUTANTS = {
+             "                _mp_study_name = study_name if not _MUT_HIT() else _s1s_mp_pick(study_name, (), _s1s_mp_url)\n"),
+     # ---- fix pass 4 (s92h, attack s92x #3): one per gate case
+     "H1": ("utils/step1_sampler.py", "G-RESUME-LOCK-NP", "RNP-lock-auto",
+-           "        if state == STORE_UNREADABLE:\n            print(",
+-           "        if state == STORE_UNREADABLE and _MUT_HIT():\n            print("),
++           "        if state == STORE_UNREADABLE and not why.startswith(\"KeyError:\"):",
++           "        if state == STORE_UNREADABLE and not why.startswith(\"KeyError:\") and _MUT_HIT():"),
+     "H2": ("utils/step1_sampler.py", "G-RESUME-LOCK-NP", "RNP-lock-named",
+            "        if state == STORE_UNREADABLE:\n            raise",
+            "        if state == STORE_UNREADABLE and _MUT_HIT():\n            raise"),
+diff --git a/utils/sequence_alignment.py b/utils/sequence_alignment.py
+index 221686f..b0e17ee 100644
+--- a/utils/sequence_alignment.py
++++ b/utils/sequence_alignment.py
+@@ -133,7 +133,10 @@ def records_of(rows, split=None, sessions=None):
+         fault = _fault(row, place)
+         walk = place["walk"] if fault is None else {}
+         window = walk.get("window_first_row"), walk.get("window_size")
+-        if fault is None and windows.setdefault(row.get("trial_number", window), window) != window:
++        # [s947a] a trial is its row number AND window, as GROUP_KEYS and the published record name it: the number
++        # alone is a per-process ordinal (prediction_generator.py). Rows without window fields keep the old check.
++        trial = row.get("trial_number", window), row.get("window_size"), row.get("offset")
++        if fault is None and windows.setdefault(trial, window) != window:
+             fault = f"is of another window than the other survivors of trial {row['trial_number']}"
+         if fault:
+             raise ValueError(f"survivor {row.get('seed')}: its place on the draws (sequence_alignment) {fault}")
+@@ -326,6 +329,23 @@ def _refuse_shared_seeds(survivors):
+                          "each would need its own place, and Steps 3 and 6 keep one row for each seed")
+ 
+ 
++def _used(trial, mode):
++    """[s947a] The setting of a published trial that decides whether attach may place its survivors: its sessions.
++    [s948a] The reverse threshold is not one: it only checks the sieve's reverse count, and the place does not name it
++    (see the walk below)."""
++    return json.dumps(trial.get("sessions"))
++
++
++def _of_run(mine, s, mode):
++    """[s947a] The published trials among `mine` whose provenance holds this survivor: skip range, skip mode and the
++    seed range of the run that published them (window_optimizer_bayesian.py describe_published_generation). A field
++    that a record lacks narrows nothing, so it can only leave a doubt, which is refused."""
++    seed = int(s["seed"])
++    return [t for t in mine if all(t.get(k, s[k]) == s[k] for k in ("skip_min", "skip_max"))
++            and mode in t.get("rows_by_skip_mode", (mode,))
++            and t.get("seed_start", seed) <= seed < t.get("seed_start", seed) + t.get("seed_count", 1)]
++
++
+ def attach(survivors, train, holdout, root, prng_type, mod, temporal_window_size):
+     """Put the record on every survivor, in place, or refuse and leave every row as it was. None is dropped.
+     Returns one line for each group of survivors: its trial, window and the number of draws compared."""
+@@ -356,9 +376,20 @@ def attach(survivors, train, holdout, root, prng_type, mod, temporal_window_size
+         compared = split - first - size
+         if (prng_type, mod, family.removesuffix("_hybrid")) != ("java_lcg", 1000, "java_lcg"):
+             raise ValueError(f"{name}: sequence_alignment knows java_lcg with mod 1000 only, not {family} with mod {mod}")
+-        if not mine or any(t["sessions"] != sessions for t in mine):
+-            searched = [t["sessions"] for t in mine] or "not known"
+-            raise ValueError(f"{name} searched the sessions {searched}; this run is {sessions}")
++        parts = {}      # [s947a] other settings under this number and window: the survivors' provenance decides
++        for s in (members if len(mine) > 1 else []):        # [s948a] whatever their settings
++            own = _of_run(mine, s, mode)
++            parts.setdefault(tuple(map(id, own)), (own, []))[1].append(s)
++        parts = list(parts.values()) or [(mine, members)]
++        for own, held in parts:
++            if len({_used(t, mode) for t in own}) > 1:
++                runs = sorted({str(t.get("run_id")) for t in own})
++                raise ValueError(f"{name}: survivor {held[0]['seed']} fits {len(own)} published trials of the runs "
++                                 f"{runs} with other sessions, and their skip range, skip mode "
++                                 "and seed range do not tell them apart")
++            if not own or any(t["sessions"] != sessions for t in own):
++                searched = [t["sessions"] for t in own] or "not known"
++                raise ValueError(f"{name} searched the sessions {searched}; this run is {sessions}")
+         if compared < 0:
+             raise ValueError(f"{name} reaches into the holdout, which starts at draw {split}")
+         if compared < fewest:
+@@ -368,13 +399,19 @@ def attach(survivors, train, holdout, root, prng_type, mod, temporal_window_size
+             raise ValueError(f"{name}: skip range {[skip_min, skip_max]} is not {list(SEARCHED)}; the range that "
+                              "was searched is not kept")
+         window = np.array(train[first:first + size])
+-        for at in range(0, len(members), CHUNK):
+-            part = members[at:at + CHUNK]
++        for own, part in ((own, p[at:at + CHUNK]) for own, p in parts for at in range(0, len(p), CHUNK)):
+             seeds = np.array([s["seed"] for s in part], np.uint64)
+             if mode == "constant":
+                 walks, back = _constant(seeds, window), _constant(seeds, window[::-1])[0]
+             else:
+-                walks, back = _variable(seeds, window, strategies, mine[0]["reverse_threshold"])
++                walks, back = _variable(seeds, window, strategies, own[0]["reverse_threshold"])
++                # [s948a] candidates that differ only in reverse threshold: the count matches the sieve's under one of
++                # them, or the check below refuses it; the place is the same under every one of them
++                saved = np.array([round(s["reverse_matches"] * size) for s in part])
++                for other in sorted({t["reverse_threshold"] for t in own} - {own[0]["reverse_threshold"]}):
++                    if (back == saved).all():                # [s956a] every count matches: done
++                        break
++                    back = np.where(back == saved, back, _variable(seeds, window, strategies, other)[1])
+             for s, (hits, last, output, gap), reverse in zip(part, walks.T.tolist(), back.tolist()):
+                 saved = [round(s[k] * size) for k in ("forward_matches", "reverse_matches")]
+                 if saved != [hits, reverse]:
+diff --git a/utils/step1_sampler.py b/utils/step1_sampler.py
+index ed2312b..512be9d 100644
+--- a/utils/step1_sampler.py
++++ b/utils/step1_sampler.py
+@@ -273,6 +273,13 @@ def _read_only_url(storage_url: str) -> str:
+     return f"{_SQLITE_PREFIX}file:{urllib.parse.quote(path)}?mode=ro&uri=true"
+ 
+ 
++def driver_error(e) -> str:
++    """The database driver's own error under Optuna's (which may speak of a commit where a read failed), one line."""
++    root = e.__cause__ or (None if e.__suppress_context__ else e.__context__) or e  # [Beta R4 Q2]
++    root = getattr(root, "orig", None) or root
++    return " ".join(f"{type(root).__name__}: {root}".split())[:300]
++
++
+ def read_study_identity(storage_url: str, study_name: str):
+     """(state, identity, reason) for a stored study. Reads only.
+ 
+@@ -285,8 +292,12 @@ def read_study_identity(storage_url: str, study_name: str):
+     import os
+     url = storage_url
+     if isinstance(storage_url, str) and storage_url.startswith(_SQLITE_PREFIX):
+-        if not os.path.isfile(storage_url[len(_SQLITE_PREFIX):]):
++        try:  # only a confirmed absence is "no store file" (os.path.isfile answers False on EIO)
++            os.stat(storage_url[len(_SQLITE_PREFIX):])
++        except FileNotFoundError:
+             return STORE_ABSENT, None, "no store file"
++        except OSError as e:
++            return STORE_UNREADABLE, None, f"the file could not be checked, {type(e).__name__}: {e}"
+         url = _read_only_url(storage_url)
+     try:
+         import optuna
+@@ -294,9 +305,7 @@ def read_study_identity(storage_url: str, study_name: str):
+         st = optuna.load_study(study_name=study_name, storage=storage)
+         ident = (st.user_attrs or {}).get(STUDY_IDENTITY_ATTR)
+     except Exception as e:                                          # noqa: BLE001
+-        root = e.__cause__ or e.__context__ or e                    # the driver's own error
+-        root = getattr(root, "orig", None) or root
+-        return STORE_UNREADABLE, None, " ".join(f"{type(root).__name__}: {root}".split())[:300]
++        return STORE_UNREADABLE, None, driver_error(e)
+     return STORE_READ, ident, ""
+ 
+ 
+@@ -314,16 +323,17 @@ def default_resume_pick(named: str, candidates, storage_url_for) -> Optional[str
+     never handed to TPE workers as legacy). A named study whose store does not exist passes
+     through and the route creates it, as before (fix pass 3, #1).
+     Automatic (`candidates`, study names newest first): the first whose identity was read and is
+-    absent; a store that cannot be read is skipped with one printed line naming it and why; None
+-    if no candidate qualifies."""
++    absent; a store that was read and holds no study of its name is skipped with one printed line;
++    a store that cannot be read refuses the automatic choice, so no older or new study takes the
++    place of one that is only out of reach (owner 2026-12-29, 7:56 AM); None if none qualifies."""
+     if named:
+         url = storage_url_for(named)
+         state, have, why = read_study_identity(url, named)
+         if state == STORE_UNREADABLE:
+             raise Step1SamplerError(f"resume of study {named!r} refused before any worker starts: "
+-                                    f"its store {_store_path(url)} exists but could not be read "
++                                    f"its store {_store_path(url)} could not be read "
+                                     f"({why}); its sampler identity is unknown, so it is not "
+-                                    f"treated as a legacy study; nothing was written")
++                                    f"treated as a legacy study; nothing was written to a study")
+         if have is not None:
+             raise Step1SamplerError(f"resume of study {named!r} refused before any trial: the "
+                                     f"study records sampler identity {have!r} and this run is "
+@@ -333,6 +343,10 @@ def default_resume_pick(named: str, candidates, storage_url_for) -> Optional[str
+     for name in candidates:
+         url = storage_url_for(name)
+         state, have, why = read_study_identity(url, name)
++        if state == STORE_UNREADABLE and not why.startswith("KeyError:"): # KeyError: read, no study of this name
++            raise Step1SamplerError(f"automatic resume refused before any worker starts: study {name}: store "
++                                    f"{_store_path(url)} could not be read ({why}); no other study is "
++                                    f"taken or opened in its place; nothing was written to a study")
+         if state == STORE_UNREADABLE:
+             print(f"   [n_parallel] Study {name}: store {_store_path(url)} could not be read "
+                   f"({why}) -- skipping")
+diff --git a/window_optimizer.py b/window_optimizer.py
+index 0b0ec0f..c6edaae 100755
+--- a/window_optimizer.py
++++ b/window_optimizer.py
+@@ -164,7 +164,38 @@ class SearchBounds:
+     default_forward_threshold: float = 0.50
+     default_reverse_threshold: float = 0.50
+     session_options: List[List[str]] = None
+-    
++    # [s935a B2] (first, last) index of session_options the sampler may draw; None: all of them
++    session_index_range: Optional[tuple] = None
++
++    def session_indices(self):
++        """[s935a B2] (first, last) index the samplers draw session_idx from; every set by default."""
++        return tuple(self.session_index_range or (0, len(self.session_options) - 1))
++
++    def offer_sessions_held(self, rows):
++        """[s935a B2] Offer only the session sets whose sessions all occur in the dataset `rows`.
++        session_options keeps its order, so session_idx means the same set in every study; the
++        offered sets are a range of it. Rows without a session leave every set offered, as before.
++        Returns the range when it narrows the offer, else None; raises when no set is held."""
++        held = {r["session"] for r in rows if isinstance(r, dict) and isinstance(r.get("session"), str)} \
++            if isinstance(rows, list) else set()
++        ok = [i for i, o in enumerate(self.session_options) if set(o) <= held]
++        if held and (not ok or ok != list(range(ok[0], ok[-1] + 1))):
++            raise ValueError(
++                f"the dataset holds the sessions {sorted(held)}; the session sets {self.session_options} "
++                f"offer {[self.session_options[i] for i in ok]}, which is not one unbroken run of "
++                f"session_idx. No study was opened and no sieve was started.")
++        narrowed = held and ok != list(range(len(self.session_options)))
++        self.session_index_range = (ok[0], ok[-1]) if narrowed else None
++        return self.session_index_range
++
++    def offered_session(self, session_idx):
++        """[s935a B2] The session set of a drawn or pinned session_idx; one not offered is refused."""
++        lo, hi = self.session_indices()
++        if not (isinstance(session_idx, int) and lo <= session_idx <= hi):
++            raise ValueError(f"session_idx {session_idx!r} is not offered: this run offers session_idx "
++                             f"{lo} to {hi}, {self.session_options[lo:hi + 1]}, the sets its dataset holds")
++        return self.session_options[session_idx]
++
+     @classmethod
+     def from_config(cls, config_path: str = "distributed_config.json") -> 'SearchBounds':
+         """Create SearchBounds from config file."""
+@@ -263,7 +294,8 @@ class SearchBounds:
+         return WindowConfig(
+             window_size=random.randint(self.min_window_size, self.max_window_size),
+             offset=random.randint(self.min_offset, self.max_offset),
+-            sessions=random.choice(self.session_options),
++            sessions=random.choice(self.session_options[self.session_indices()[0]:
++                                                         self.session_indices()[1] + 1]),
+             skip_min=skip_min,
+             skip_max=skip_max,
+             forward_threshold=round(random.uniform(self.min_forward_threshold, self.max_forward_threshold), 2),
+@@ -1016,6 +1048,10 @@ def run_bayesian_optimization(
+     # the freeze stops now (Step1DatasetHashMismatchError), so no search, coverage record, chunk
+     # link, incremental config or history file is written. The split below uses these bytes.
+     _lottery_raw, _split_read_sha, _frozen_sha = _step1_dataset_precheck(lottery_file, output_config)
++    # [s935a B2] the same bytes, parsed once here and again used by the split below: the sampler
++    # is offered only the session sets this dataset holds (None: all of them, the call as before)
++    _lottery_data = None if _lottery_raw is None else _parse_json_bytes(_lottery_raw)
++    _session_range = SearchBounds().offer_sessions_held(_lottery_data)
+ 
+     if not COORDINATOR_AVAILABLE:
+         print("❌ Error: coordinator.py not available")
+@@ -1182,6 +1218,8 @@ def run_bayesian_optimization(
+         # [STEP1 SAMPLER] HOP 2 OF 3, passed ONLY when not the default
+         **({'step1_sampler': step1_sampler, 'step1_sampler_seed': step1_sampler_seed}
+            if step1_sampler != 'optuna_bayesian' else {}),
++        # [s935a B2] HOP 2 OF 2, passed ONLY when the dataset narrows the offered session sets
++        **({'session_index_range': _session_range} if _session_range else {}),
+     )
+ 
+     from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_wo   # [B123 d4, s424a]
+@@ -1375,7 +1413,7 @@ def run_bayesian_optimization(
+         lottery_data, _lottery_raw = _read_json_bytes(lottery_file)
+         _split_read_sha = hashlib.sha256(_lottery_raw).hexdigest()
+     else:
+-        lottery_data = _parse_json_bytes(_lottery_raw)
++        lottery_data = _lottery_data   # [s935a B2] parsed once, before dispatch
+     if isinstance(lottery_data, list) and len(lottery_data) > 0:
+         if isinstance(lottery_data[0], dict) and "draw" in lottery_data[0]:
+             full_history = [d["draw"] for d in lottery_data]
+diff --git a/window_optimizer_bayesian.py b/window_optimizer_bayesian.py
+index be86fc9..eb9fec5 100644
+--- a/window_optimizer_bayesian.py
++++ b/window_optimizer_bayesian.py
+@@ -633,8 +633,8 @@ def latest_trial_record(trial) -> Dict[str, Any]:
+             "params": _b123_possible(trial.params or {}), **_b123_trial_settings(trial)}
+ 
+ 
+-def _b123_load_generation(generation_dir, expected_sidecar_sha256):
+-    """(sidecar, arrays) of one generation; both files are checked by sha256 before use."""
++def _b123_load_generation(generation_dir, expected_sidecar_sha256, keys=None):
++    """(sidecar, arrays `keys`, default all) of one generation; both files checked by sha256 first."""
+     import hashlib
+     import io
+     from utils import run_finalizer as rf
+@@ -650,8 +650,8 @@ def _b123_load_generation(generation_dir, expected_sidecar_sha256):
+             f"{generation_dir.name}: {rf.CANONICAL_NPZ_NAME} hashes to {npz_sha}, its sidecar "
+             f"records {sidecar['artifact_sha256']}")
+     with np.load(io.BytesIO(raw)) as z:
+-        arrays = {k: z[k] for k in ("seeds", "score", "trial_number", "skip_mode",
+-                                    *_B123_WINDOW_KEYS, *_B123_COUNT_KEYS)}
++        arrays = {k: z[k] for k in keys or ("seeds", "score", "trial_number", "skip_mode",
++                                            *_B123_WINDOW_KEYS, *_B123_COUNT_KEYS)}
+     return sidecar, arrays
+ 
+ 
+@@ -713,6 +713,30 @@ def _b123_row_groups(output_root="."):
+     return tip, tip_sha, groups
+ 
+ 
++def step1_generation_row_floor(output_root="."):
++    """[s935a B1] The highest row number (`trial_number`) among the rows of the generation that
++    is current in `output_root`; 0 when none is published. Step 1's finalizer merges a run into
++    that generation, so a run that numbers its rows above this keeps every row number of the
++    cumulative generation unique, whatever started the run. A current generation whose rows
++    cannot be read raises PriorGenerationError: the finalizer would refuse it at the end too."""
++    import os
++    from utils import run_finalizer as rf
++    root = _patch_Path(output_root) / rf.ACCUMULATOR_DIRNAME
++    try:
++        try:
++            os.lstat(root / rf.CURRENT_POINTER_NAME)
++        except FileNotFoundError: # only a name that is truly missing is "no generation yet"
++            return 0
++        gdir = rf._validate_current_pointer(root)
++        rows = _b123_load_generation(gdir, rf._parse_generation_dir_name(gdir.name)[1],
++                                     keys=("trial_number",))[1]
++        return int(rows["trial_number"].max()) if rows["trial_number"].size else 0
++    except Exception as e:
++        raise rf.PriorGenerationError(
++            f"the row numbers of the current generation in {root} cannot be read ({e}); Step 1 "
++            f"stops before its first trial rather than number its rows from 1 again") from e
++
++
+ def _b123_settings_paths(output_root, generation_id):
+     """(settings file, the file that records its sha256) of one generation."""
+     from utils import run_finalizer as rf
+@@ -2051,19 +2075,15 @@ class OptunaBayesianSearch:
+                 offset = trial.suggest_int('offset',
+                                           bounds.min_offset,
+                                           bounds.max_offset)
+-                session_idx = trial.suggest_int('session_idx',
+-                                               0,
+-                                               len(bounds.session_options) - 1)
++                session_idx = trial.suggest_int('session_idx', *bounds.session_indices())  # [s935a B2]
+             else:
+                 # On: the anchor's range depends on the window size and the session filter,
+                 # so both are drawn first. `offset` keeps its legacy name (= window_anchor,
+                 # as canonical array 4 does). A pinned (enqueued) value is a fixed param and
+                 # Optuna would only WARN when it is out of range, so every choice, sampled or
+                 # pinned, is validated by the one route before WindowConfig exists.
+-                session_idx = trial.suggest_int('session_idx',
+-                                               0,
+-                                               len(bounds.session_options) - 1)
+-                _ad_sessions = bounds.session_options[session_idx]
++                session_idx = trial.suggest_int('session_idx', *bounds.session_indices())  # [s935a B2]
++                _ad_sessions = bounds.offered_session(session_idx)
+                 _anchor_domain.check_window_size(window_size, _ad_sessions)
+                 _ad_lo, _ad_hi = _anchor_domain.effective_range(window_size, _ad_sessions)
+                 offset = trial.suggest_int('offset', _ad_lo, _ad_hi)
+@@ -2104,7 +2124,7 @@ bounds.max_skip_max)
+             config = WindowConfig(
+                 window_size=window_size,
+                 offset=offset,
+-                sessions=bounds.session_options[session_idx],
++                sessions=bounds.offered_session(session_idx),   # [s935a B2]
+                 skip_min=skip_min,
+                 skip_max=skip_max,
+                 forward_threshold=round(forward_threshold, 2),
+@@ -2224,7 +2244,6 @@ bounds.max_skip_max)
+ 
+         # Create persistent storage for the study
+         import time
+-        import glob as _glob
+         import os as _os
+ 
+         # --- Resume logic (S114/S116 patch, upgraded S115 R4) ---
+@@ -2243,14 +2262,27 @@ bounds.max_skip_max)
+ 
+         if resume_study:
+             from utils.step1_sampler import (resume_identity_conflict as _s1s_resume_conflict,
+-                                             Step1SamplerError as _S1SamResumeErr)
++                                             Step1SamplerError as _S1SamResumeErr, driver_error as _s1s_error)
++            from window_optimizer_integration_final import (                 # [s956a]
++                _session_options_conflict as _s1n_conflict, Step1SearchPreflightError as _S1PreErr)
++
++            def _unread(_what, _why, _did="read"): # [Beta R2 Q2] only a confirmed absence is "not found"
++                return _S1PreErr(
++                    f"resume refused before any trial: {_what} could not be {_did} ({_s1s_error(_why)}). "
++                    f"No study was opened in its place and nothing was appended to it; start again when it can be read")
+             # specific study_name takes priority over auto-select
+             if study_name:
+                 _candidate_dbs = [f"optuna_studies/{study_name}.db"]
+                 print(f"   🔄 Requested study: {study_name}")
+             else:
++                try:
++                    _names = _os.listdir("optuna_studies")  # [Beta R3 Q1] read once: glob answers [] for a failed read
++                except FileNotFoundError:
++                    _names = []
++                except OSError as _e:
++                    raise _unread("the folder optuna_studies", _e) from _e
+                 _candidate_dbs = sorted(
+-                    _glob.glob("optuna_studies/window_opt_*.db"),
++                    [f"optuna_studies/{_n}" for _n in _names if _n.startswith("window_opt_") and _n.endswith(".db")],
+                     key=_os.path.getmtime,
+                     reverse=True
+                 )
+@@ -2258,9 +2290,13 @@ bounds.max_skip_max)
+             _autopick_refusals = []
+             _checkpoint_binding_refused = False
+             for _candidate_db in _candidate_dbs:
+-                if not _os.path.exists(_candidate_db):
++                try:
++                    _os.stat(_candidate_db)
++                except FileNotFoundError:
+                     print(f"   ⚠️  Study DB not found: {_candidate_db}")
+                     continue
++                except OSError as _e:
++                    raise _unread(f"study file {_candidate_db}", _e, "checked") from _e
+                 _candidate_name = _os.path.splitext(_os.path.basename(_candidate_db))[0]
+                 _candidate_storage = f"sqlite:///{_OPTUNA_STORAGE_BASE}/{_candidate_db}"
+                 # [B123 d4, s550a; Beta R5 Q5] the self-check before each candidate study file is
+@@ -2269,6 +2305,7 @@ bounds.max_skip_max)
+                 # `try` below. No run folder: no check.
+                 from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_c
+                 _d4_guard_c("Optuna resume candidate open")
++                _candidate_study = None # a KeyError after the load is not "no study of this name"
+                 try:
+                     _candidate_study = optuna.load_study(
+                         study_name=_candidate_name,
+@@ -2296,6 +2333,8 @@ bounds.max_skip_max)
+                     if _s1s_conflict:
+                         print(f"   📊 Study {_candidate_name}: random screen study (never resumed) — skipping")
+                         continue
++                    # [s956a, Beta R1 Q1/Q4] session sets: before the resume record, mixed mark, first ask
++                    _s1n_why = _s1n_conflict(_candidate_study, getattr(bounds, "session_index_range", None))
+                     if getattr(self, '_step1_screen_study_tag', None) is not None:
+                         # [s95f SCREEN RESUME CHECK] Beta X-DISCOVERY-BOUNDARY R1 Q4: a study
+                         # tagged for another screen run (objective, settings, dataset, boundary
+@@ -2332,6 +2371,9 @@ bounds.max_skip_max)
+                     # many it holds — the old `_candidate_completed < max_iterations` cap
+                     # (the per-run budget) is gone with the old meaning.
+                     if _candidate_completed > 0:
++                        if _s1n_why and study_name:    # [s966a] a study with no COMPLETE trial is skipped, as on main
++                            raise _S1PreErr(f"resume of study {_candidate_name!r} refused before any "
++                                            f"trial: {_s1n_why}. Nothing was appended")
+                         # [RISK-3 2026-12-07, attack s126c RISK 3] the AUTOMATIC pick is
+                         # refused unless the study's RECORDED identity (dataset, PRNG,
+                         # seed range) matches this run's — otherwise the auto-pick can
+@@ -2349,6 +2391,9 @@ bounds.max_skip_max)
+                                 print(f"   ⛔ {_line}")
+                                 _autopick_refusals.append(_line)
+                                 continue
++                            if _s1n_why:     # [s956a] after the identity check, which is unchanged
++                                print(f"   📊 Study {_candidate_name}: other session sets ({_s1n_why}) — skipping")
++                                continue
+                         _resume = True
+                         _resumed_completed = _candidate_completed
+                         study_name = _candidate_name
+@@ -2365,10 +2410,14 @@ bounds.max_skip_max)
+                         break
+                     else:
+                         print(f"   📊 Study {_candidate_name}: {_candidate_completed} trials — skipping")
+-                except _S1SamResumeErr:
++                except (_S1SamResumeErr, _S1PreErr):
+                     raise
+-                except Exception as _e:
++                except KeyError as _e: # the store was read and holds no study of this name
++                    if _candidate_study is not None:
++                        raise _unread(f"study {_candidate_name!r}", _e) from _e
+                     print(f"   ⚠️  Could not load {_candidate_name} ({_e})")
++                except Exception as _e:
++                    raise _unread(f"study {_candidate_name!r}", _e) from _e
+             if getattr(self, '_step1_screen_study_tag', None) is not None and \
+                     getattr(self, '_step1_screen_resume_refusal', None) is not None:
+                 # [s95f SCREEN RESUME CHECK] raised outside the per-candidate try, whose broad
+@@ -2834,8 +2883,7 @@ class GaussianProcessBayesianSearch:
+         ))
+         session_idx = int(np.clip(
+             vec[2] * len(bounds.session_options),
+-            0,
+-            len(bounds.session_options) - 1
++            *bounds.session_indices()   # [s935a B2] the offered sets only
+         ))
+         skip_min = int(np.clip(
+             vec[3] * (bounds.max_skip_min - bounds.min_skip_min) + bounds.min_skip_min,
+@@ -2904,7 +2952,8 @@ class GaussianProcessBayesianSearch:
+             config = WindowConfig(
+                 window_size=random.randint(bounds.min_window_size, bounds.max_window_size),
+                 offset=random.randint(bounds.min_offset, bounds.max_offset),
+-                sessions=random.choice(bounds.session_options),
++                sessions=random.choice(bounds.session_options[  # [s935a B2] offered sets only
++                    bounds.session_indices()[0]:bounds.session_indices()[1] + 1]),
+                 skip_min=random.randint(bounds.min_skip_min, bounds.max_skip_min),
+                 skip_max=random.randint(bounds.min_skip_max, bounds.max_skip_max),
+                 forward_threshold=round(random.uniform(bounds.min_forward_threshold, bounds.max_forward_threshold), 2),
+diff --git a/window_optimizer_integration_final.py b/window_optimizer_integration_final.py
+index 380ba01..9b7614f 100644
+--- a/window_optimizer_integration_final.py
++++ b/window_optimizer_integration_final.py
+@@ -2260,6 +2260,35 @@ def _skip_delivery_study_check(study, deliver_on, trial_number):
+             f"({SKIP_DELIVERY_STUDY_ATTR}={tag!r}); a baseline run may not add trials to it")
+ 
+ 
++SESSION_OPTIONS_STUDY_ATTR = "step1_session_index_range"
++
++
++def _session_options_conflict(study, offered, trial_number=None):
++    """[s956a] _session_options_study_check's rule, answering only (writes nothing): why the study may not
++    continue under `offered`, else None. trial_number None: every trial is earlier (study selection)."""
++    offered = list(offered) if offered else None
++    tag = (study.user_attrs or {}).get(SESSION_OPTIONS_STUDY_ATTR)
++    earlier = [t for t in study.trials if trial_number is None or t.number < int(trial_number)]
++    if tag == offered or (tag is None and not earlier):
++        return None
++    return (f"study {study.study_name!r} was searched with session_idx {tag or 'all'} offered "
++            f"({len(earlier)} earlier trial(s)), and this run's dataset offers {offered or 'all'}; a "
++            f"study is continued only under the session sets it was opened with")
++
++
++def _session_options_study_check(study, offered, trial_number):
++    """[s935a B2] session_idx indexes SearchBounds.session_options; the dataset decides which of
++    them are offered (`offered`: [first, last], None when all are). A study opened under one offer
++    is not continued under another: at the first trial, before its sieve, a fresh study is tagged
++    with a narrowed offer, and a study whose tag differs is refused. A study with all sets offered
++    carries no tag, so every study made before this resumes on a dataset that holds every set."""
++    why = _session_options_conflict(study, offered, trial_number)
++    if why:
++        raise Step1SearchPreflightError(why + ". Refused before the sieve")
++    if (study.user_attrs or {}).get(SESSION_OPTIONS_STUDY_ATTR) != offered:
++        study.set_user_attr(SESSION_OPTIONS_STUDY_ATTR, offered)
++
++
+ SKIP_DELIVERY_ROOT_MARKER = os.path.join(".s172_accumulator", "skip_delivery_arm")
+ 
+ 
+@@ -2428,6 +2457,8 @@ class Step1ChunkState:
+             self.study_name = optuna_trial.study.study_name
+             _skip_delivery_study_check(optuna_trial.study,
+                                        getattr(self, "skip_delivery_on", False), n)
++            _session_options_study_check(optuna_trial.study,                    # [s935a B2]
++                                         getattr(self, "session_tag", None), n)
+             # [WINDOW-ANCHOR BRIEF II] same arm separation for the anchor domain
+             from utils.window_anchor_domain import anchor_domain_study_check
+             anchor_domain_study_check(optuna_trial.study,
+@@ -3293,6 +3324,7 @@ def add_window_optimizer_to_coordinator():
+                         screen_config: str = None,                     # [SCREEN] hop 3 of 3
+                         step1_sampler: str = 'optuna_bayesian',   # [STEP1 SAMPLER] hop 3 of 3
+                         step1_sampler_seed: int = None,           # [STEP1 SAMPLER] hop 3 of 3
++                        session_index_range=None,    # [s935a B2] hop 3: the offered session sets
+                         rule_a_cap: str = 'on'):     # [ITEM 6 LANE C] Step 0 switch b, hop 3 of 3
+         # `resume_checkpoint` accepts an exact run ID or a checkpoint label.
+         # Empty means no resume. It is resolved exclusively beneath
+@@ -3386,6 +3418,12 @@ def add_window_optimizer_to_coordinator():
+             warm_start_skip_min, warm_start_skip_max)
+         _step1_skip_delivery_preflight(_s1_search_ctx, _s1_skip_delivery_on,
+                                        resume_study=resume_study, study_name=study_name)
++        if _s1_pinned and session_index_range and not (                    # [s935a B2]
++                session_index_range[0] <= warm_start_session_idx <= session_index_range[1]):
++            raise Step1SearchPreflightError(
++                f"warm_start_session_idx={warm_start_session_idx} names a session set this run's "
++                f"dataset does not hold; it offers session_idx {list(session_index_range)}. "
++                f"No study was opened and no sieve was started")
+         _step1_skip_delivery_root_arm(_s1_skip_delivery_on, create=True)
+         # [WINDOW-ANCHOR BRIEF II] the setting's one validator and its fail-closed edges,
+         # before any study is created or loaded and before any dispatch. Off: the only effect
+@@ -3438,6 +3476,8 @@ def add_window_optimizer_to_coordinator():
+         _s1_chunk = Step1ChunkState(_s1_search_ctx, prng_base, test_both_modes,
+                                     seed_start, seed_count, max_iterations, None)
+         _s1_chunk.skip_delivery_on = _s1_skip_delivery_on
++        # [s935a B2] the offered session sets are part of the study's identity (None: all of them)
++        _s1_chunk.session_tag = list(session_index_range) if session_index_range else None
+         _s1_chunk.anchor_domain_tag = _s1_anchor_tag      # [WINDOW-ANCHOR BRIEF II]
+         # [STEP1 CHEAP SCREEN] validated here, before any study or dispatch. Default: nothing
+         # is set, and the scorer below is BidirectionalCountScorer() as before.
+@@ -3524,7 +3564,6 @@ def add_window_optimizer_to_coordinator():
+             # (v6 8.2) and raises here; with it off this returns None and does nothing.
+             _u34_open_allocation(self, n_parallel)
+             import multiprocessing as _mp
+-            import glob as _mpglob
+             import time as _mptime
+ 
+             # [S140b-NP2] Build warm_start_params from DB
+@@ -3691,6 +3730,8 @@ def add_window_optimizer_to_coordinator():
+                             optuna_trial=optuna_trial,
+                         )
+ 
++                    _local_bounds.session_index_range = (       # [s935a B2] the offered sets
++                        _s1_chunk.session_tag and tuple(_s1_chunk.session_tag))
+                     _pstorage = _opt2.storages.RDBStorage(
+                         url=storage_url,
+                         engine_kwargs={"connect_args": {"timeout": 20}}
+@@ -3707,8 +3748,8 @@ def add_window_optimizer_to_coordinator():
+                         off = trial.suggest_int('offset',
+                                                 _local_bounds.min_offset,
+                                                 _local_bounds.max_offset)
+-                        si  = trial.suggest_int('session_idx', 0,
+-                                                len(_local_bounds.session_options) - 1)
++                        si  = trial.suggest_int('session_idx',      # [s935a B2]
++                                                *_local_bounds.session_indices())
+                         skn = trial.suggest_int('skip_min',
+                                                 _local_bounds.min_skip_min,
+                                                 _local_bounds.max_skip_min)
+@@ -3723,7 +3764,7 @@ def add_window_optimizer_to_coordinator():
+                                                   _local_bounds.max_reverse_threshold)
+                         cfg = WindowConfig(
+                             window_size=ws, offset=off,
+-                            sessions=_local_bounds.session_options[si],
++                            sessions=_local_bounds.offered_session(si),   # [s935a B2]
+                             skip_min=skn, skip_max=skx,
+                             forward_threshold=round(ft, 2),
+                             reverse_threshold=round(rt, 2),
+@@ -3773,8 +3814,9 @@ def add_window_optimizer_to_coordinator():
+             # trial; automatic selection skips such studies. Reads only. Fix pass 4 (attack
+             # s92x #3): a store that exists but cannot be read (locked, damaged) is never handed
+             # to the workers as legacy: named, refused before any worker starts; automatic,
+-            # skipped with one printed line (utils/step1_sampler.default_resume_pick).
+-            from utils.step1_sampler import default_resume_pick as _s1s_mp_pick
++            # refused as well since 2026-12-29 (owner): utils/step1_sampler.default_resume_pick.
++            from utils.step1_sampler import (default_resume_pick as _s1s_mp_pick, driver_error as _s1s_mp_why,
++                                             Step1SamplerError as _s1s_mp_err)
+             _s1s_mp_url = (lambda _n: "sqlite:////home/michael/distributed_prng_analysis/"
+                                       f"optuna_studies/{_n}.db")
+             if resume_study and study_name:
+@@ -3785,8 +3827,16 @@ def add_window_optimizer_to_coordinator():
+                 )
+                 print(f"   [n_parallel] Workers RESUME study: {_mp_study_name}")
+             elif resume_study:
++                try:
++                    _mp_names = os.listdir("optuna_studies")  # [Beta R3 Q1] read once: glob answers [] for a failed read
++                except FileNotFoundError:
++                    _mp_names = []
++                except OSError as _e:  # [s992a] said as with one worker
++                    raise _s1s_mp_err("automatic resume refused before any worker starts: the folder optuna_studies "
++                                      f"could not be read ({_s1s_mp_why(_e)}); no other study is taken or opened in "
++                                      "its place; nothing was written to a study") from _e
+                 _mp_dbs = sorted(
+-                    _mpglob.glob("optuna_studies/window_opt_*.db"),
++                    [f"optuna_studies/{_n}" for _n in _mp_names if _n.startswith("window_opt_") and _n.endswith(".db")],
+                     key=os.path.getmtime, reverse=True
+                 )
+                 _s1s_mp_first = _s1s_mp_pick("", [
+@@ -3842,6 +3892,8 @@ def add_window_optimizer_to_coordinator():
+                     sampler=_setup_sampler,
+                     load_if_exists=True,
+                 )
++                _session_options_study_check(_setup_study, _s1_chunk.session_tag,   # [s935a B2]
++                                             len(_setup_study.trials))
+                 if len(_setup_study.trials) == 0:
+                     # [S140b-NP2] Dynamic warm-start with fallback
+                     _ws_trial = dict(_warm_start_params) if _warm_start_params else {}
+@@ -4192,6 +4244,7 @@ def add_window_optimizer_to_coordinator():
+             # [SKIP-DELIVERY SWITCH] on: the bounds object checked at preflight is the one
+             # the sampler uses; off: loaded exactly as before
+             bounds = _s1_skip_bounds if _s1_skip_bounds is not None else SearchBounds.from_config()
++            bounds.session_index_range = _s1_chunk.session_tag and tuple(_s1_chunk.session_tag)  # [s935a B2]
+             # [S172 D6.2 §4.4] The record's `trial_number` comes from THIS
+             # counter (see `test_config` below), not from `trial.number`. It is
+             # a process-local RECORD ORDINAL, 1-based, that restarts at 1 every
+@@ -4216,11 +4269,21 @@ def add_window_optimizer_to_coordinator():
+             # produced the off-by-one that rejected every normal resume. It is
+             # never forwarded to the study body and never compared against
+             # `trial.number`.
++            # [s935a B1] and above every row number of the generation this run merges into (the
++            # finalizer below takes the root's current generation): a run that adds to a cumulative
++            # generation, fresh, by --resume-study or by a checkpoint, never repeats a row number
++            from window_optimizer_bayesian import step1_generation_row_floor as _s1_gen_floor
++            _s1_generation_floor = _s1_gen_floor(Path.cwd())
+             trial_counter = {'count': int(_d6_2_resume_record_ordinal_floor or 0)}
++            trial_counter['count'] = max(trial_counter['count'], _s1_generation_floor)
++            if _s1_generation_floor:
++                print(f"[s935a] the current generation's highest row number is "
++                      f"{_s1_generation_floor}; this run numbers its rows from "
++                      f"{trial_counter['count'] + 1}")
+             if _d6_2_resume_record_ordinal_floor:
+                 print(f"[S172-D6.2-CHECKPOINT] record trial ordinal begins "
+                       f"above the recovered namespace: next trial_number = "
+-                      f"{int(_d6_2_resume_record_ordinal_floor) + 1}")
++                      f"{trial_counter['count'] + 1}")
+ 
+         def test_config(config,
+                         ss=seed_start, sc=seed_count,

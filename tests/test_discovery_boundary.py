@@ -2098,7 +2098,15 @@ def _nonscreen_live(rel):
 # line offsets. Pin offsets exclude s95f, item 7 U4 and B161 (registered by text above), and
 # include earlier registrations.
 # Landed offsets come from the exact parent-to-commit diff with zero lines of context.
-_D4_THIS_COMMIT = "B166-d4-this-commit"   # [s550a] see _register_nonscreen_hunks
+_ROWS_THIS_COMMIT = "step1-rows-this-commit"  # see _register_nonscreen_hunks
+_ROWS_LINES_SHA256 = {  # the added lines of the listed ranges, in order
+    "window_optimizer.py":
+        "9f6cb0432f3424d6650806f5686d6b69a33e1c7e41ca7553caee346ab0d9ec89",
+    "window_optimizer_bayesian.py":
+        "af8233e11b4b85e62b3de03ff136466302f2d6eebb78e04fb60800fe152869ee",
+    "window_optimizer_integration_final.py":
+        "e28de5110c33a78aeeab17c43345bc05872ec86dcf43af570b7155023e0786a0",
+}
 _NONSCREEN_HUNKS = {
     "window_optimizer.py": (
         # Land 8 70dedf8, B106/B107 and Run 3 option (i).
@@ -2133,14 +2141,22 @@ _NONSCREEN_HUNKS = {
             (2087, 5, 2100, 7),
         )),
         # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
-        # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
-        (_D4_THIS_COMMIT, (
+        # existed; it landed as aafa0c0.
+        ("aafa0c09e7b9eacc56762ff55225ef9f1540bbb7", (
             (1180, 0, 1185, 2),
             (1381, 0, 1396, 2),
             (1416, 0, 1433, 2),
             (1433, 0, 1452, 2),
             (1482, 0, 1503, 2),
             (1490, 1, 1513, 4),
+        )),
+        # Step 1's rows (corrections B1 and B2), landed with this registration.
+        (_ROWS_THIS_COMMIT, (
+            (165, 1, 166, 32),
+            (264, 1, 296, 2),
+            (1012, 0, 1050, 4),
+            (1178, 0, 1220, 2),
+            (1371, 1, 1415, 1),
         )),
     ),
     "window_optimizer_bayesian.py": (
@@ -2200,7 +2216,7 @@ _NONSCREEN_HUNKS = {
             (2419, 0, 2471, 10),
         )),
         # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
-        # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
+        # existed; it landed as aafa0c0.
         # [s557a, s552b GAP-3; owner 2026-12-22 3:24 PM item 1] one hunk added, (1254, 0, 1284, 4):
         # the guard before the settings-pair loop in write_published_trials_record; the landed
         # starts after it move by 4. Recomputed against the pin and checked by replay.
@@ -2219,6 +2235,30 @@ _NONSCREEN_HUNKS = {
             (2358, 0, 2435, 6),
             (2366, 0, 2449, 1),
             (2530, 0, 2614, 1),
+        )),
+        # Step 1's rows (corrections B1 and B2), landed with this registration.
+        (_ROWS_THIS_COMMIT, (
+            (635, 2, 635, 2),
+            (652, 2, 652, 2),
+            (715, 0, 715, 24),
+            (2052, 3, 2077, 1),
+            (2061, 4, 2084, 2),
+            (2105, 1, 2126, 1),
+            (2225, 1, 2246, 0),
+            (2244, 1, 2264, 8),
+            (2250, 0, 2277, 6),
+            (2251, 1, 2284, 1),
+            (2259, 1, 2292, 3),
+            (2262, 0, 2297, 2),
+            (2270, 0, 2307, 1),
+            (2297, 0, 2335, 2),
+            (2315, 0, 2373, 3),
+            (2332, 0, 2393, 3),
+            (2348, 1, 2412, 1),
+            (2350, 1, 2414, 3),
+            (2352, 0, 2418, 2),
+            (2808, 2, 2885, 1),
+            (2878, 1, 2954, 2),
         )),
     ),
     "window_optimizer_integration_final.py": (
@@ -2301,8 +2341,8 @@ _NONSCREEN_HUNKS = {
             (4140, 0, 4378, 4),
         )),
         # B166 d4 (checkpoint-folder lock), the landing of row B166. [s550a] Registered before its commit
-        # exists: _D4_THIS_COMMIT stands for "this commit" (see _register_nonscreen_hunks).
-        (_D4_THIS_COMMIT, (
+        # existed; it landed as aafa0c0.
+        ("aafa0c09e7b9eacc56762ff55225ef9f1540bbb7", (
             (807, 0, 807, 11),
             (852, 0, 863, 8),
             (940, 0, 959, 10),
@@ -2325,24 +2365,43 @@ _NONSCREEN_HUNKS = {
             (4698, 0, 4840, 2),
             (4726, 0, 4870, 5),
         )),
+        # Step 1's rows (corrections B1 and B2), landed with this registration.
+        (_ROWS_THIS_COMMIT, (
+            (2262, 0, 2262, 29),
+            (2430, 0, 2459, 2),
+            (3295, 0, 3326, 1),
+            (3388, 0, 3420, 6),
+            (3440, 0, 3478, 2),
+            (3526, 1, 3566, 0),
+            (3693, 0, 3732, 2),
+            (3709, 2, 3750, 2),
+            (3725, 1, 3766, 1),
+            (3775, 2, 3816, 3),
+            (3787, 0, 3829, 8),
+            (3788, 1, 3838, 1),
+            (3844, 0, 3894, 2),
+            (4194, 0, 4246, 1),
+            (4218, 0, 4271, 5),
+            (4219, 0, 4277, 5),
+            (4222, 1, 4285, 1),
+        )),
     ),
 }
 
 
-# [s550a, row B166 d4; owner 2026-12-22 1:20 PM item 2] d4's hunks are registered in the same
-# landing as d4 itself, so the landed commit cannot be named in the file (a commit cannot carry its
-# own sha). _D4_THIS_COMMIT stands for "this commit": its landed lines are read from the working
-# tree, which at that commit is the committed file. NOTE FOR THE LEAD: after d4 lands, replace
-# _D4_THIS_COMMIT in the three d4 entries with the landed sha (the offsets stay as they are), and
-# then this branch and the name can go; until then a later edit inside one of d4's listed ranges
-# would be replayed from the live file, while any shift of lines still reds the exact comparison.
+# [step 1's rows, 2026-12-29] Their hunks land in the same commit as this registration, so that commit
+# cannot be named here (a commit cannot carry its own sha). _ROWS_THIS_COMMIT stands for it: the listed
+# ranges are read from the working tree and must hold exactly the lines whose sha256 stands above. After
+# the landing the landed sha can take its place, as it did for B166 d4; the offsets stay as they are.
 def _register_nonscreen_hunks(src, rel, commit, hunks):
     """Replay only the listed landed hunks on the comparison base."""
-    if commit == _D4_THIS_COMMIT:
+    if commit == _ROWS_THIS_COMMIT:
         with open(os.path.join(ROOT, rel), "rb") as fh:
             landed = fh.read()
-        if rel == "window_optimizer.py":     # [l161a] its offsets are those of the file before items 43 and 35
-            landed = _strip_item43(landed.decode()).encode()
+        rows = landed.decode().splitlines(keepends=True)
+        added = "".join("".join(rows[at:at + n]) for _, _, at, n in hunks)
+        check(hashlib.sha256(added.encode()).hexdigest() == _ROWS_LINES_SHA256[rel], "NS-text",
+              f"{rel}: the registered lines of Step 1's rows are not the ones that landed")
     else:
         landed = subprocess.check_output(["git", "-C", ROOT, "show", f"{commit}:{rel}"])
     landed_lines = landed.decode().splitlines(keepends=True)

@@ -171,7 +171,7 @@ def _drive_study_body(module, *, resume):
 
     def rec_load(*a, **k):
         seen.append(("load_study", k.get("storage")))
-        raise RuntimeError("recorder: load refused")  # caught by the resume loop
+        raise KeyError("recorder: no such study")  # "not found": the resume loop goes on
 
     optuna.create_study, optuna.load_study = rec_create, rec_load
     prev = os.getcwd()

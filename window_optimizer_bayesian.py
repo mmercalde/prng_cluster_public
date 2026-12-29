@@ -633,8 +633,8 @@ def latest_trial_record(trial) -> Dict[str, Any]:
             "params": _b123_possible(trial.params or {}), **_b123_trial_settings(trial)}
 
 
-def _b123_load_generation(generation_dir, expected_sidecar_sha256):
-    """(sidecar, arrays) of one generation; both files are checked by sha256 before use."""
+def _b123_load_generation(generation_dir, expected_sidecar_sha256, keys=None):
+    """(sidecar, arrays `keys`, default all) of one generation; both files checked by sha256 first."""
     import hashlib
     import io
     from utils import run_finalizer as rf
@@ -650,8 +650,8 @@ def _b123_load_generation(generation_dir, expected_sidecar_sha256):
             f"{generation_dir.name}: {rf.CANONICAL_NPZ_NAME} hashes to {npz_sha}, its sidecar "
             f"records {sidecar['artifact_sha256']}")
     with np.load(io.BytesIO(raw)) as z:
-        arrays = {k: z[k] for k in ("seeds", "score", "trial_number", "skip_mode",
-                                    *_B123_WINDOW_KEYS, *_B123_COUNT_KEYS)}
+        arrays = {k: z[k] for k in keys or ("seeds", "score", "trial_number", "skip_mode",
+                                            *_B123_WINDOW_KEYS, *_B123_COUNT_KEYS)}
     return sidecar, arrays
 
 
@@ -711,6 +711,30 @@ def _b123_row_groups(output_root="."):
         if pending.size:
             sidecar, sidecar_sha, age = p_sidecar, p_sha, age + 1
     return tip, tip_sha, groups
+
+
+def step1_generation_row_floor(output_root="."):
+    """[s935a B1] The highest row number (`trial_number`) among the rows of the generation that
+    is current in `output_root`; 0 when none is published. Step 1's finalizer merges a run into
+    that generation, so a run that numbers its rows above this keeps every row number of the
+    cumulative generation unique, whatever started the run. A current generation whose rows
+    cannot be read raises PriorGenerationError: the finalizer would refuse it at the end too."""
+    import os
+    from utils import run_finalizer as rf
+    root = _patch_Path(output_root) / rf.ACCUMULATOR_DIRNAME
+    try:
+        try:
+            os.lstat(root / rf.CURRENT_POINTER_NAME)
+        except FileNotFoundError: # only a name that is truly missing is "no generation yet"
+            return 0
+        gdir = rf._validate_current_pointer(root)
+        rows = _b123_load_generation(gdir, rf._parse_generation_dir_name(gdir.name)[1],
+                                     keys=("trial_number",))[1]
+        return int(rows["trial_number"].max()) if rows["trial_number"].size else 0
+    except Exception as e:
+        raise rf.PriorGenerationError(
+            f"the row numbers of the current generation in {root} cannot be read ({e}); Step 1 "
+            f"stops before its first trial rather than number its rows from 1 again") from e
 
 
 def _b123_settings_paths(output_root, generation_id):
@@ -2051,19 +2075,15 @@ class OptunaBayesianSearch:
                 offset = trial.suggest_int('offset',
                                           bounds.min_offset,
                                           bounds.max_offset)
-                session_idx = trial.suggest_int('session_idx',
-                                               0,
-                                               len(bounds.session_options) - 1)
+                session_idx = trial.suggest_int('session_idx', *bounds.session_indices())  # [s935a B2]
             else:
                 # On: the anchor's range depends on the window size and the session filter,
                 # so both are drawn first. `offset` keeps its legacy name (= window_anchor,
                 # as canonical array 4 does). A pinned (enqueued) value is a fixed param and
                 # Optuna would only WARN when it is out of range, so every choice, sampled or
                 # pinned, is validated by the one route before WindowConfig exists.
-                session_idx = trial.suggest_int('session_idx',
-                                               0,
-                                               len(bounds.session_options) - 1)
-                _ad_sessions = bounds.session_options[session_idx]
+                session_idx = trial.suggest_int('session_idx', *bounds.session_indices())  # [s935a B2]
+                _ad_sessions = bounds.offered_session(session_idx)
                 _anchor_domain.check_window_size(window_size, _ad_sessions)
                 _ad_lo, _ad_hi = _anchor_domain.effective_range(window_size, _ad_sessions)
                 offset = trial.suggest_int('offset', _ad_lo, _ad_hi)
@@ -2104,7 +2124,7 @@ bounds.max_skip_max)
             config = WindowConfig(
                 window_size=window_size,
                 offset=offset,
-                sessions=bounds.session_options[session_idx],
+                sessions=bounds.offered_session(session_idx),   # [s935a B2]
                 skip_min=skip_min,
                 skip_max=skip_max,
                 forward_threshold=round(forward_threshold, 2),
@@ -2224,7 +2244,6 @@ bounds.max_skip_max)
 
         # Create persistent storage for the study
         import time
-        import glob as _glob
         import os as _os
 
         # --- Resume logic (S114/S116 patch, upgraded S115 R4) ---
@@ -2243,14 +2262,27 @@ bounds.max_skip_max)
 
         if resume_study:
             from utils.step1_sampler import (resume_identity_conflict as _s1s_resume_conflict,
-                                             Step1SamplerError as _S1SamResumeErr)
+                                             Step1SamplerError as _S1SamResumeErr, driver_error as _s1s_error)
+            from window_optimizer_integration_final import (                 # [s956a]
+                _session_options_conflict as _s1n_conflict, Step1SearchPreflightError as _S1PreErr)
+
+            def _unread(_what, _why, _did="read"): # [Beta R2 Q2] only a confirmed absence is "not found"
+                return _S1PreErr(
+                    f"resume refused before any trial: {_what} could not be {_did} ({_s1s_error(_why)}). "
+                    f"No study was opened in its place and nothing was appended to it; start again when it can be read")
             # specific study_name takes priority over auto-select
             if study_name:
                 _candidate_dbs = [f"optuna_studies/{study_name}.db"]
                 print(f"   🔄 Requested study: {study_name}")
             else:
+                try:
+                    _names = _os.listdir("optuna_studies")  # [Beta R3 Q1] read once: glob answers [] for a failed read
+                except FileNotFoundError:
+                    _names = []
+                except OSError as _e:
+                    raise _unread("the folder optuna_studies", _e) from _e
                 _candidate_dbs = sorted(
-                    _glob.glob("optuna_studies/window_opt_*.db"),
+                    [f"optuna_studies/{_n}" for _n in _names if _n.startswith("window_opt_") and _n.endswith(".db")],
                     key=_os.path.getmtime,
                     reverse=True
                 )
@@ -2258,9 +2290,13 @@ bounds.max_skip_max)
             _autopick_refusals = []
             _checkpoint_binding_refused = False
             for _candidate_db in _candidate_dbs:
-                if not _os.path.exists(_candidate_db):
+                try:
+                    _os.stat(_candidate_db)
+                except FileNotFoundError:
                     print(f"   ⚠️  Study DB not found: {_candidate_db}")
                     continue
+                except OSError as _e:
+                    raise _unread(f"study file {_candidate_db}", _e, "checked") from _e
                 _candidate_name = _os.path.splitext(_os.path.basename(_candidate_db))[0]
                 _candidate_storage = f"sqlite:///{_OPTUNA_STORAGE_BASE}/{_candidate_db}"
                 # [B123 d4, s550a; Beta R5 Q5] the self-check before each candidate study file is
@@ -2269,6 +2305,7 @@ bounds.max_skip_max)
                 # `try` below. No run folder: no check.
                 from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_c
                 _d4_guard_c("Optuna resume candidate open")
+                _candidate_study = None # a KeyError after the load is not "no study of this name"
                 try:
                     _candidate_study = optuna.load_study(
                         study_name=_candidate_name,
@@ -2296,6 +2333,8 @@ bounds.max_skip_max)
                     if _s1s_conflict:
                         print(f"   📊 Study {_candidate_name}: random screen study (never resumed) — skipping")
                         continue
+                    # [s956a, Beta R1 Q1/Q4] session sets: before the resume record, mixed mark, first ask
+                    _s1n_why = _s1n_conflict(_candidate_study, getattr(bounds, "session_index_range", None))
                     if getattr(self, '_step1_screen_study_tag', None) is not None:
                         # [s95f SCREEN RESUME CHECK] Beta X-DISCOVERY-BOUNDARY R1 Q4: a study
                         # tagged for another screen run (objective, settings, dataset, boundary
@@ -2332,6 +2371,9 @@ bounds.max_skip_max)
                     # many it holds — the old `_candidate_completed < max_iterations` cap
                     # (the per-run budget) is gone with the old meaning.
                     if _candidate_completed > 0:
+                        if _s1n_why and study_name:    # [s966a] a study with no COMPLETE trial is skipped, as on main
+                            raise _S1PreErr(f"resume of study {_candidate_name!r} refused before any "
+                                            f"trial: {_s1n_why}. Nothing was appended")
                         # [RISK-3 2026-12-07, attack s126c RISK 3] the AUTOMATIC pick is
                         # refused unless the study's RECORDED identity (dataset, PRNG,
                         # seed range) matches this run's — otherwise the auto-pick can
@@ -2349,6 +2391,9 @@ bounds.max_skip_max)
                                 print(f"   ⛔ {_line}")
                                 _autopick_refusals.append(_line)
                                 continue
+                            if _s1n_why:     # [s956a] after the identity check, which is unchanged
+                                print(f"   📊 Study {_candidate_name}: other session sets ({_s1n_why}) — skipping")
+                                continue
                         _resume = True
                         _resumed_completed = _candidate_completed
                         study_name = _candidate_name
@@ -2365,10 +2410,14 @@ bounds.max_skip_max)
                         break
                     else:
                         print(f"   📊 Study {_candidate_name}: {_candidate_completed} trials — skipping")
-                except _S1SamResumeErr:
+                except (_S1SamResumeErr, _S1PreErr):
                     raise
-                except Exception as _e:
+                except KeyError as _e: # the store was read and holds no study of this name
+                    if _candidate_study is not None:
+                        raise _unread(f"study {_candidate_name!r}", _e) from _e
                     print(f"   ⚠️  Could not load {_candidate_name} ({_e})")
+                except Exception as _e:
+                    raise _unread(f"study {_candidate_name!r}", _e) from _e
             if getattr(self, '_step1_screen_study_tag', None) is not None and \
                     getattr(self, '_step1_screen_resume_refusal', None) is not None:
                 # [s95f SCREEN RESUME CHECK] raised outside the per-candidate try, whose broad
@@ -2834,8 +2883,7 @@ class GaussianProcessBayesianSearch:
         ))
         session_idx = int(np.clip(
             vec[2] * len(bounds.session_options),
-            0,
-            len(bounds.session_options) - 1
+            *bounds.session_indices()   # [s935a B2] the offered sets only
         ))
         skip_min = int(np.clip(
             vec[3] * (bounds.max_skip_min - bounds.min_skip_min) + bounds.min_skip_min,
@@ -2904,7 +2952,8 @@ class GaussianProcessBayesianSearch:
             config = WindowConfig(
                 window_size=random.randint(bounds.min_window_size, bounds.max_window_size),
                 offset=random.randint(bounds.min_offset, bounds.max_offset),
-                sessions=random.choice(bounds.session_options),
+                sessions=random.choice(bounds.session_options[  # [s935a B2] offered sets only
+                    bounds.session_indices()[0]:bounds.session_indices()[1] + 1]),
                 skip_min=random.randint(bounds.min_skip_min, bounds.max_skip_min),
                 skip_max=random.randint(bounds.min_skip_max, bounds.max_skip_max),
                 forward_threshold=round(random.uniform(bounds.min_forward_threshold, bounds.max_forward_threshold), 2),

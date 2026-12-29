@@ -856,7 +856,10 @@ def test_a_rows_own_fields_fit_its_place(scored_once):
         with pytest.raises(ValueError, match="of another window"):
             records_of(rows)
     rows = copy.deepcopy(placed)
-    rows[0]["trial_number"] = 2                              # trial 2 searched another window
+    rows[0]["trial_number"] = 2                              # [s947a] row 2 at window 5: another run's trial 2
+    assert records_of(rows)
+    for row in rows:                                         # without its window, the number alone: refused
+        del row["window_size"], row["offset"]
     with pytest.raises(ValueError, match="other survivors of trial 2"):
         records_of(rows)
 

@@ -133,7 +133,10 @@ def records_of(rows, split=None, sessions=None):
         fault = _fault(row, place)
         walk = place["walk"] if fault is None else {}
         window = walk.get("window_first_row"), walk.get("window_size")
-        if fault is None and windows.setdefault(row.get("trial_number", window), window) != window:
+        # [s947a] a trial is its row number AND window, as GROUP_KEYS and the published record name it: the number
+        # alone is a per-process ordinal (prediction_generator.py). Rows without window fields keep the old check.
+        trial = row.get("trial_number", window), row.get("window_size"), row.get("offset")
+        if fault is None and windows.setdefault(trial, window) != window:
             fault = f"is of another window than the other survivors of trial {row['trial_number']}"
         if fault:
             raise ValueError(f"survivor {row.get('seed')}: its place on the draws (sequence_alignment) {fault}")
@@ -326,6 +329,23 @@ def _refuse_shared_seeds(survivors):
                          "each would need its own place, and Steps 3 and 6 keep one row for each seed")
 
 
+def _used(trial, mode):
+    """[s947a] The setting of a published trial that decides whether attach may place its survivors: its sessions.
+    [s948a] The reverse threshold is not one: it only checks the sieve's reverse count, and the place does not name it
+    (see the walk below)."""
+    return json.dumps(trial.get("sessions"))
+
+
+def _of_run(mine, s, mode):
+    """[s947a] The published trials among `mine` whose provenance holds this survivor: skip range, skip mode and the
+    seed range of the run that published them (window_optimizer_bayesian.py describe_published_generation). A field
+    that a record lacks narrows nothing, so it can only leave a doubt, which is refused."""
+    seed = int(s["seed"])
+    return [t for t in mine if all(t.get(k, s[k]) == s[k] for k in ("skip_min", "skip_max"))
+            and mode in t.get("rows_by_skip_mode", (mode,))
+            and t.get("seed_start", seed) <= seed < t.get("seed_start", seed) + t.get("seed_count", 1)]
+
+
 def attach(survivors, train, holdout, root, prng_type, mod, temporal_window_size):
     """Put the record on every survivor, in place, or refuse and leave every row as it was. None is dropped.
     Returns one line for each group of survivors: its trial, window and the number of draws compared."""
@@ -356,9 +376,20 @@ def attach(survivors, train, holdout, root, prng_type, mod, temporal_window_size
         compared = split - first - size
         if (prng_type, mod, family.removesuffix("_hybrid")) != ("java_lcg", 1000, "java_lcg"):
             raise ValueError(f"{name}: sequence_alignment knows java_lcg with mod 1000 only, not {family} with mod {mod}")
-        if not mine or any(t["sessions"] != sessions for t in mine):
-            searched = [t["sessions"] for t in mine] or "not known"
-            raise ValueError(f"{name} searched the sessions {searched}; this run is {sessions}")
+        parts = {}      # [s947a] other settings under this number and window: the survivors' provenance decides
+        for s in (members if len(mine) > 1 else []):        # [s948a] whatever their settings
+            own = _of_run(mine, s, mode)
+            parts.setdefault(tuple(map(id, own)), (own, []))[1].append(s)
+        parts = list(parts.values()) or [(mine, members)]
+        for own, held in parts:
+            if len({_used(t, mode) for t in own}) > 1:
+                runs = sorted({str(t.get("run_id")) for t in own})
+                raise ValueError(f"{name}: survivor {held[0]['seed']} fits {len(own)} published trials of the runs "
+                                 f"{runs} with other sessions, and their skip range, skip mode "
+                                 "and seed range do not tell them apart")
+            if not own or any(t["sessions"] != sessions for t in own):
+                searched = [t["sessions"] for t in own] or "not known"
+                raise ValueError(f"{name} searched the sessions {searched}; this run is {sessions}")
         if compared < 0:
             raise ValueError(f"{name} reaches into the holdout, which starts at draw {split}")
         if compared < fewest:
@@ -368,13 +399,19 @@ def attach(survivors, train, holdout, root, prng_type, mod, temporal_window_size
             raise ValueError(f"{name}: skip range {[skip_min, skip_max]} is not {list(SEARCHED)}; the range that "
                              "was searched is not kept")
         window = np.array(train[first:first + size])
-        for at in range(0, len(members), CHUNK):
-            part = members[at:at + CHUNK]
+        for own, part in ((own, p[at:at + CHUNK]) for own, p in parts for at in range(0, len(p), CHUNK)):
             seeds = np.array([s["seed"] for s in part], np.uint64)
             if mode == "constant":
                 walks, back = _constant(seeds, window), _constant(seeds, window[::-1])[0]
             else:
-                walks, back = _variable(seeds, window, strategies, mine[0]["reverse_threshold"])
+                walks, back = _variable(seeds, window, strategies, own[0]["reverse_threshold"])
+                # [s948a] candidates that differ only in reverse threshold: the count matches the sieve's under one of
+                # them, or the check below refuses it; the place is the same under every one of them
+                saved = np.array([round(s["reverse_matches"] * size) for s in part])
+                for other in sorted({t["reverse_threshold"] for t in own} - {own[0]["reverse_threshold"]}):
+                    if (back == saved).all():                # [s956a] every count matches: done
+                        break
+                    back = np.where(back == saved, back, _variable(seeds, window, strategies, other)[1])
             for s, (hits, last, output, gap), reverse in zip(part, walks.T.tolist(), back.tolist()):
                 saved = [round(s[k] * size) for k in ("forward_matches", "reverse_matches")]
                 if saved != [hits, reverse]:

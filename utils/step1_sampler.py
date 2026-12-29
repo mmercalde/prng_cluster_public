@@ -273,6 +273,13 @@ def _read_only_url(storage_url: str) -> str:
     return f"{_SQLITE_PREFIX}file:{urllib.parse.quote(path)}?mode=ro&uri=true"
 
 
+def driver_error(e) -> str:
+    """The database driver's own error under Optuna's (which may speak of a commit where a read failed), one line."""
+    root = e.__cause__ or (None if e.__suppress_context__ else e.__context__) or e  # [Beta R4 Q2]
+    root = getattr(root, "orig", None) or root
+    return " ".join(f"{type(root).__name__}: {root}".split())[:300]
+
+
 def read_study_identity(storage_url: str, study_name: str):
     """(state, identity, reason) for a stored study. Reads only.
 
@@ -285,8 +292,12 @@ def read_study_identity(storage_url: str, study_name: str):
     import os
     url = storage_url
     if isinstance(storage_url, str) and storage_url.startswith(_SQLITE_PREFIX):
-        if not os.path.isfile(storage_url[len(_SQLITE_PREFIX):]):
+        try:  # only a confirmed absence is "no store file" (os.path.isfile answers False on EIO)
+            os.stat(storage_url[len(_SQLITE_PREFIX):])
+        except FileNotFoundError:
             return STORE_ABSENT, None, "no store file"
+        except OSError as e:
+            return STORE_UNREADABLE, None, f"the file could not be checked, {type(e).__name__}: {e}"
         url = _read_only_url(storage_url)
     try:
         import optuna
@@ -294,9 +305,7 @@ def read_study_identity(storage_url: str, study_name: str):
         st = optuna.load_study(study_name=study_name, storage=storage)
         ident = (st.user_attrs or {}).get(STUDY_IDENTITY_ATTR)
     except Exception as e:                                          # noqa: BLE001
-        root = e.__cause__ or e.__context__ or e                    # the driver's own error
-        root = getattr(root, "orig", None) or root
-        return STORE_UNREADABLE, None, " ".join(f"{type(root).__name__}: {root}".split())[:300]
+        return STORE_UNREADABLE, None, driver_error(e)
     return STORE_READ, ident, ""
 
 
@@ -314,16 +323,17 @@ def default_resume_pick(named: str, candidates, storage_url_for) -> Optional[str
     never handed to TPE workers as legacy). A named study whose store does not exist passes
     through and the route creates it, as before (fix pass 3, #1).
     Automatic (`candidates`, study names newest first): the first whose identity was read and is
-    absent; a store that cannot be read is skipped with one printed line naming it and why; None
-    if no candidate qualifies."""
+    absent; a store that was read and holds no study of its name is skipped with one printed line;
+    a store that cannot be read refuses the automatic choice, so no older or new study takes the
+    place of one that is only out of reach (owner 2026-12-29, 7:56 AM); None if none qualifies."""
     if named:
         url = storage_url_for(named)
         state, have, why = read_study_identity(url, named)
         if state == STORE_UNREADABLE:
             raise Step1SamplerError(f"resume of study {named!r} refused before any worker starts: "
-                                    f"its store {_store_path(url)} exists but could not be read "
+                                    f"its store {_store_path(url)} could not be read "
                                     f"({why}); its sampler identity is unknown, so it is not "
-                                    f"treated as a legacy study; nothing was written")
+                                    f"treated as a legacy study; nothing was written to a study")
         if have is not None:
             raise Step1SamplerError(f"resume of study {named!r} refused before any trial: the "
                                     f"study records sampler identity {have!r} and this run is "
@@ -333,6 +343,10 @@ def default_resume_pick(named: str, candidates, storage_url_for) -> Optional[str
     for name in candidates:
         url = storage_url_for(name)
         state, have, why = read_study_identity(url, name)
+        if state == STORE_UNREADABLE and not why.startswith("KeyError:"): # KeyError: read, no study of this name
+            raise Step1SamplerError(f"automatic resume refused before any worker starts: study {name}: store "
+                                    f"{_store_path(url)} could not be read ({why}); no other study is "
+                                    f"taken or opened in its place; nothing was written to a study")
         if state == STORE_UNREADABLE:
             print(f"   [n_parallel] Study {name}: store {_store_path(url)} could not be read "
                   f"({why}) -- skipping")

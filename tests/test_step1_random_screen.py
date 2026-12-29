@@ -87,8 +87,9 @@ Gates
   Fix pass 4 (s92h, attack s92x #3):
   G-RESUME-LOCK-NP  n_parallel > 1 pick and route over a random study held under an EXCLUSIVE
                     sqlite lock by a live holder, a legacy study beside it and a zero-byte
-                    (damaged) store: automatic selection skips the unreadable stores with one
-                    printed line each (store and reason) and returns the legacy study; the named
+                    (damaged) store: automatic selection is refused naming the unreadable
+                    store and reason, takes and opens no other study (owner 2026-12-29), and takes the
+                    legacy study once they can be read or are gone; the named
                     locked study is refused before any worker starts (not treated as legacy);
                     no store file changes; each locked read waits no longer than before; the
                     holder keeps its lock and transaction, and no read leaves a lock behind
@@ -1390,10 +1391,14 @@ def _run_route(src, wd, resume_study, study_name, clock=None):
     `clock` (fix pass 5) replaces the route's time module (a fixed second).
     Returns (study name, worker-load error or None, completed trial count)."""
     import glob
+    from types import SimpleNamespace
     import optuna
+    import window_optimizer_integration_final as wif
     code = _route_block(src).replace(_PROD_STORE, f"sqlite:///{wd}/")
     ns = {"os": os, "_mpglob": glob, "_mptime": clock or time, "_warm_start_params": None,
-          "resume_study": resume_study, "study_name": study_name}
+          "resume_study": resume_study, "study_name": study_name,
+          # [s935a B2] the route asks the real session check; every session set offered, as in these cases
+          "_session_options_study_check": wif._session_options_study_check, "_s1_chunk": SimpleNamespace(session_tag=None)}
     with contextlib.redirect_stdout(io.StringIO()):
         exec(compile(code, "<n_parallel route block>", "exec"), ns)
     try:
@@ -1496,20 +1501,75 @@ def gate_resume_lock_np(fx):
         rnd = _study_run(_bo_random(5), fx, 1, [])["optuna_study"]["study_name"]
         bad = "window_opt_9999999999"                # a damaged store: zero bytes
         open(os.path.join(sd, bad + ".db"), "wb").close()
-        t0 = time.time() - 100                       # mtimes: leg < rnd < bad (newest)
+        import optuna
+        oth = "window_opt_5"  # a healthy store that holds no study of its name
+        optuna.create_study(storage=f"sqlite:///{sd}/{oth}.db", study_name="another")
+        t0 = time.time() - 100  # mtimes: leg < rnd < bad (newest)
         for k, n in enumerate((leg, rnd, bad)):
             os.utime(os.path.join(sd, n + ".db"), (t0 + 10 * k, t0 + 10 * k))
         rpath, bpath = os.path.join(sd, rnd + ".db"), os.path.join(sd, bad + ".db")
         url = (lambda n: f"sqlite:///{sd}/{n}.db")
         before = _dir_state(sd)
-        # unlocked: the random study is read and skipped, the damaged store is skipped
+
+        def refused(what, call, *words):
+            try:
+                got_ = call()
+                check(_dir_state(sd) == before, "RNP-lock-writes-nothing", f"{what}: the read changed a file")
+                raise GateFail(f"[RNP-lock-auto] {what}: automatic selection went on: {got_!r}")
+            except Step1SamplerError as e:
+                check(all(w in str(e) for w in (*words, "could not be read", "no other study")),
+                      "RNP-lock-auto", f"{what}: {e}")
+        # unlocked: the damaged store refuses the choice; without it the random study and the store that
+        # holds no study of its name are read and skipped
+        refused("damaged store", lambda: default_resume_pick("", [bad, rnd, leg], url), bpath)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            got = default_resume_pick("", [bad, rnd, leg], url)
+            got = default_resume_pick("", [oth, rnd, leg], url)
         check(got == leg, "RNP-lock-auto", f"unlocked: picked {got}; legacy is {leg}")
-        bl = [l for l in buf.getvalue().splitlines() if bad in l]
-        check(len(bl) == 1 and bpath in bl[0] and "could not be read" in bl[0],
-              "RNP-lock-auto", f"damaged store line(s): {bl}")
+        bl = [l for l in buf.getvalue().splitlines() if oth in l]
+        check(len(bl) == 1 and "KeyError" in bl[0], "RNP-lock-auto", f"store of another name, line(s): {bl}")
+        # [s988a G3] one failed look at the file is not "no store file", by name and automatically
+        real_stat = os.stat
+
+        def no_look(p, *a, **k):
+            if p == rpath:
+                raise OSError(5, "Input/output error (made up)", p)
+            return real_stat(p, *a, **k)
+        os.stat = no_look
+        try:
+            for kind, named_, cand in (("named", rnd, ()), ("auto", "", [rnd, leg])):
+                try:
+                    got = default_resume_pick(named_, cand, url)
+                    raise GateFail(f"[RNP-lock-{kind}] failed look: took {got!r}")
+                except Step1SamplerError as e:
+                    check("the file could not be checked, OSError" in str(e) and "exists" not in str(e),
+                          "RNP-lock-auto", str(e))
+        finally:
+            os.stat = real_stat
+        # [Beta R3 Q1] the route's own lines use the names of the one listing: a later failed scan opens no new study
+        real_scan = os.scandir
+
+        def no_scan(p=".", *a, **k):
+            if p == "optuna_studies":
+                raise OSError(5, "Input/output error (made up)", p)
+            return real_scan(p, *a, **k)
+        os.scandir = no_scan
+        try:
+            refused("route, folder read once", lambda: _run_route(src, wd, True, ""), bpath)
+        finally:
+            os.scandir = real_scan
+        real_list = os.listdir
+
+        def no_list(p="."):
+            if p == "optuna_studies":
+                raise OSError(13, "Permission denied (made up)", p)
+            return real_list(p)
+        os.listdir = no_list
+        try:
+            refused("route, folder not readable", lambda: _run_route(src, wd, True, ""),
+                    "the folder optuna_studies", "PermissionError")
+        finally:
+            os.listdir = real_list
         # the live holder takes its EXCLUSIVE lock (no read may have left a lock behind)
         holder = sqlite3.connect(rpath, timeout=0, isolation_level=None)
         try:
@@ -1519,16 +1579,9 @@ def gate_resume_lock_np(fx):
             took = str(e)
         check(took is None, "RNP-lock-holder", f"the holder could not take its lock: {took}")
         try:
-            buf = io.StringIO()
             t = time.time()
-            with contextlib.redirect_stdout(buf):
-                got = default_resume_pick("", [rnd, leg], url)
+            refused("locked store", lambda: default_resume_pick("", [rnd, leg], url), rpath, "locked")
             el = time.time() - t
-            check(got == leg, "RNP-lock-auto",
-                  f"locked random store: picked {got}; legacy is {leg}, random {rnd}")
-            rl = [l for l in buf.getvalue().splitlines() if rnd in l]
-            check(len(rl) == 1 and rpath in rl[0] and "could not be read" in rl[0]
-                  and "locked" in rl[0], "RNP-lock-auto", f"locked store line(s): {rl}")
             check(el < 8.0, "RNP-lock-wait", f"automatic pick waited {el:.1f}s on the lock")
             t = time.time()
             try:
@@ -1541,9 +1594,7 @@ def gate_resume_lock_np(fx):
             el = time.time() - t
             check(el < 8.0, "RNP-lock-wait", f"named pick waited {el:.1f}s on the lock")
             # the route's own lines, executed, under the lock: glob order bad, rnd, leg
-            name, err, n = _run_route(src, wd, True, "")
-            check(name == leg and err is None and n == 1, "RNP-lock-auto",
-                  f"route, automatic: took {name} ({err}); legacy is {leg}")
+            refused("route", lambda: _run_route(src, wd, True, ""), bpath)
             try:
                 got = _run_route(src, wd, True, rnd)
                 raise GateFail(f"[RNP-lock-named] the route took named locked study {rnd}: {got}")
@@ -1580,6 +1631,11 @@ def gate_resume_lock_np(fx):
                 c.close()
             check(left is None, "RNP-lock-holder", f"a read left a lock on {n}: {left}")
         check(_dir_state(sd) == before, "RNP-lock-writes-nothing", "files changed at the end")
+        # healthy again: the route goes on in the legacy study
+        os.remove(bpath)
+        name, err, n = _run_route(src, wd, True, "")
+        check(name == leg and err is None and n == 1, "RNP-lock-auto",
+              f"route, automatic, healthy again: took {name} ({err}); legacy is {leg}")
 
 
 def _snapshot_writes(store):
@@ -2277,7 +2333,8 @@ def gate_fallback_name(fx):
         sd = os.path.join(wd, "optuna_studies")
         rnd = _study_run(_bo_random(5), fx, 1, [])["optuna_study"]["study_name"]
         T = int(rnd.rsplit("_", 1)[1])
-        open(os.path.join(sd, f"{rnd}_1.db"), "wb").close()      # the next name is taken too
+        # the next name is taken too: a healthy store that holds no study of its name
+        optuna.create_study(storage=f"sqlite:///{sd}/{rnd}_1.db", study_name="another")
         before = _dir_state(sd)
         n_rnd = _ncomplete(_iso_load(wd, rnd))
         name, err, n = _run_route(src, wd, True, "",
@@ -2580,8 +2637,8 @@ MUTANTS = {
     # fix #1's file check off; fix pass 4 opens read-only, so a missing store is no longer
     # created but is unreadable, and the named missing study is refused: re-credited
     "G1": ("utils/step1_sampler.py", "G-RESUME-ID-NP", "RNP-legacy",               # fix #1 off
-           "        if not os.path.isfile(storage_url[len(_SQLITE_PREFIX):]):\n",
-           "        if not os.path.isfile(storage_url[len(_SQLITE_PREFIX):]) and _MUT_HIT():\n"),
+           "        except FileNotFoundError:\n            return STORE_ABSENT",
+           "        except FileNotFoundError:\n            if _MUT_HIT():\n                return STORE_ABSENT"),
     "G2": ("utils/step1_sampler.py", "G-RESUME-ID", "RID-same-seed-refused",       # fix #2 off
            "    return (f\"the study records sampler identity {have!r} and this run is {label!r} \"\n",
            "    if (_MUT_HIT() or want is not None) and dict(have) == want:\n        return None\n"
@@ -2667,8 +2724,8 @@ MUTANTS = {
             "                _mp_study_name = study_name if not _MUT_HIT() else _s1s_mp_pick(study_name, (), _s1s_mp_url)\n"),
     # ---- fix pass 4 (s92h, attack s92x #3): one per gate case
     "H1": ("utils/step1_sampler.py", "G-RESUME-LOCK-NP", "RNP-lock-auto",
-           "        if state == STORE_UNREADABLE:\n            print(",
-           "        if state == STORE_UNREADABLE and _MUT_HIT():\n            print("),
+           "        if state == STORE_UNREADABLE and not why.startswith(\"KeyError:\"):",
+           "        if state == STORE_UNREADABLE and not why.startswith(\"KeyError:\") and _MUT_HIT():"),
     "H2": ("utils/step1_sampler.py", "G-RESUME-LOCK-NP", "RNP-lock-named",
            "        if state == STORE_UNREADABLE:\n            raise",
            "        if state == STORE_UNREADABLE and _MUT_HIT():\n            raise"),

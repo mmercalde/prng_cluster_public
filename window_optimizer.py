@@ -164,7 +164,38 @@ class SearchBounds:
     default_forward_threshold: float = 0.50
     default_reverse_threshold: float = 0.50
     session_options: List[List[str]] = None
-    
+    # [s935a B2] (first, last) index of session_options the sampler may draw; None: all of them
+    session_index_range: Optional[tuple] = None
+
+    def session_indices(self):
+        """[s935a B2] (first, last) index the samplers draw session_idx from; every set by default."""
+        return tuple(self.session_index_range or (0, len(self.session_options) - 1))
+
+    def offer_sessions_held(self, rows):
+        """[s935a B2] Offer only the session sets whose sessions all occur in the dataset `rows`.
+        session_options keeps its order, so session_idx means the same set in every study; the
+        offered sets are a range of it. Rows without a session leave every set offered, as before.
+        Returns the range when it narrows the offer, else None; raises when no set is held."""
+        held = {r["session"] for r in rows if isinstance(r, dict) and isinstance(r.get("session"), str)} \
+            if isinstance(rows, list) else set()
+        ok = [i for i, o in enumerate(self.session_options) if set(o) <= held]
+        if held and (not ok or ok != list(range(ok[0], ok[-1] + 1))):
+            raise ValueError(
+                f"the dataset holds the sessions {sorted(held)}; the session sets {self.session_options} "
+                f"offer {[self.session_options[i] for i in ok]}, which is not one unbroken run of "
+                f"session_idx. No study was opened and no sieve was started.")
+        narrowed = held and ok != list(range(len(self.session_options)))
+        self.session_index_range = (ok[0], ok[-1]) if narrowed else None
+        return self.session_index_range
+
+    def offered_session(self, session_idx):
+        """[s935a B2] The session set of a drawn or pinned session_idx; one not offered is refused."""
+        lo, hi = self.session_indices()
+        if not (isinstance(session_idx, int) and lo <= session_idx <= hi):
+            raise ValueError(f"session_idx {session_idx!r} is not offered: this run offers session_idx "
+                             f"{lo} to {hi}, {self.session_options[lo:hi + 1]}, the sets its dataset holds")
+        return self.session_options[session_idx]
+
     @classmethod
     def from_config(cls, config_path: str = "distributed_config.json") -> 'SearchBounds':
         """Create SearchBounds from config file."""
@@ -263,7 +294,8 @@ class SearchBounds:
         return WindowConfig(
             window_size=random.randint(self.min_window_size, self.max_window_size),
             offset=random.randint(self.min_offset, self.max_offset),
-            sessions=random.choice(self.session_options),
+            sessions=random.choice(self.session_options[self.session_indices()[0]:
+                                                         self.session_indices()[1] + 1]),
             skip_min=skip_min,
             skip_max=skip_max,
             forward_threshold=round(random.uniform(self.min_forward_threshold, self.max_forward_threshold), 2),
@@ -1016,6 +1048,10 @@ def run_bayesian_optimization(
     # the freeze stops now (Step1DatasetHashMismatchError), so no search, coverage record, chunk
     # link, incremental config or history file is written. The split below uses these bytes.
     _lottery_raw, _split_read_sha, _frozen_sha = _step1_dataset_precheck(lottery_file, output_config)
+    # [s935a B2] the same bytes, parsed once here and again used by the split below: the sampler
+    # is offered only the session sets this dataset holds (None: all of them, the call as before)
+    _lottery_data = None if _lottery_raw is None else _parse_json_bytes(_lottery_raw)
+    _session_range = SearchBounds().offer_sessions_held(_lottery_data)
 
     if not COORDINATOR_AVAILABLE:
         print("❌ Error: coordinator.py not available")
@@ -1182,6 +1218,8 @@ def run_bayesian_optimization(
         # [STEP1 SAMPLER] HOP 2 OF 3, passed ONLY when not the default
         **({'step1_sampler': step1_sampler, 'step1_sampler_seed': step1_sampler_seed}
            if step1_sampler != 'optuna_bayesian' else {}),
+        # [s935a B2] HOP 2 OF 2, passed ONLY when the dataset narrows the offered session sets
+        **({'session_index_range': _session_range} if _session_range else {}),
     )
 
     from utils.checkpoint_folder_lock import guard_run_write as _d4_guard_wo   # [B123 d4, s424a]
@@ -1375,7 +1413,7 @@ def run_bayesian_optimization(
         lottery_data, _lottery_raw = _read_json_bytes(lottery_file)
         _split_read_sha = hashlib.sha256(_lottery_raw).hexdigest()
     else:
-        lottery_data = _parse_json_bytes(_lottery_raw)
+        lottery_data = _lottery_data   # [s935a B2] parsed once, before dispatch
     if isinstance(lottery_data, list) and len(lottery_data) > 0:
         if isinstance(lottery_data[0], dict) and "draw" in lottery_data[0]:
             full_history = [d["draw"] for d in lottery_data]
