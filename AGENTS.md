@@ -225,6 +225,13 @@ The workflow layout he approved, section 1: "An unused agent slot is not a defec
    exclusively from isolated copies, ensuring that all generated files, logs, caches and results
    remain within authorized locations. Changing the working directory alone does not establish
    isolation. This applies equally to Alpha and Beta.
+10. **An unreadable file is not a missing file (owner, 2026-12-29, 7:10 AM; his
+   words):** An unreadable or inaccessible file must never automatically be interpreted
+   as a nonexistent file. Distinguish confirmed absence from an indeterminate read
+   failure. Preserve existing state and use established recovery mechanisms. Diagnostic
+   messages must accurately describe the actual recovered state. Apply this principle
+   during existing development and reviews. Do not commission a separate repository-wide
+   audit or introduce another recovery framework. It binds Alpha and Beta alike.
 
 If a review seems to need one of these, say so in the review and stop.
 
