@@ -220,6 +220,11 @@ The workflow layout he approved, section 1: "An unused agent slot is not a defec
 8. **Never create a halt file at a live path:** `/tmp/agent_halt`, or `watcher_halt.flag` in the
    repository directory. A test suite that creates halt fixtures inside its own temp directory
    is allowed.
+9. **Main is read-only (owner, 2026-12-28, 7:56 PM; his words):** During development
+   verification and independent reviews, main is read-only. Execute programs and tests
+   exclusively from isolated copies, ensuring that all generated files, logs, caches and results
+   remain within authorized locations. Changing the working directory alone does not establish
+   isolation. This applies equally to Alpha and Beta.
 
 If a review seems to need one of these, say so in the review and stop.
 

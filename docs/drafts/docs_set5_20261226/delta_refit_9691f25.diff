@@ -1,0 +1,169 @@
+diff -ru '--exclude=SHA256SUMS' '--exclude=landing_list.txt' '--exclude=landing_paths.txt' l238a/commit_message.txt refit/commit_message.txt
+--- l238a/commit_message.txt	2026-12-27 09:36:41.000000000 -0800
++++ refit/commit_message.txt	2026-12-27 10:00:40.520374149 -0800
+@@ -1 +1 @@
+-Documents set 5, corrected and read: section 0 as four short points on the tracks (works, on main but off, next, held), with correction 2 as it stands on 2026-12-27 (built, read and tested, handed to the owner for Team Beta, not on main), one line on v1.4a's board and one of three holds in no row; the count opens with open 320 in all (203 with a column, 117 without), 45 not decided, 527 rows; section 2's rest read row by row, B130 and the TensorBoard row SUPERSEDED, the launcher notes of 2026-12-07 RECORDED, seven rows left undecided; a note on row B136; the short read l238a put right a retrain called working that is switched on only per practice run, the gate's four owner answers that are in no row, and row B6, whose record is on main already (documents only; record docs/drafts/docs_set5_20261226)
++Documents set 5, corrected and read: section 0 as four short points on the tracks (works, on main but off, next, held), with correction 2 as it stands on 2026-12-27 (landed 9691f25, off), one line on v1.4a's board and one of three holds in no row; the count opens with open 321 in all (202 with a column, 119 without), 45 not decided, 528 rows; section 2's rest read row by row, B130 and the TensorBoard row SUPERSEDED, the launcher notes of 2026-12-07 RECORDED, seven rows left undecided; a note on row B136; the short read l238a put right a retrain called working that is switched on only per practice run, the gate's four owner answers that are in no row, and row B6, whose record is on main already (documents only; record docs/drafts/docs_set5_20261226)
+diff -ru '--exclude=SHA256SUMS' '--exclude=landing_list.txt' '--exclude=landing_paths.txt' l238a/count_rows_l236a.py refit/count_rows_l236a.py
+--- l238a/count_rows_l236a.py	2026-12-27 09:27:24.000000000 -0800
++++ refit/count_rows_l236a.py	2026-12-27 09:59:38.515445287 -0800
+@@ -37,7 +37,7 @@
+ SUPER = re.compile(r"(?<![\w-])(SUPERSEDED|DROPPED|WITHDRAWN)(?![\w-])")
+ PARK = re.compile(r"(?<![\w-])(PARKED|SET ASIDE|SUSPENDED|DEFERRED|HELD)(?![\w-])|\bparked (?:by|until)\b")
+ B, E = r"(?<![\w-])", r"(?![\w-])"
+-OFF = (r"|\bswitch(?:ed)? (?:stays )?off\b|\bthe switch off\b|\bstays? off\b|\bswitch(?:es)? (?:is|are) off\b|"
++OFF = (r"|^\W*LANDED (?:`\w+`|this commit) \(\d{4}-\d\d-\d\d\), off\b|\bswitch(?:ed)? (?:stays )?off\b|\bthe switch off\b|\bstays? off\b|\bswitch(?:es)? (?:is|are) off\b|"
+        r"\bswitched OFF\b|\bdefault off\b|\boff until\b|(?<![\w`-])OFF(?![\w`-])|\bnot started\b|\b[Ss]till (?:needed|open)\b|\bhas not run\b|\bnot exercised\b")
+ OPENW = re.compile(B + r"(OPEN|NOT BUILT|NOT STARTED|PARTLY|UNLANDED|NOT ON MAIN|BEING BUILT|RUNNING|NOT READ|NOT BACKED UP|"
+                    r"ONE COPY|NO DURABLE HOME|NOT PINNED|UNVERIFIED|NOT LANDED|NOT ASSESSED|GAP)" + E +
+diff -ru '--exclude=SHA256SUMS' '--exclude=landing_list.txt' '--exclude=landing_paths.txt' l238a/PAGE_l236a.md refit/PAGE_l236a.md
+--- l238a/PAGE_l236a.md	2026-12-27 09:36:00.000000000 -0800
++++ refit/PAGE_l236a.md	2026-12-27 10:00:40.521374147 -0800
+@@ -458,3 +458,13 @@
+ | S2, rest, B6 | on main already (`final_fit_settings.overrides`, from `d6b2e54`); left: the row's closing line | `meta_prediction_optimizer_anti_overfit.py:4166-4181`, `:4591-4592` (GAP 3) |
+ | BUILD | the same state of correction 2 as S0, short | the advisor (GAP 1) |
+ | TENSORBOARD note | the owner said yes to the lead's answers, Q7 among them: no TensorBoard | row B22 (`:420`) (NIT 2) |
++
++## Laid on `9691f25` by the launcher (2026-12-27, by hand)
++
++| Where | Statement as it stands now | Proof |
++|---|---|---|
++| S0 (A, C and the line on correction 2), S2 (its M1 line, the held third run), BUILD | correction 2 landed `9691f25`, on main but off; its first use is the third practice run, with the owner's separate yes | row B241; `scripts/practice/play_once.py`, `--sequence-alignment practice`; Team Beta, X-ALIGN-PLACE R1, final disposition, 2026-12-27 |
++| S2, row B240 | the owner's authorization; no longer "behind correction 2" | row B240; `9691f25` |
++| S1 | open 321 (202 with a column, 119 without), 528 rows | the count script; new row B241 open, row B240 open without a column now |
++
++These replace the statements on correction 2 in the table of l238a above, which stays as history.
+diff -ru '--exclude=SHA256SUMS' '--exclude=landing_list.txt' '--exclude=landing_paths.txt' l238a/READY_docs5.md refit/READY_docs5.md
+--- l238a/READY_docs5.md	2026-12-27 09:36:57.000000000 -0800
++++ refit/READY_docs5.md	2026-12-27 10:00:40.520374149 -0800
+@@ -1,19 +1,21 @@
+-# Documents set 5 (l236a, corrected by l237a, read by l238a, 2026-12-27): the master to-do list and the parallel plan brought up to date; documents only
++# Documents set 5 (l236a, corrected by l237a, read by l238a, laid on correction 2 by the launcher, 2026-12-27): the master to-do list and the parallel plan brought up to date; documents only
+ 
+-Base: 72128a7d7302fee50e40621003cbb8838ba2b8e4
++Base: 9691f25ce190afaf4a60a8361cef4758ec5ded0d (l236a, l237a and l238a worked on 72128a7)
+ Proof and scratch folders: none in the repository; l238a's scratch `/tmp/l238a_scratch/` on the Kamrui (removed at the end of l238a); l237a's `/tmp/l237a_scratch/` and l236a's `/tmp/l236a_scratch/` were removed by them; the worktree `~/.local/state/api-agents/worktrees/20261227-092701-l238a` is the launcher's.
+ 
+ | What | Where | From |
+ |---|---|---|
+-| Section 0 opens with four points, A production, B selfplay, C machine learning, D console, each Works / On main but off / Next / Held; then a line on correction 2 (its state of 2026-12-27, 9:10 AM; not on main), a line on v1.4a's board as a snapshot of 2026-12-23, and a line of three holds in no row; the line under the priorities of 11:12 AM on correction 2 | `docs/TODO_CONSOLIDATED.md` section 0 | the rows, main at `72128a7`, the M1 table in short, the advisor's state of correction 2; proofs in `PAGE_l236a.md` |
+-| Section 1 counted anew on the edited list, opening with: open 320 in all (203 with a column, 117 without); 45 not decided by their words; PARKED 10; closed 152 (DONE 145, of them 1 RECORDED; SUPERSEDED 7); 527 rows. The count of 2026-12-07 stays below as history | the same, section 1 | `count_rows_l236a.py` (reads only; prints the same sentence) |
++| Section 0 opens with four points, A production, B selfplay, C machine learning, D console, each Works / On main but off / Next / Held; then a line on correction 2 (landed `9691f25`, off), a line on v1.4a's board as a snapshot of 2026-12-23, and a line of three holds in no row; the line under the priorities of 11:12 AM on correction 2 | `docs/TODO_CONSOLIDATED.md` section 0 | the rows, main at `72128a7`, the M1 table in short, for correction 2 row B241 and Team Beta's text of 2026-12-27; proofs in `PAGE_l236a.md` |
++| Section 1 counted anew on the edited list, opening with: open 321 in all (202 with a column, 119 without); 45 not decided by their words; PARKED 10; closed 152 (DONE 145, of them 1 RECORDED; SUPERSEDED 7); 528 rows. The count of 2026-12-07 stays below as history | the same, section 1 | `count_rows_l236a.py` (reads only; prints the same sentence) |
+ | Section 2 made anew: M1, M2, the rest (47, "nobody, by its words" said once), what waits on a named row (3), "wanted? not decided by its words" (7), Held; the list of 2026-12-01 stays below as history | the same, section 2 | every row read once, whole |
+ | Dated notes: B136 (its package is on main; stays open), B130 (SUPERSEDED), section 3 TensorBoard row (SUPERSEDED), section 3 launcher notes of 2026-12-07 (RECORDED) | the same, those rows | proofs in `CHANGES_l237a.md` |
+ | The read by somebody who wrote none of the set: BREAK 1, GAP 4, NIT 4; twelve statements corrected in `todo_text_docs5.md` (one line each at the end of `PAGE_l236a.md`); `delta_l238a.diff` is the set as l238a got it against the set as l238a left it | `READ_l238a.md`, `delta_l238a.diff` | l238a |
+ | The page and the changes | `PAGE_l236a.md`, `CHANGES_l237a.md` | l236a, l237a, l238a |
++| Laid on `9691f25`, correction 2's landing: the lines on correction 2 say landed and off; the hash filled in for rows B235, B240 and B241; the count made anew. In the count script one word rule more, so that a row whose status begins with LANDED and says off counts as open, as section 1 says; it moves row B241 alone | `delta_refit_9691f25.diff`, the end of `PAGE_l236a.md` | the launcher, by hand |
+ 
+-- Made by `todo_edit_docs5.py` from `todo_text_docs5.md`: `python3 -I docs/drafts/docs_set5_20261226/todo_edit_docs5.py docs/TODO_CONSOLIDATED.md OUT --prev 72128a7 --date 2026-12-26` (`--check` instead of OUT says whether it applies). On `72128a7` it gives sha256 `339033aca01ec65df5c0a97d419382f49f5963e401a5f4ba856029012cb48f52`, the file in this worktree (l237a's texts gave `1c5d4502db12f4d85fa40f3594dee094b365b2dfa762eb6bb6d296c476e833d7`). Applied once; a second time it refuses ("this edit is already in the list"), and `--check` refuses the same way. Each place, and each of the four rows, is found by its words and must be there once and as it was; every hex word in the texts is checked as a commit here. If another landing goes first, `--prev` is that landing's hash, and the edit refuses if a place it needs has changed. The script itself is not changed by l238a.
++- Made by `todo_edit_docs5.py` from `todo_text_docs5.md`: `python3 -I docs/drafts/docs_set5_20261226/todo_edit_docs5.py docs/TODO_CONSOLIDATED.md OUT --prev 9691f25 --date 2026-12-27` (`--check` instead of OUT says whether it applies). On `9691f25` it gives sha256 `83b03fee7abfbc3d781655406d834bdb5b2f5282d1e5048e9b96ad24f03ad46e` (on `72128a7` l238a's texts gave `339033aca01ec65df5c0a97d419382f49f5963e401a5f4ba856029012cb48f52`). Applied once; a second time it refuses ("this edit is already in the list"), and `--check` refuses the same way. Each place, and each of the four rows, is found by its words and must be there once and as it was; every hex word in the texts is checked as a commit here. If another landing goes first, `--prev` is that landing's hash, and the edit refuses if a place it needs has changed. The script itself is not changed by l238a; behind it the launcher changed two phrases of its top line and lets it fill the landing hash into the three rows.
+ - No file outside the list changes, so there is no `package_docs5.diff`.
+-- Tests on the edited tree (l238a), one at a time, in the foreground, two threads: `tests/test_todo_landing_check.py` 23 passed (peak 39 MB). `python3 -I scripts/todo_landing_check.py --base 72128a7`: pass ("todo landing check: pass against base 72128a7").
+-- No row added; no old text removed (of the 1,255 old lines 1,249 stand word for word, the other 6 hold their old text whole). Something switched off is called off; made-up draws are called that; nothing here measures hit rate.
++- Run again on the edited list on `9691f25` by the launcher: `tests/test_todo_landing_check.py` 23 passed; `python3 -I scripts/todo_landing_check.py --base 9691f25`: pass.
++- Tests on the edited tree (l238a, on `72128a7`), one at a time, in the foreground, two threads: `tests/test_todo_landing_check.py` 23 passed (peak 39 MB). `python3 -I scripts/todo_landing_check.py --base 72128a7`: pass ("todo landing check: pass against base 72128a7").
++- No row added; no old text removed, but for the words "this commit" that became `9691f25` in the line above and in three rows (on `72128a7`: of the 1,255 old lines 1,249 stand word for word, the other 6 hold their old text whole). Something switched off is called off; made-up draws are called that; nothing here measures hit rate.
+ - `delta_l238a.diff` covers every file of the set but itself and the two hash lists (`SHA256SUMS`, `landing_list.txt`), which change with it.
+diff -ru '--exclude=SHA256SUMS' '--exclude=landing_list.txt' '--exclude=landing_paths.txt' l238a/todo_edit_docs5.py refit/todo_edit_docs5.py
+--- l238a/todo_edit_docs5.py	2026-12-27 09:27:24.000000000 -0800
++++ refit/todo_edit_docs5.py	2026-12-27 09:59:38.515445287 -0800
+@@ -120,10 +120,14 @@
+ for i in still:
+     lines[i] = lines[i].replace(AT, f" at `{a.prev}`**", 1)
+     filled.append("the line below")
++for i, line in enumerate(lines):
++    if re.match(r"\| B\d+ /", line) and "LANDED this commit" in line:
++        lines[i] = line.replace("LANDED this commit", f"LANDED `{a.prev}`")
++        filled.append(line[2:line.index(" /")])
+ lines[top:top] = [
+-    f"**Brought current {a.date} at this commit** by the lead's documents tasks l236a and l237a: documents set 5, documents "
++    f"**Brought current {a.date} at this commit** by the launcher's documents tasks l236a, l237a and l238a: documents set 5, documents "
+     f"only. Section 0 opens with four short points, one for each track, on where TFM stands on {a.date}, a line on "
+-    "correction 2 of the training alignment (not on main), a line on what v1.4a's execution board is, and a line of three "
++    "correction 2 of the training alignment (on main, off), a line on what v1.4a's execution board is, and a line of three "
+     "holds that are in no row. Section 1 counted anew from the edited rows by a script that reads only; its first sentence "
+     "says how many rows are open in all; the count of 2026-12-07 stays below it as history. Section 2 made anew (M1, M2, the "
+     "rest, what waits on a named row, what is not decided by its words, and what is held); the list of 2026-12-01 stays "
+diff -ru '--exclude=SHA256SUMS' '--exclude=landing_list.txt' '--exclude=landing_paths.txt' l238a/todo_text_docs5.md refit/todo_text_docs5.md
+--- l238a/todo_text_docs5.md	2026-12-27 09:34:15.000000000 -0800
++++ refit/todo_text_docs5.md	2026-12-27 09:59:39.983443644 -0800
+@@ -1,41 +1,41 @@
+ # Documents set 5 (l236a, corrected by l237a): the texts that todo_edit_docs5.py puts into docs/TODO_CONSOLIDATED.md
+ 
+ === S0 ===
+-**The four tracks on 2026-12-26** (documents set 5, held against main at `72128a7`; each statement with its proof in `docs/drafts/docs_set5_20261226/PAGE_l236a.md`). Nothing here measures hit rate.
++**The four tracks on 2026-12-27** (documents set 5, held against main at `72128a7`, correction 2's lines at `9691f25`; each statement with its proof in `docs/drafts/docs_set5_20261226/PAGE_l236a.md`). Nothing here measures hit rate.
+ 
+-- **A, production.** Works, in the practice workspace on made-up draws: TFM predicts, seals and grades by itself; it retrains by itself, checking a retrain against the live model first, only where WATCHER's approval is switched on in that workspace with the owner's yes for that run (on main `trigger_approver.retrain` ships at `person`). On main but off: the loop on real draws, waiting for the scraper's page readers (not written), the first real release and the owner's go. Next: correction 2, which waits for Team Beta's answer and the owner's yes (below). Held: the third practice run, until correction 2 is in and verified, then his yes. (rows B234, B235, B238)
++- **A, production.** Works, in the practice workspace on made-up draws: TFM predicts, seals and grades by itself; it retrains by itself, checking a retrain against the live model first, only where WATCHER's approval is switched on in that workspace with the owner's yes for that run (on main `trigger_approver.retrain` ships at `person`). On main but off: the loop on real draws, waiting for the scraper's page readers (not written), the first real release and the owner's go. Next: the third practice run with correction 2 switched on (below). Held: that run, until the owner's separate yes. (rows B234, B235, B238)
+ - **B, selfplay.** Works: nothing runs by itself yet; one command plays one round on made-up draws, not yet used for a real play. On main but off: several windows in one search; its open findings are closed first. Next: building the search with several windows, and WATCHER starting a round while TFM is idle. Held: every selfplay round, the first real one included. (rows B32, B41, B169)
+-- **C, machine learning.** Works, in practice: the four families train on made-up draws with their history kept, attribution runs after each cycle, and the walk-forward diagnostics count each vote against its own draw. On main but off: the walk-forward gate's apply switch, until its first real test and the owner's go (the four owner answers that the M1 table names are in no row). Next: correction 2, which waits for Team Beta's answer and the owner's yes; then Step 3's false zero (his authorization). Held: changes to models, inputs, settings search, acceptance limits, sieve. (rows B203, B240)
++- **C, machine learning.** Works, in practice: the four families train on made-up draws with their history kept, attribution runs after each cycle, and the walk-forward diagnostics count each vote against its own draw. On main but off: correction 2 (below), and the walk-forward gate's apply switch, until its first real test and the owner's go (the four owner answers that the M1 table names are in no row). Next: Step 3's false zero (his authorization). Held: changes to models, inputs, settings search, acceptance limits, sieve. (rows B203, B240)
+ - **D, console.** Works: the page shows a practice run's story, its training history, and TFM's pools beside random pools and plain chance, on made-up draws; it only reads. On main but off: the receiver that would take records in; today they are copied by hand. Next: whether a pool-hit percentage can be calibrated; until then "Not yet calibrated" (the owner, 2026-12-25). Held: nothing; no real draw has been released. (rows B111, B118, B138)
+ 
+-Correction 2 of the training alignment, 2026-12-27, 9:10 AM (the advisor): built; its rounds are done; the frozen package has 541 program lines in all, counting the console's note; read by somebody else; tested on SER8, the Kamrui and VM101, and no failing test is left that it causes; handed to the owner for Team Beta. It is not on main: it waits for Team Beta's answer and the owner's own yes.
++Correction 2 of the training alignment: landed `9691f25` on 2026-12-27, on main but off. Team Beta, 2026-12-27: "NO MATERIAL OBJECTION TO LANDING CORRECTION 2", accepted "for controlled synthetic practice only". What turns it on: a practice workspace set up with it, and the owner's yes for that run. No practice run has used it yet; real draws are as they were.
+ The execution board in the four-track plan v1.4a (its sections 3 to 5) is a snapshot of 2026-12-23; today's state is these four points, the M1 table (project page `claude/M1_TABLE.md`) and the sessions' boards. The text of v1.4a is not changed.
+ Held across the tracks, and in no row of this list: M1 item 47 (WATCHER switches rigs on), item 45's power side with every rig power setting, and no Claude or Codex API credits until the owner says so (from the M1 table of 2026-12-26; no tracked file holds his words for these three).
+ === end S0 ===
+ 
+ === S1 ===
+-**Count of 2026-12-26 at `72128a7`:** open 320 in all (203 with a column, 117 without); 45 not decided by their words; PARKED 10; closed 152 (DONE 145, of them 1 RECORDED by a dated note; SUPERSEDED 7); 527 rows. Made on the list as this edit leaves it (documents set 5, corrected), by `docs/drafts/docs_set5_20261226/count_rows_l236a.py`, which reads only and prints that sentence and the table. In the table the UNKNOWN column holds both kinds that name no column: the 117 open rows and the 45 not decided, 162 in all. Each row is counted once, by its own words: a dated note of 2026-12-26 that says RECORDED, SUPERSEDED or DONE decides first (RECORDED is counted in the DONE column, as the count of 2026-12-07 counts a record with nothing left to do); then the newest part of its status that gives a verdict (an explicit "counted X", "waits on X" or "OPEN (X)" first, then SUPERSEDED, PARKED, open words, closed words; a landing that is switched off or off by default counts as open). No column is guessed; the UNKNOWN rows are named in `docs/drafts/docs_set5_20261226/PAGE_l236a.md`. Section 3 takes its column from its "Waits on" cell; section 4 stays UNKNOWN unless a note settles it.
++**Count of 2026-12-27 at `9691f25`:** open 321 in all (202 with a column, 119 without); 45 not decided by their words; PARKED 10; closed 152 (DONE 145, of them 1 RECORDED by a dated note; SUPERSEDED 7); 528 rows. Made on the list as this edit leaves it (documents set 5, corrected), by `docs/drafts/docs_set5_20261226/count_rows_l236a.py`, which reads only and prints that sentence and the table. In the table the UNKNOWN column holds both kinds that name no column: the 119 open rows and the 45 not decided, 164 in all. Each row is counted once, by its own words: a dated note of 2026-12-26 that says RECORDED, SUPERSEDED or DONE decides first (RECORDED is counted in the DONE column, as the count of 2026-12-07 counts a record with nothing left to do); then the newest part of its status that gives a verdict (an explicit "counted X", "waits on X" or "OPEN (X)" first, then SUPERSEDED, PARKED, open words, closed words; a landing that is switched off or off by default counts as open). No column is guessed; the UNKNOWN rows are named in `docs/drafts/docs_set5_20261226/PAGE_l236a.md`. Section 3 takes its column from its "Waits on" cell; section 4 stays UNKNOWN unless a note settles it.
+ 
+ | Section | FLEET | QUESTION | LEAD-RECOMMENDS | HAND | CLEANUP | REVIEW | NONE | PARKED | DONE | SUPERSEDED | UNKNOWN | Rows |
+ |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+ | 0 Build order | 0 | 0 | 0 | 1 | 0 | 3 | 0 | 2 | 30 | 0 | 23 | 59 |
+ | 0b (A) built, not on main | 1 | 0 | 0 | 0 | 2 | 0 | 7 | 1 | 3 | 0 | 12 | 26 |
+-| 0b (B) open items and owner questions | 2 | 1 | 0 | 6 | 5 | 4 | 38 | 1 | 105 | 2 | 75 | 239 |
++| 0b (B) open items and owner questions | 2 | 0 | 0 | 6 | 5 | 4 | 38 | 1 | 105 | 2 | 77 | 240 |
+ | 0b (C) evidence held only in scratch | 0 | 1 | 0 | 0 | 36 | 0 | 1 | 0 | 1 | 0 | 40 | 79 |
+ | 3 (a)-(c) | 9 | 0 | 0 | 3 | 0 | 24 | 12 | 2 | 1 | 1 | 1 | 53 |
+ | 3 (d)-(e) | 0 | 0 | 0 | 1 | 0 | 17 | 7 | 1 | 2 | 2 | 1 | 31 |
+ | 3 (f) | 1 | 0 | 0 | 2 | 0 | 17 | 2 | 3 | 2 | 0 | 2 | 29 |
+ | 4 Unknown | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 2 | 8 | 11 |
+-| **Total** | **13** | **2** | **0** | **13** | **43** | **65** | **67** | **10** | **145** | **7** | **162** | **527** |
++| **Total** | **13** | **1** | **0** | **13** | **43** | **65** | **67** | **10** | **145** | **7** | **164** | **528** |
+ 
+-**How the total moved:** the table of 2026-12-07 below (redrawn 2026-12-10 at 419 rows) was made by readers; the same script run on the list as it stood when that table was redrawn (`da96766`) finds 418 rows. Since then 110 rows were added (49 of them are closed now) and 12 rows that were there then are closed, 3 of them by the notes of this edit (B130, and in section 3 the TensorBoard row and the launcher notes); one row of then is not found again under the same words. The columns of the two tables are not comparable one by one: UNKNOWN is 11 there and 162 here, because the readers put a column on rows whose words name none.
++**How the total moved:** the table of 2026-12-07 below (redrawn 2026-12-10 at 419 rows) was made by readers; the same script run on the list as it stood when that table was redrawn (`da96766`) finds 418 rows. Since then 111 rows were added (49 of them are closed now) and 12 rows that were there then are closed, 3 of them by the notes of this edit (B130, and in section 3 the TensorBoard row and the launcher notes); one row of then is not found again under the same words. The columns of the two tables are not comparable one by one: UNKNOWN is 11 there and 164 here, because the readers put a column on rows whose words name none.
+ === end S1 ===
+ 
+ === S2 ===
+-**Can start today, 2026-12-26 at `72128a7`** (documents set 5, corrected; by the rows' own words, M1 first, then M2, then the rest). "Start" means begin the work. After each M1 and M2 line: who has to say yes, nobody, the owner, or a named row it waits on. Nothing held by the owner's word stands here; it is under **Held** below. Rows taken off this list by a dated note of 2026-12-26 (B130, and in section 3 the TensorBoard row and the launcher notes of 2026-12-07) are named in `docs/drafts/docs_set5_20261226/CHANGES_l237a.md` with their proof. This list sets no order of work.
++**Can start today, 2026-12-27 at `9691f25`** (documents set 5, corrected; the rows read at `72128a7`, since then only B235, B240 and B241 changed; by the rows' own words, M1 first, then M2, then the rest). "Start" means begin the work. After each M1 and M2 line: who has to say yes, nobody, the owner, or a named row it waits on. Nothing held by the owner's word stands here; it is under **Held** below. Rows taken off this list by a dated note of 2026-12-26 (B130, and in section 3 the TensorBoard row and the launcher notes of 2026-12-07) are named in `docs/drafts/docs_set5_20261226/CHANGES_l237a.md` with their proof. This list sets no order of work.
+ 
+ *M1*
+-- Correction 2 of the training alignment (M1 item 63), 2026-12-27: not a start; built, read by somebody else, tested on SER8, the Kamrui and VM101, handed to the owner for Team Beta; not on main, it waits for Team Beta's answer and the owner's own yes
++- Correction 2 of the training alignment (M1 item 63): landed `9691f25` on 2026-12-27, off; not a start. Its first use is the third practice run — the owner, for that run (under **Held**)
+ - B136: Step 5's exit when every family fails is on main (its note of 2026-12-26); left: check the row's own "Done when" — nobody, by its words
+ - B145: Step 3's job file of its own for each run, choice (a) made, nothing built — nobody, by its words
+ - B139: what the row still names (G1 with the first program that writes such lines; the Drive copy; the image rules) — nobody for G1's lines; the rest as the row says
+@@ -47,7 +47,7 @@
+ - The walk-forward gate's apply switch (M1 item 28; row B203) — the owner's go, after its first real test (the four answers that the M1 table names are in no row)
+ - WATCHER approving retrains on real draws (M1 items 25, 26 and 59; rows B225, B234, B235) — the owner (row B235)
+ - The full rerun after a regime day (M1 item 27; row B236; six questions in its map) — the owner
+-- Row B240, Step 3's false zero — the owner's authorization; behind correction 2
++- Row B240, Step 3's false zero — the owner's authorization
+ - Grades back into the search history (M1 item 22; rows B161, B213, B214) — the owner's call on the switch
+ 
+ *M2*
+@@ -123,7 +123,7 @@
+ - §3 three named documents that were never written (the feature contract to-do and two proposals); whether they are still wanted is not said
+ 
+ **Held** (by the owner's word; not startable)
+-- The third practice run (M1 item 55): waits for correction 2 to be in and verified, then the owner's separate yes (section 0, 2026-12-26, 11:12 AM)
++- The third practice run (M1 item 55): correction 2 is on main (`9691f25`); the run waits for the owner's separate yes
+ - Every selfplay round, the first real play of row B41 included
+ - No change of the four model families, the 89 inputs, the neural net, the search of settings, the acceptance limits or the sieve's mathematics (section 0, 2026-12-26, 2:52 PM)
+ - M1 item 61, the learner's sandbox: set aside (row A26)
+@@ -138,7 +138,7 @@
+ === end B136 ===
+ 
+ === BUILD ===
+-**Correction 2 of the training alignment, 2026-12-27, 9:10 AM** (documents set 5; the advisor): for practice only; built; its rounds are done; 541 program lines in all, counting the console's note; read by somebody else; tested on SER8, the Kamrui and VM101, and no failing test is left that it causes; handed to the owner for Team Beta. It is not on main: it waits for Team Beta's answer and the owner's own yes. Its landing corrects its own rows.
++**Correction 2 of the training alignment** (documents set 5): landed `9691f25` on 2026-12-27, for practice only, off until a practice workspace is set up with it and the owner says yes to that run. Team Beta, 2026-12-27: "NO MATERIAL OBJECTION TO LANDING CORRECTION 2", accepted "for controlled synthetic practice only". No practice run has used it yet.
+ === end BUILD ===
+ 
+ === B130 ===
