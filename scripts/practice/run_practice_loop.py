@@ -435,7 +435,7 @@ def cycle_for(ws, request, arm):
         raise Refused(f"practice WATCHER stopped: {reason}. {loop.PRACTICE_GRADE_RECOVERY}")
     decision = read(Path(directory) / "decision.json")
     hand = record.get("hand_on") or {}
-    if (loop.decision_unbound(ctx, decision, ws.marker)
+    if (loop.decision_unbound(ctx, decision, ws.marker, allow_full=bool(ctx.get("regime_policy")))
             or record.get("context_sha256") != ctx["context_sha256"]
             or decision.get("decision_sha256") != record.get("decision_sha256")
             or hand.get("arm") != arm or hand.get("target") != ctx["target_draw"]
@@ -460,7 +460,9 @@ def waiting_for_approval(ws, request):
     decision, _ = loop.read_json(directory / "decision.json")
     if runner._pending_unbound(latest, ctx, decision, pending):
         raise Refused("practice approval request is unbound")
-    print(f"[practice] waiting for approval: {ctx['cycle_id']} request {pending['request_id']}")
+    used = [n for n in ("pre_seal.json", f"swap-regime-{directory.name}.jsonl") if (directory / n).exists()]
+    print(f"[practice] waiting for approval: {ctx['cycle_id']} request {pending['request_id']}" + (
+        f"; approval.json is missing, but {' and '.join(used)} show that this yes was used: put it back" * bool(used)))
     return True
 
 

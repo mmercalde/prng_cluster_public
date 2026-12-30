@@ -1,0 +1,183 @@
+diff --git a/agents/watcher_loop.py b/agents/watcher_loop.py
+index 8fc4118..63633ba 100644
+--- a/agents/watcher_loop.py
++++ b/agents/watcher_loop.py
+@@ -2382,7 +2382,7 @@ class LoopRunner:
+         return not os.path.lexists(os.path.join(cdir, "pre_seal.json")) and not any(
+             e.get("step") == 6 for e in child_states(os.path.join(cdir, "children.jsonl")).values())
+ 
+-    def _record_refused(self, cdir, path, e):
++    def _record_refused(self, cdir, path, e, state="nothing was written"):
+         """The refusal for a record that must be put right first; names the file. Nothing is written.
+         Real mode: as at _context_of, the next look reads it again; the second time in a row he is told."""
+         if real_of(self.ws) is not None and self.role == "loop":
+@@ -2402,7 +2402,7 @@ class LoopRunner:
+             "CYCLE_RECORD_UNREADABLE",
+             f"{os.path.basename(cdir)}: {path}: {type(e).__name__}: {e}\n"
+             "The loop needs this file to go on with this draw. After this error no step was run and "
+-            "nothing was written.\n"
++            f"{state}.\n"
+             "First: if decision.json and pre_seal.json were there before, they must both be whole. A "
+             "start that finds a seal but no whole decision.json can stop this workspace for good. "
+             "Do not delete either file.\n"
+@@ -3769,15 +3769,28 @@ class LoopRunner:
+         if undo:
+             copies = [row for row in read_jsonl(C._journal(cdir, aid)) if row.get("event") == "COPIES"]
+             from agents import watcher_trigger_approval as WA
+-            other = {C._beside(root, name, "before") for j in (*(root / WA.DIRECTORY).glob("swap-*.jsonl"), *Path(
+-                self.ws.runs_dir).glob("*/swap-regime-*.jsonl")) if j != C._journal(cdir, aid) for row in read_jsonl(j)
+-                if row.get("event") == "COPIES" for name, _ in row["files"]}    # [s965a] an earlier swap's, not this one's
+-            beside = [p.name for p in (*root.glob(".*.before"), *root.glob("models/*/.*.before")) if p not in other]
+-            if beside and not copies:           # [Beta R2] old files beside the live ones: never "put back" unproven
++            beside = [] if copies else [*root.glob(".*.before"), *root.glob("models/*/.*.before")]
++            for j in (*(root / WA.DIRECTORY).glob("swap-*.jsonl"), *Path(self.ws.runs_dir).glob(
++                    "*/swap-regime-*.jsonl")) if beside else (): # [s965a] an earlier swap's, not this one's
++                left = [] # [Beta R3] only until its REMOVED: a later file of the same name is another swap's
++                for row in read_jsonl(j):
++                    if row.get("event") == "COPIES":
++                        left += [C._beside(root, name, "before") for name, _ in row["files"]]
++                    elif row.get("event") == "REMOVED":
++                        left = []
++                beside = [path for path in beside if path not in left]
++            if beside: # [Beta R2] old files beside the live ones: never "put back" unproven
+                 raise self._record_refused(cdir, C._journal(cdir, aid), FileNotFoundError(
+-                    f"it has no COPIES line, but {', '.join(sorted(beside))} lie beside the live files; nothing was put back"))
++                    f"it has no COPIES line, but {', '.join(sorted(p.name for p in beside))} lie beside the live files; "
++                    "nothing was put back"))
+             for row in copies:
+                 C._put_back(root, row["files"], row["old"])
++            wrong = [(name, was) for row in copies for name, was in row["old"].items() if C._sum(root / name) != was]
++            if wrong: # [owner 12-29] PUT_BACK only when every file is there again with its recorded sum
++                raise self._record_refused(cdir, root / wrong[0][0], OSError(
++                    "not the old file again: " + "; ".join(f"{name}, there was none before, remove it" if was is None else
++                                                    f"{name}, its old sha256 is {was}" for name, was in wrong)),
++                    "every other file of the rerun is the old one again")
+             if sha256_file(self.ws.checkpoint_path) != ctx["training_checkpoint"]["checkpoint_sha256"]:
+                 write_json_atomic(self.ws.checkpoint_path, {k: v for k, v in ctx["training_checkpoint"].items()
+                                                             if k != "checkpoint_sha256"})
+diff --git a/tests/test_b140_loop_staged_name.py b/tests/test_b140_loop_staged_name.py
+index 78d2f05..bc55fba 100644
+--- a/tests/test_b140_loop_staged_name.py
++++ b/tests/test_b140_loop_staged_name.py
+@@ -979,7 +979,7 @@ class TestEverySite(unittest.TestCase):
+             + [("fold_wal", "OSError")]       # s929a: caught in run_steps, said once by its self.out
+             + [("_regime_clone", "ValueError"), ("_regime_back", "ValueError")]     # s936a: the same road
+             + [("_unreadable_refused", "self._record_refused"), ("_approval_preamble", "self._record_refused")]
+-            + [(name, "self._record_refused") for name in ("_context_of", "_cycle_read", "_regime_close")]   # s949a
++            + [(name, "self._record_refused") for name in ("_context_of", "_cycle_read", "_regime_close", "_regime_close")]   # s949a
+             + RECORD_REFUSED))
+ 
+     def test_7_a_new_site_is_noticed(self):
+diff --git a/tests/test_practice_loop_item54.py b/tests/test_practice_loop_item54.py
+index d06b9cb..2827fa2 100644
+--- a/tests/test_practice_loop_item54.py
++++ b/tests/test_practice_loop_item54.py
+@@ -2316,9 +2316,10 @@ def searches(game):
+ 
+ 
+ def files_of(game):
++    from utils.step2_config import pin_path_for # [Beta R3 finding 2] the pin that the swap moves
+     return {name: (game.out / name).read_bytes() if (game.out / name).exists() else None for name in (
+         LIVE_RECORD, LIVE_MODEL, ROWS, ROWS_BINDING, NPZ, WINDOW, DB_NAME, "optimal_scorer_config.json",
+-        "optimal_scorer_config.json.pin.json", "loop_runs/training_checkpoint.json")}
++        str(pin_path_for("optimal_scorer_config.json")), "loop_runs/training_checkpoint.json")}
+ 
+ 
+ def no_copy_left(game):
+diff --git a/tests/test_s965a_regime_leftovers.py b/tests/test_s965a_regime_leftovers.py
+index 014a43e..6ff185d 100644
+--- a/tests/test_s965a_regime_leftovers.py
++++ b/tests/test_s965a_regime_leftovers.py
+@@ -100,3 +100,92 @@ def test_a_decision_that_is_no_object_is_a_lost_one(tmp_path, monkeypatch, decis
+         assert [game.run() for _ in range(3)] == [0, 0, 0]
+         assert at_seal == before
+         assert json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE
++
++
++# ---------------------------------------------------------------- Beta X-M1-REGIME-RERUN R3, Q1 and Q3, and the owner's rule
++from test_practice_loop_item54 import WINDOW, _fail_once, no_copy_left
++
++
++def _second_rerun_killed(game, monkeypatch):
++    """Beta R3's sequence: a rerun that went well, then a second one killed after two renames. Its journal, the first
++    one's journal, the sums before it and (filled later) at the old model's seal."""
++    from agents import retrain_check as C
++    assert game.run() == 0
++    first, request = asked(game)
++    assert approve(game, first, request) == 0
++    assert game.run() == 0
++    second, request = asked(game)
++    before, at_seal = _sums(game), {}
++    game.after_seal[len(game.sealed()) + 1] = lambda: at_seal.update(_sums(game))
++    _kill_after_two_renames(game, second, request, monkeypatch)
++    regime_day(game, on=False)
++    return second, *(C._journal(c, f"regime-{c.name}") for c in (second, first)), before, at_seal
++
++
++def _finished(game, cycle, before, at_seal):
++    assert (game.run(), game.run()) == (0, 0)
++    game.once(5)
++    no_copy_left(game)
++    assert at_seal == before and json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE
++
++
++@pytest.mark.parametrize("damage", ["journal gone", "COPIES line torn"])
++def test_r3_q1_a_second_rerun_without_its_own_list(tmp_path, monkeypatch, capsys, damage):
++    """The first rerun's journal lists the same names and ended in REMOVED: it owns none of the later old files. Refused,
++    nothing put back, no PUT_BACK line, no seal; with the journal back every file is back and the old model seals."""
++    with rerun(tmp_path, monkeypatch, 5, pause=1) as game:
++        second, journal, _, before, at_seal = _second_rerun_killed(game, monkeypatch)
++        killed, sealed, kept = _sums(game), len(game.sealed()), journal.read_bytes()
++        if damage == "journal gone":
++            journal.unlink()
++        else:
++            journal.write_bytes(b"\n".join(x[:30] if b'"COPIES"' in x else x for x in kept.split(b"\n")))
++        capsys.readouterr()
++        assert (game.run(), game.run()) == (2, 2)
++        said = capsys.readouterr()
++        assert "no COPIES line" in said.out + said.err
++        assert _sums(game) == killed != before and len(game.sealed()) == sealed
++        assert "PUT_BACK" not in [row.get("event") for row in W.read_jsonl(journal)]
++        assert not (second / "cycle.json").exists()
++        journal.write_bytes(kept)
++        _finished(game, second, before, at_seal)
++
++
++def test_r3_q3_an_earlier_journal_is_not_read_when_the_own_list_is_there(tmp_path, monkeypatch):
++    with rerun(tmp_path, monkeypatch, 5, pause=1) as game:
++        second, _, earlier, before, at_seal = _second_rerun_killed(game, monkeypatch)
++        left = _fail_once(monkeypatch, earlier, times=9)
++        _finished(game, second, before, at_seal)
++        assert len(left) == 9
++
++
++@pytest.mark.parametrize("name", [LIVE_MODEL, WINDOW]) # a file that was there before the rerun, and one that was not
++def test_put_back_is_written_only_when_every_file_is_the_old_one(tmp_path, monkeypatch, capsys, name):
++    """[owner 2026-12-29, 6:37 AM] Someone wrote another model file after the kill: it is left alone, and nothing says that
++    the old files are back until it is the old one again."""
++    from agents import retrain_check as C
++    with rerun(tmp_path, monkeypatch, 3) as game:
++        assert game.run() == 0
++        cycle, request = asked(game)
++        before, at_seal = _sums(game), {}
++        old = (game.out / name).read_bytes() if before[name] else None
++        game.after_seal[2] = lambda: at_seal.update(_sums(game))
++        _kill_after_two_renames(game, cycle, request, monkeypatch)
++        (game.out / name).write_text("made by hand")
++        regime_day(game, on=False)
++        capsys.readouterr()
++        assert (game.run(), game.run()) == (2, 2)
++        said = capsys.readouterr()
++        assert f"not the old file again: {name}, " + (f"its old sha256 is {before[name]}" if old else
++                                                     "there was none before, remove it") in said.out + said.err
++        assert "every other file of the rerun is the old one again" in said.out + said.err
++        assert "nothing was written" not in said.out + said.err
++        assert (game.out / name).read_text() == "made by hand" and len(game.sealed()) == 1
++        journal = C._journal(cycle, f"regime-{cycle.name}")
++        assert "PUT_BACK" not in [row["event"] for row in W.read_jsonl(journal)]
++        (game.out / name).write_bytes(old) if old else (game.out / name).unlink()
++        assert (game.run(), game.run()) == (0, 0)
++        game.once(3)
++        no_copy_left(game)
++        assert at_seal == before
++        assert [row["event"] for row in W.read_jsonl(journal)].count("PUT_BACK") == 1

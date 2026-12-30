@@ -33,11 +33,13 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+from contextlib import closing, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -97,6 +99,7 @@ C13_FLAG_RESULT_ID = "--loop-cycle-id"
 C13_FLAG_REQUESTS = "--approval-requests"
 C13_FLAG_AUDIT_PATH = "--audit-request-path"
 C13_FLAG_RETRY = "--loop-cycle-retry"
+C13_FLAG_WRITE_BACK = "--sealed-write-back"
 C13_RESULT_SCHEMA = "tfm.c13.once_result.v1"   # lane G draft, 2026-11-30
 C13_AUDIT_STATUS = "audit_only"
 
@@ -268,6 +271,18 @@ def read_jsonl(path):
         if isinstance(o, dict):
             out.append(o)
     return out
+
+
+def fold_wal(db):
+    """[B236] The bytes of a -wal beside a database go into it (wal_checkpoint TRUNCATE). Bytes still there: OSError."""
+    import sqlite3
+    wal = Path(f"{db}-wal")
+    if wal.is_file() and wal.stat().st_size and Path(db).is_file():
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+    if wal.is_file() and wal.stat().st_size:
+        raise OSError(f"{wal} still holds rows that are not in {Path(db).name} after a checkpoint: another program "
+                      "has the database open; close it before the next regime request")
 
 
 def _real(p):
@@ -1512,8 +1527,11 @@ def c13_interface(ws, c13_cmd):
         txt = p.stdout + p.stderr
     except (OSError, subprocess.TimeoutExpired) as e:
         raise LoopRefusal("C13_INTERFACE_UNREADABLE", f"{type(e).__name__}: {e}")
-    return {"result_json": C13_FLAG_RESULT in txt and C13_FLAG_RESULT_ID in txt,
-            "audit_only": C13_FLAG_REQUESTS in txt and C13_FLAG_AUDIT_PATH in txt}
+    known = {"result_json": C13_FLAG_RESULT in txt and C13_FLAG_RESULT_ID in txt,
+             "audit_only": C13_FLAG_REQUESTS in txt and C13_FLAG_AUDIT_PATH in txt}
+    if "practice" in ws.marker:         # [B161] the sealed write-back, in a practice workspace only
+        known["write_back"] = C13_FLAG_WRITE_BACK in txt
+    return known
 
 
 def grade_argv(ctx, cycle_dir, c13_cmd):
@@ -1529,6 +1547,8 @@ def grade_argv(ctx, cycle_dir, c13_cmd):
     if ctx["c13_interface"]["audit_only"]:
         a += [C13_FLAG_REQUESTS, "audit_only",
               C13_FLAG_AUDIT_PATH, os.path.join(cycle_dir, "c13_request_audit_only.json")]
+    if ctx.get("practice_request") and ctx.get("regime_policy") and ctx["c13_interface"].get("write_back"):
+        a += [C13_FLAG_WRITE_BACK, "on"]
     return a
 
 
@@ -2113,10 +2133,11 @@ class LoopRunner:
             self._terminal(cdir, None, ABANDONED_BEFORE_GRADE, "no context")
             return "new", None
         dec = self._read_or_refuse(cdir, "decision.json")
-        ap, _ = read_json(os.path.join(cdir, "approval.json"))
+        ap, aerr = read_json(os.path.join(cdir, "approval.json"))
+        self._unreadable_refused(cdir, ("approval.json", aerr))
         if ap is not None:
             return self._reconcile_approval(cdir, ctx, ap, dec)
-        pend, perr = read_json(os.path.join(cdir, "pending.json"))
+        pend, perr = self._cycle_read(cdir, "pending.json")
         if pend is not None or perr not in ("missing",):
             try:
                 bad = self._pending_unbound(cdir, ctx, dec, pend, check_policy=False)
@@ -2191,8 +2212,12 @@ class LoopRunner:
     def _context_of(self, cdir):
         """A cycle's context, or None when it has none. Real mode: one that is there and cannot be read is
         asked again at the next look; the second time in a row the loop ends and he is told."""
-        ctx, err = read_json(os.path.join(cdir, "context.json"))
+        ctx, err = self._cycle_read(cdir, "context.json")
         if real_of(self.ws) is None:
+            if ctx is None and self.practice_request and any(os.path.lexists(os.path.join(cdir, name)) for name in (
+                    "approval.json", f"swap-regime-{os.path.basename(cdir)}.jsonl")):    # [Beta R2 Q1] not "no context"
+                raise self._record_refused(cdir, os.path.join(cdir, "context.json"), FileNotFoundError(
+                    f"it is {err}, but approval.json or the swap's journal shows that this cycle's yes was used"))
             return ctx
         what = f"context:{os.path.basename(cdir)}"
         if isinstance(ctx, dict) or err == "missing":
@@ -2357,7 +2382,7 @@ class LoopRunner:
         return not os.path.lexists(os.path.join(cdir, "pre_seal.json")) and not any(
             e.get("step") == 6 for e in child_states(os.path.join(cdir, "children.jsonl")).values())
 
-    def _record_refused(self, cdir, path, e):
+    def _record_refused(self, cdir, path, e, state="nothing was written"):
         """The refusal for a record that must be put right first; names the file. Nothing is written.
         Real mode: as at _context_of, the next look reads it again; the second time in a row he is told."""
         if real_of(self.ws) is not None and self.role == "loop":
@@ -2377,21 +2402,70 @@ class LoopRunner:
             "CYCLE_RECORD_UNREADABLE",
             f"{os.path.basename(cdir)}: {path}: {type(e).__name__}: {e}\n"
             "The loop needs this file to go on with this draw. After this error no step was run and "
-            "nothing was written.\n"
+            f"{state}.\n"
             "First: if decision.json and pre_seal.json were there before, they must both be whole. A "
             "start that finds a seal but no whole decision.json can stop this workspace for good. "
             "Do not delete either file.\n"
             f"Then: Put {path} back exactly as it was, or make it readable again, and {again} "
             f"with the same options as before. Until then every start is refused.{otherwise}")
 
+    def _cycle_read(self, cdir, name):
+        """read_json of a cycle record; [Beta R2 Q1] in practice an error of the READING refuses, nothing written."""
+        p = Path(cdir, name)
+        if not (self.practice_request and real_of(self.ws) is None and p.is_file()):
+            return read_json(p)
+        try:
+            raw = p.read_bytes()
+        except OSError as e:
+            raise self._record_refused(cdir, p, e)
+        try:
+            return json.loads(raw.decode("utf-8")), None
+        except ValueError as e:
+            return None, f"malformed: {type(e).__name__}: {e}"
+
+    def _unreadable_refused(self, cdir, *records):
+        """[Beta R1 Q2] Practice: a record that is there and cannot be read is not "none"; refused, nothing written."""
+        for name, err in records:
+            if self.practice_request and err not in (None, "missing"):
+                raise self._record_refused(cdir, os.path.join(cdir, name), OSError(err))
+
+    def _regime_decision_again(self, cdir, ctx, ap):
+        """[Beta R1 Q1] decision.json lost after a yes, the old files back: made again from the cycle's own evidence and
+        held against pending.json and the yes, by item 27's binding. Not the same: STOPPED, the evidence left as it is."""
+        pend, perr = read_json(os.path.join(cdir, "pending.json"))
+        self._unreadable_refused(cdir, ("pending.json", perr))     # [s942a] a passing read error is not "lost"
+        (res, digest), dec = self._c13_or_refuse(cdir), None     # [Beta R2] set before it is asked for
+        try:
+            dec = self._replay_decision(cdir, ctx, res, digest, check_policy=False) if res else None
+            bad = (self._pending_unbound(cdir, ctx, dec, pend) if dec else {"decision": "cannot be made again"}) or (
+                {"approval": "the yes names another request"} if pend["request_sha256"] != ap.get("request_sha256") else {})
+        except LoopRefusal as e:
+            if e.code == "CYCLE_RECORD_UNREADABLE":
+                raise
+            bad = {e.code: e.detail}
+        if bad and ((dec or {}).get("regime_search") or {}).get("previous_rejected") == REGIME_PREV_UNKNOWN:
+            raise LoopRefusal("CYCLE_RECORD_UNREADABLE", "an earlier cycle's record could not be read while "
+                              "decision.json was made again; nothing was written; the same command again")
+        if bad:
+            self._terminal(cdir, ctx, STOPPED, "decision_lost", detail=bad)
+            self.out(f"[LOOP] {ctx['cycle_id']} decision.json is lost and was not made again as it was; the old files "
+                     f"are back, nothing was sealed, the records are left as they are: {canonical(bad)[:300]}")
+            return None
+        write_json_atomic(os.path.join(cdir, "decision.json"), dec)
+        return dec
+
     def _reconcile_approval(self, cdir, ctx, ap, dec):
+        dec = dec if isinstance(dec, dict) else None        # [s965a] a decision that is no object is a lost one
         st = ap.get("state")
         bnd = self._read_or_refuse(cdir, "pre_seal.json")
+        rerun = self.practice_request and ((dec or {}).get("regime_search") or (       # [Beta R1 Q1] the yes says it
+            not dec and ap.get("steps") == list(FULL_REPLAY_STEPS)))     # [Beta R2] {} is a lost decision
         if st == A_RUNNING:
             if pid_alive(ap.get("pid"), ap.get("pid_start")):
                 raise LoopRefusal("APPROVAL_STILL_RUNNING", f"pid {ap.get('pid')}")
             # children were checked by reconcile() before we got here
-            cd = self._cooldown_disposition(cdir, ctx, ap)
+            undone = rerun and seal_class(self.ws, ctx, bnd)["class"] == UNSEALED   # [B236] the old model seals
+            cd = "not_due (rerun interrupted before seal)" if undone else self._cooldown_disposition(cdir, ctx, ap)
             ap = dict(ap, state=A_INTERRUPTED, interrupted_from=A_RUNNING,
                       interrupted_seen_utc=utc_now(), cooldown=cd)
             write_json_atomic(os.path.join(cdir, "approval.json"), ap)
@@ -2405,6 +2479,24 @@ class LoopRunner:
             self._terminal(cdir, ctx, STOPPED, "partial_seal", seal=sc, approval=st)
             return "stop", "partial_seal"
         sealed_state = COMPLETE_ABSTAINED_RECOVERED if cls == SEALED_ABSTAINED else COMPLETE_RECOVERED
+        if rerun and st in (A_INTERRUPTED, A_FAILED):
+            self._regime_close(cdir, ctx, undo=cls == UNSEALED)     # [B236] unsealed: [6], the old model
+            if cls == UNSEALED:
+                if not dec and self._regime_decision_again(cdir, ctx, ap) is None:
+                    return "stop", "decision_lost"
+                self.out(f"[LOOP] {ctx['cycle_id']} the rerun ended before its seal ({ap.get('failed') or st}); "
+                         "the old model seals [6] at the next start")
+                return "resume", "run6_after_reject"
+            if any(row.get("event") == "PUT_BACK" for row in read_jsonl(os.path.join(
+                    cdir, f"swap-regime-{ctx['cycle_id']}.jsonl"))):    # [s942a] the old model's [6] sealed after the put-back
+                if self._decision_refused(cdir, ctx, dec):
+                    return "stop", "binding_mismatch"
+                sc, why = self.readback(cdir, ctx, recovering=True)    # steps (6,), as after a rejection
+                if why:
+                    self._terminal(cdir, ctx, STOPPED, why, seal=sc, approval=st)
+                    return "stop", why
+                self._complete(cdir, ctx, sealed_state, sc, dec, approval=st)
+                return "new", None
         if st == A_INTERRUPTED:
             if cls == UNSEALED:
                 self._terminal(cdir, ctx, STOPPED, "interrupted", seal=sc, approval=st)
@@ -2467,7 +2559,7 @@ class LoopRunner:
                "watched_pointer_sha256": ((ctx or {}).get("watched_pointer") or {}).get("sha256"),
                "dataset": ({k: ctx["dataset"][k] for k in ("version_id", "sha256", "lineage_id")}
                            if ctx else None)}
-        gr, _ = read_json(os.path.join(cdir, "grade_check.json"))
+        gr, _ = self._cycle_read(cdir, "grade_check.json")
         if gr is not None:
             rec["due_grade"] = gr.get("due_grade")
         # [ITEM6 sync] N1 cycle link (plan §3.10, N08): only when --applied-record on built a recorder
@@ -2723,6 +2815,8 @@ class LoopRunner:
         regime_policy = replay_regime_policy(self.ws)
         if regime_policy is not None:
             ctx["regime_policy"] = regime_policy
+        # [Beta R1 Q5] switch off: the context of 9691f25, without the write-back key
+        ctx["c13_interface"] = {k: v for k, v in ctx["c13_interface"].items() if regime_policy or k != "write_back"}
         ctx["params"] = self._params(ctx)
         ctx["context_sha256"] = _ctx_digest(ctx)
         if self._binding_new:        # real mode: _claim_root has written it
@@ -3119,6 +3213,10 @@ class LoopRunner:
     # ----------------------------------------------------------- phases ----
     def grade(self, cdir, ctx):
         argv = grade_argv(ctx, cdir, self.c13_cmd)
+        db = os.path.join(self.ws.root, "prng_analysis.db")
+        if C13_FLAG_WRITE_BACK in argv and os.path.lexists(db) and (_real(db) != db or os.lstat(db).st_nlink != 1):
+            return "c13_database_outside", {"path": db, "detail": "the database of the sealed write-back is a "
+                                                                  "link or lies outside this workspace"}
         if self.ws.real is not None and os.path.isfile(os.path.join(cdir, "grade_call.json")):
             argv.append(C13_FLAG_RETRY)         # the grade of this cycle was cut: Chapter 13 finishes it
         write_json_atomic(os.path.join(cdir, "grade_call.json"),
@@ -3217,7 +3315,7 @@ class LoopRunner:
                 self.pool_size = effective_step6_pool_size(self._step6_config_path())
                 self.seal_k = validate_seal_k(self.seal_k_arg, self.primary_k, self.pool_size)
                 self.c13_iface = c13_interface(self.ws, self.c13_cmd)
-                if not all(self.c13_iface.values()):
+                if not (self.c13_iface["result_json"] and self.c13_iface["audit_only"]):
                     raise LoopRefusal("PRACTICE_AUDIT_REQUIRED",
                                       "Chapter 13 must support results and audit-only requests")
                 if self.fixture:
@@ -3262,7 +3360,7 @@ class LoopRunner:
             state = ap.get("state") if isinstance(ap, dict) else None
             if state == A_REJECTED:
                 return {"cycle_id": d.name, "request_id": dec.get("request_id")}
-            return None if state == A_STALE else REGIME_PREV_UNKNOWN
+            return None if state in (A_STALE, A_APPROVED_COMPLETE, A_FAILED, A_INTERRUPTED) else REGIME_PREV_UNKNOWN
         return None if want == 1 else REGIME_PREV_UNKNOWN
 
     def _regime_result_audit_conflict(self, cdir, res):
@@ -3474,7 +3572,8 @@ class LoopRunner:
     def run_steps(self, cdir, ctx, steps, approval=False):
         """run_step(step, ctx.params, _loop=hook) for each step; force_steps covers the list (no
         freshness skip, plan §3.3). Returns (ok, failed_step, rc); rc is Step 6's code when the list ran through."""
-        if tuple(validate_steps(steps, allow_full=True)) == FULL_REPLAY_STEPS:
+        regime = tuple(validate_steps(steps, allow_full=True)) == FULL_REPLAY_STEPS
+        if regime and not (approval and self.practice_request):
             return False, 1, REGIME_DISPATCH_UNAVAILABLE
         if self.gate is not None and isinstance(ctx.get("gate"), dict):
             return self._run_steps_gate(cdir, ctx, steps, approval)
@@ -3489,7 +3588,13 @@ class LoopRunner:
         params = dict(ctx["params"])
         if self.practice_request and not approval and list(steps) == [6]:
             params.update(self._watcher_retrain(cdir, ctx))
-        rc6 = None
+        rc6, clone = None, None
+        if regime:                      # [B236] Steps 1 to 5 in a copy beside the workspace, Step 6 here
+            try:
+                clone, held, cut = self._regime_clone(cdir, ctx, params)
+            except Exception as exc:  # noqa: BLE001 - a rerun that cannot start ends as failed
+                self.out(f"[LOOP] {ctx['cycle_id']} the rerun did not start: {type(exc).__name__}: {exc}")
+                return False, 1, "regime_not_started"
         for step in steps:
             try:
                 if self._halted():
@@ -3507,8 +3612,9 @@ class LoopRunner:
                 write_pre_seal_boundary(cdir, self.ws)
                 if not self._limit_step6(ctx, hook):
                     return False, 6, "seal_too_late"
+            here = clone if clone and step < 6 else Path(self.ws.root)
             if step == 5 and approval and self.practice_request:
-                model_dir = Path(self.ws.root) / "models" / "reinforcement"
+                model_dir = here / "models" / "reinforcement"
                 before_step5 = {}
                 for path in (model_dir / name for name in ("best_model.meta.json", *MODEL_FILES)):
                     if path.exists():
@@ -3521,12 +3627,20 @@ class LoopRunner:
                         manifest, _ = read_json(Path(self.ws.root) / "agent_manifests" / "full_scoring.json")
                         config = (((manifest or {}).get("default_params") or {}).get("config")
                                   or "optimal_scorer_config.json")
-                        step_params["step2_config"] = os.path.join(self.ws.root, config)
+                        step_params["step2_config"] = os.path.join(here, config)
                     elif step not in (3, 5):
                         step_params.pop("step2_apply", None)
                     if step == 5:                       # [B128 c] the whole training history
                         step_params["training_curves"] = True
-                res = self.watcher.run_step(step, step_params, _loop=hook)
+                    if clone and step in (3, 5):
+                        step_params.update(held)
+                        if cut and not (check := cut()):    # [Beta R2 Q3] as agents/retrain_check.py does, right before
+                            self.out(f"[LOOP] {ctx['cycle_id']} the rerun's histories are not the approved cut: {check.reason}")
+                            return False, step, "regime_histories_changed"
+                from agents.retrain_check import _working_in
+                place = nullcontext() if here == Path(self.ws.root) else _working_in(self.watcher, self.ws.root, here)
+                with place:
+                    res = self.watcher.run_step(step, step_params, _loop=hook)
             except LoopRefusal:
                 if hook.refusal is None:
                     raise
@@ -3552,7 +3666,12 @@ class LoopRunner:
                            or (p.stat().st_ino, p.stat().st_ctime_ns) == before_step5.get(p)
                            for p in outputs):
                         return False, step, "practice_step5_stale"
-                ck = checkpoint_from_step5(
+                try:
+                    ck = self._regime_back(cdir, ctx, clone) if clone else None
+                except (OSError, ValueError, KeyError, LoopRefusal) as exc:
+                    self.out(f"[LOOP] {ctx['cycle_id']} the rerun's result was not taken over: {exc}")
+                    return False, 5, "regime_not_copied"
+                ck = ck or checkpoint_from_step5(
                     self.ws, ctx["cycle_id"],
                     os.path.join(self.ws.root, "survivors_with_scores.json"),
                     os.path.join(self.ws.root, "models", "reinforcement"),
@@ -3560,6 +3679,123 @@ class LoopRunner:
                 params.update(survivors_scored=ck["scored"]["path"],
                               models_dir=os.path.dirname(ck["sidecar"]["path"]))
         return True, None, rc6
+
+    def _regime_clone(self, cdir, ctx, params):
+        """[B236] The copy for an approved practice rerun: the committed programs, the workspace's step settings, its
+        database, no survivors, and one search opened for this approval. Returns (copy, Steps 3 and 5's histories:
+        without the last retrain_swap.holdback_draws draws when WATCHER approves the retrains, else the cycle's; their check)."""
+        from agents import retrain_check as C, watcher_agent as WG, watcher_trigger_approval as WA
+        from chapter_13_triggers import read_retrain_histories_policy
+        from database_system import DistributedPRNGDatabase
+        from miner import dataset_authority as DA
+        from utils import dataset_histories as H
+        import pool_contract as PC
+        root, aid = Path(self.ws.root), f"regime-{ctx['cycle_id']}"
+        clone, held, cut, frozen = C._clone_path(root, aid), {}, None, DA.get_frozen_dataset()
+        C._remove_clone(root, cdir, aid)            # what an earlier try left, by its full name
+        raw = (root / WA.POLICY).read_bytes()       # [Beta R1 Q3] read once; the bytes the yes was given on, or no rerun
+        if sha256_bytes(raw) != ctx["regime_policy"]["sha256"]:
+            raise ValueError(f"{WA.POLICY} changed after the yes; a rerun runs only on the approved settings")
+        fold_wal(root / "prng_analysis.db")         # rows a killed writer left in -wal go into the copy too
+        C._make_clone(root, clone)
+        for path in [*root.glob("agent_manifests/*.json"), root / "prng_analysis.db"]:
+            if path.is_file():
+                C._copy_checked(path, clone / path.relative_to(root))
+        write_bytes_atomic(clone / WA.POLICY, raw)
+        (clone / "optuna_studies").mkdir(exist_ok=True)
+        policies = json.loads(raw)                  # not readable: no rerun, never one on all draws
+        if WA.selected(policies) == "watcher" and read_retrain_histories_policy(settings=policies):
+            left, hist = C.held_back(PC.load_rows(frozen.path), policies["retrain_swap"]["holdback_draws"])[0], clone / "regime_histories"
+            hist.mkdir()                            # [Beta R2 Q3] not the copy's top folder, where Step 1 writes its own split
+            H.build_from_frozen(frozen, str(hist), leave_out_last=left)
+            held = dict(zip(("train_history", "holdout_history", "lottery_data"),
+                            (str(hist / name) for name in (H.TRAIN_NAME, H.HOLDOUT_NAME, H.TRAIN_NAME))))
+            cut = lambda: H.verify_histories(str(hist), frozen.sha256, leave_out_last=left)
+        reg = read_json(os.path.join(cdir, "decision.json"))[0]["regime_search"]
+        with C._working_in(self.watcher, root, clone):
+            final = WG._step1_cli_final_params(self.watcher, ctx["params"], None)
+            db, cfg = DistributedPRNGDatabase(), WG.step1_presented_configuration(final, None)
+            sel = db.select_step1_search(final.get("prng_type", "java_lcg"),
+                                         test_both_modes=bool(final.get("test_both_modes", False)))
+            start = int(final.get("seed_start") or 0)
+            rec, _ = db.step1_search_ledger().open_search(
+                configuration=cfg, range_start=start, range_end_exclusive=start + cfg["chunk_seeds"],
+                dataset={"dataset_version_id": frozen.version_id or "", "dataset_sha256": frozen.sha256 or "",
+                         "input_manifest_sha256": frozen.manifest_sha256 or "",
+                         "dataset_lineage_id": frozen.dataset_lineage_id or ""},
+                opened_reason="regime_shift", opened_by_ref=reg["opened_by_ref"],
+                repository_commit=ctx.get("repository_commit") or "unknown",
+                replaces=sel.search.search_id if sel.search else None, replaces_reason=f"regime_shift {aid}")
+        append_jsonl(C._journal(cdir, aid), {"event": "CLONE", "clone": str(clone), "search_id": rec.search_id})
+        return clone, held, cut
+
+    def _regime_back(self, cdir, ctx, clone):
+        """[B236] After the copy's Step 5: its window, Step 2 settings, database, rows and model go live by item 26's
+        own copies and renames, the model's record last, then the checkpoint. The old files stay beside them until the
+        seal (_regime_close). The copy is removed."""
+        from agents import retrain_check as C
+        from utils.step2_config import pin_path_for
+        root, aid = Path(self.ws.root), f"regime-{ctx['cycle_id']}"
+        score = read_json(clone / "agent_manifests" / "full_scoring.json")[0]["default_params"]  # the one that Step 3 ran with
+        names, _ = C._names(clone, "models/reinforcement", "survivors_with_scores.json")
+        fold_wal(clone / "prng_analysis.db")
+        need = [score["survivors"], score["config"], "optimal_window_config.json", "prng_analysis.db", *names.values()]
+        gone = [name for name in need if not (clone / name).is_file()]     # [Beta R1 Q1 b] before the first rename
+        if gone:
+            raise ValueError(f"the rerun did not leave {', '.join(gone)}; nothing went live")
+        pin = str(pin_path_for(score["config"]))    # the Step 2 pin is written only with --step2-config-mode pin
+        files = [(name, sha256_file(clone / name)) for name in need[:2] + [pin] * (clone / pin).is_file() + need[2:]]
+        old = {name: C._sum(root / name) for name, _ in files}
+        append_jsonl(C._journal(cdir, aid), {"event": "COPIES", "files": files, "old": old})
+        C._copy_beside(root, clone, files, old)
+        C._promote(root, files, old)
+        shutil.rmtree(clone)
+        own = Path(cdir) / "regime"             # the loop seals from its own copy, as after a retrain
+        own.mkdir(exist_ok=True)
+        for name in names.values():
+            data = (root / name).read_bytes()
+            if name == names["sidecar"]:
+                data = json.dumps(dict(json.loads(data), checkpoint_path=str(own / Path(names["model"]).name)),
+                                  indent=2).encode()
+            write_bytes_atomic(own / Path(name).name, data)
+        return checkpoint_from_step5(self.ws, ctx["cycle_id"], str(own / Path(names["scored"]).name), str(own),
+                                     practice=True)
+
+    def _regime_close(self, cdir, ctx, undo):
+        """[B236] undo: a rerun that failed, was stopped or killed before its seal leaves the old files and the old
+        checkpoint in place, so that [6] seals with the old model. Always: the copy and the old files beside are gone."""
+        from agents import retrain_check as C
+        root, aid = Path(self.ws.root), f"regime-{ctx['cycle_id']}"
+        if undo:
+            copies = [row for row in read_jsonl(C._journal(cdir, aid)) if row.get("event") == "COPIES"]
+            from agents import watcher_trigger_approval as WA
+            beside = [] if copies else [*root.glob(".*.before"), *root.glob("models/*/.*.before")]
+            for j in (*(root / WA.DIRECTORY).glob("swap-*.jsonl"), *Path(self.ws.runs_dir).glob(
+                    "*/swap-regime-*.jsonl")) if beside else (): # [s965a] an earlier swap's, not this one's
+                left = [] # [Beta R3] only until its REMOVED: a later file of the same name is another swap's
+                for row in read_jsonl(j):
+                    if row.get("event") == "COPIES":
+                        left += [C._beside(root, name, "before") for name, _ in row["files"]]
+                    elif row.get("event") == "REMOVED":
+                        left = []
+                beside = [path for path in beside if path not in left]
+            if beside: # [Beta R2] old files beside the live ones: never "put back" unproven
+                raise self._record_refused(cdir, C._journal(cdir, aid), FileNotFoundError(
+                    f"it has no COPIES line, but {', '.join(sorted(p.name for p in beside))} lie beside the live files; "
+                    "nothing was put back"), "approval.json already records that the rerun did not finish")
+            for row in copies:
+                C._put_back(root, row["files"], row["old"])
+            wrong = [(name, was) for row in copies for name, was in row["old"].items() if C._sum(root / name) != was]
+            if wrong: # [owner 12-29] PUT_BACK only when every file is there again with its recorded sum
+                raise self._record_refused(cdir, root / wrong[0][0], OSError(
+                    "not the old file again: " + "; ".join(f"{name}, there was none before, remove it" if was is None else
+                                                    f"{name}, its old sha256 is {was}" for name, was in wrong)),
+                    "restoration is incomplete; the checkpoint has not yet been checked")
+            if sha256_file(self.ws.checkpoint_path) != ctx["training_checkpoint"]["checkpoint_sha256"]:
+                write_json_atomic(self.ws.checkpoint_path, {k: v for k, v in ctx["training_checkpoint"].items()
+                                                            if k != "checkpoint_sha256"})
+            append_jsonl(C._journal(cdir, aid), {"event": "PUT_BACK", "time_utc": utc_now()})
+        C._remove_clone(root, cdir, aid)
 
     def _watcher_retrain(self, cdir, ctx):
         """Before a practice cycle's own Step 6: hand Chapter 13's retrain request to WATCHER's
@@ -3865,7 +4101,7 @@ class LoopRunner:
 
     def readback(self, cdir, ctx, rc6=0, *, recovering=False, steps=(6,)):
         """After Step 6: the seal class, the w2 input and the logged Step 6 argv (L17)."""
-        bnd, _ = read_json(os.path.join(cdir, "pre_seal.json"))
+        bnd, _ = self._cycle_read(cdir, "pre_seal.json")
         sc = seal_class(self.ws, ctx, bnd)
         if sc["class"] not in (SEALED, SEALED_ABSTAINED):
             return sc, ("partial_seal" if sc["class"] == PARTIAL_SEAL else
@@ -4079,8 +4315,13 @@ class LoopRunner:
         if self.latest() != cdir:
             raise LoopRefusal("NOT_LATEST_CYCLE", cycle_id)
         assert_no_live_children(self.ws, cdir)
-        ap, _ = read_json(os.path.join(cdir, "approval.json"))
-        cy, _ = read_json(os.path.join(cdir, "cycle.json"))
+        ap, aerr = read_json(os.path.join(cdir, "approval.json"))
+        cy, cerr = read_json(os.path.join(cdir, "cycle.json"))
+        self._unreadable_refused(cdir, ("approval.json", aerr), ("cycle.json", cerr))
+        if self.practice_request and ap is None and cy is None and (os.path.lexists(os.path.join(
+                cdir, "pre_seal.json")) or os.path.lexists(os.path.join(cdir, f"swap-regime-{cycle_id}.jsonl"))):
+            raise self._record_refused(cdir, os.path.join(cdir, "approval.json"), FileNotFoundError(
+                "it is missing, but the cycle's journal or seal boundary shows that this yes was used"))
         if ap is not None or cy is not None:
             # reconcile the records first (R3 Q1: reconciliation before any refusal)
             self.reconcile(cdir)
@@ -4161,7 +4402,7 @@ class LoopRunner:
                                    "request_id": request_id, "time_utc": utc_now()})
                 self._reconcile_approval(cdir, ctx, {"state": A_STALE}, dec)
                 return 0
-            if dec.get("regime_search"):
+            if dec.get("regime_search") and not self.practice_request:
                 self.out(self._regime_action_hint(cycle_id, request_id))
                 self._approval_refusal(cdir, REGIME_DISPATCH_UNAVAILABLE,
                                        "a full rerun cannot be started yet; the request still "
@@ -4183,6 +4424,8 @@ class LoopRunner:
                 self._reconcile_approval(cdir, ctx, ap, dec)
                 return 1
             sc, why = self.readback(cdir, ctx, frc, steps=dec["steps"])
+            if dec.get("regime_search") and sc["class"] in (SEALED, SEALED_ABSTAINED):
+                self._regime_close(cdir, ctx, undo=False)       # sealed: the old files beside are not needed
             if why:
                 ap.update(state=A_FAILED, failed={"step": 6, "readback": why}, time_utc=utc_now())
                 write_json_atomic(os.path.join(cdir, "approval.json"), ap)

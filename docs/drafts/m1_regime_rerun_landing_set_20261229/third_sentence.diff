@@ -1,0 +1,28 @@
+diff --git a/agents/watcher_loop.py b/agents/watcher_loop.py
+index e539627..99ee0bb 100644
+--- a/agents/watcher_loop.py
++++ b/agents/watcher_loop.py
+@@ -3782,7 +3782,7 @@ class LoopRunner:
+             if beside: # [Beta R2] old files beside the live ones: never "put back" unproven
+                 raise self._record_refused(cdir, C._journal(cdir, aid), FileNotFoundError(
+                     f"it has no COPIES line, but {', '.join(sorted(p.name for p in beside))} lie beside the live files; "
+-                    "nothing was put back"))
++                    "nothing was put back"), "approval.json already records that the rerun did not finish")
+             for row in copies:
+                 C._put_back(root, row["files"], row["old"])
+             wrong = [(name, was) for row in copies for name, was in row["old"].items() if C._sum(root / name) != was]
+diff --git a/tests/test_practice_loop_item54.py b/tests/test_practice_loop_item54.py
+index 3998354..d782b17 100644
+--- a/tests/test_practice_loop_item54.py
++++ b/tests/test_practice_loop_item54.py
+@@ -3357,6 +3357,10 @@ def test_r2_3b_journal_lost_after_the_renames_is_refused(tmp_path, monkeypatch,
+         assert game.run() == 2
+         said = capsys.readouterr()
+         assert journal.name in said.out + said.err and "no COPIES line" in said.out + said.err
++        # [owner 12-29] approval.json was written before this refusal: never "nothing was written"
++        assert "nothing was written" not in said.out + said.err
++        assert "approval.json already records that the rerun did not finish" in said.out + said.err
++        assert json.loads((cycle / "approval.json").read_text())["state"] == "INTERRUPTED"
+         assert _sums(game) == killed and not journal.exists() and len(game.sealed()) == 1
+         assert not (cycle / "cycle.json").exists()
+         journal.write_bytes(kept)                               # the person puts it back

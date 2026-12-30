@@ -150,9 +150,13 @@ def _b161_field_problem(field) -> Optional[str]:
     if not isinstance(cs, list) or not cs:
         return "malformed step1_generation: contributors is empty or not a list"
     for c in cs:
-        if not (isinstance(c, dict) and text(c.get("run_id")) and count(c.get("rows")) and c["rows"]
-                and (c.get("trial_number") is None or count(c["trial_number"]))
-                and (c.get("study_name") is None or isinstance(c["study_name"], str))):
+        # [B214] every key Step 6 writes is there (null is not absence), integers fit in SQLite
+        if not (isinstance(c, dict) and {"run_id", "rows", "trial_number", "study_name", "generation_id",
+                                         "generation_artifact_sha256"} <= set(c)
+                and text(c["run_id"]) and count(c["rows"]) and 0 < c["rows"] < 2 ** 63
+                and (c["trial_number"] is None or count(c["trial_number"]) and c["trial_number"] < 2 ** 63)
+                and (c["study_name"] is None or isinstance(c["study_name"], str))
+                and text(c["generation_id"]) and sha(c["generation_artifact_sha256"])):
             return "malformed step1_generation: a contributor is malformed"
     if not count(field.get("rows_total")) or field["rows_total"] != sum(c["rows"] for c in cs):
         return "malformed step1_generation: rows_total is not the sum of the contributors' rows"
@@ -511,7 +515,14 @@ class Chapter13Orchestrator:
                 }
             
                 # Save diagnostics
-                save_diagnostics(diagnostics)
+                try:
+                    save_diagnostics(diagnostics)
+                except Exception:
+                    _sg = diagnostics.get("sealed_grading") or {}
+                    if getattr(self, "sealed_write_back", "off") == "on" and _sg.get("counted_due_new") is True:
+                        logger.warning("[B213] sealed write-back not reached record_sha256=%s: the grade was "
+                                       "counted, then saving the diagnostics failed", _sg.get("due_record_sha256"))
+                    raise
 
             # [grading fix 4, F5] a sealed cycle feeds no legacy performance consumer: S140b's
             # rank score (near hits included) is never written back (so parallel Step 1 cannot

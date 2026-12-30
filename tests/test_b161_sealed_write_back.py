@@ -1038,6 +1038,78 @@ def test_g26_no_credit_to_another_studys_trial(root, own_rows, caplog):
 
 
 # ===================================================================================== mutants ====
+def test_g30_b213_save_fails_after_a_counted_grade(caplog, monkeypatch):
+    """[B213] The grade is counted, then saving the diagnostics fails: one warning names the record, and no row."""
+    mod = orc_module()
+    d = cdir("g30", [hit(bound())])
+    add_history(d, ALL3)
+
+    def full(_diagnostics):
+        raise OSError("diagnostics_history is a file")
+    monkeypatch.setattr(mod, "save_diagnostics", full)
+    cwd = os.getcwd()
+    os.chdir(d)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            o = mod.Chapter13Orchestrator(use_llm=False, pool_source="sealed", sealed_write_back="on")
+            o._detect_hit_regression = lambda _d: False
+            res = o.run_cycle()
+    finally:
+        os.chdir(cwd)
+    sg = o._last_sealed_grading
+    assert sg["counted_due_new"] is True and res["outcome"] == "error"
+    lines = [r.getMessage() for r in caplog.records if "[B213]" in r.getMessage()]
+    assert lines == [f"[B213] sealed write-back not reached record_sha256={sg['due_record_sha256']}: the grade was "
+                     "counted, then saving the diagnostics failed"]
+    assert table(d) is None
+    caplog.clear()
+    d = cdir("g30_off", [hit(bound())])
+    os.chdir(d)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            mod.Chapter13Orchestrator(use_llm=False, pool_source="sealed").run_cycle()
+    finally:
+        os.chdir(cwd)
+    assert not [r for r in caplog.records if "[B213]" in r.getMessage()]      # switched off: as before
+
+
+@pytest.mark.parametrize("case,change", [
+    ("no generation_id", lambda c: c.pop("generation_id")),
+    ("null generation_artifact_sha256", lambda c: c.update(generation_artifact_sha256=None)),
+    ("no study_name", lambda c: c.pop("study_name")),
+    ("no trial_number", lambda c: c.pop("trial_number")),
+    ("trial number 2**63", lambda c: c.update(trial_number=2 ** 63)),
+    ("rows 2**63", lambda c: c.update(rows=2 ** 63))])
+def test_g31_b214_contributor_fields_whole(case, change, caplog):
+    """[B214] A contributor without a key Step 6 writes, with a null where Step 6 writes a value, or with an integer
+    SQLite cannot hold: the record is malformed, no row and no table; before, one wrote all credits or logged a
+    KeyError or an overflow. An explicit null trial number still skips that contributor alone (g16)."""
+    cs = copy.deepcopy(bound()["contributors"])
+    change(cs[0])
+    d = cdir(f"g31_{case.replace(' ', '_').replace('*', '')}", [hit(bound(cs, rows_total=sum(
+        c["rows"] for c in cs)))])
+    add_history(d, ALL3)
+    not_written(cycle(d), caplog, "malformed step1_generation", "a contributor is malformed")
+    assert table(d) is None
+
+
+def test_g32_b213_a_fresh_grade_file_adds_only_the_missing_credit():
+    """[B213, Beta X-M1-REGIME-RERUN R1 Q4] Through the public cycle: two verified histories, two credits; the third
+    history added, the same grade file adds none; a fresh grade file adds only the missing credit for the same record,
+    the two first rows kept as they were; the same again adds none."""
+    d = cdir("g32", [hit(bound())])
+    add_history(d, ALL3[:2])
+    assert cycle(d)["steps"]["s140b"]["rows_written"] == 2
+    first = table(d)
+    add_history(d, ALL3[2:])
+    assert cycle(d)["steps"]["s140b"].get("rows_written", 0) == 0 and table(d) == first
+    (d / "predictions" / "pool_grades.jsonl").unlink()           # a fresh grade file
+    assert cycle(d)["steps"]["s140b"]["rows_written"] == 1
+    rows = table(d)
+    assert rows[:2] == first and len(rows) == 3 and len({r["record_sha256"] for r in rows}) == 1
+    (d / "predictions" / "pool_grades.jsonl").unlink()
+    assert cycle(d)["steps"]["s140b"].get("rows_written", 0) == 0 and table(d) == rows
+
 def run_mutants(only=None):
     """Each mutant in a forked child of this process, one after the other. The imports and the Step 6
     fixture (built in its own process, before) are shared; every child loads the code under test anew."""

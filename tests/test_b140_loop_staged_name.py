@@ -807,7 +807,9 @@ class TestOtherMessages(Base):
 # fails the test: put it here, with its reason there. Every site is printed only by main_entry's
 # print or LoopRunner.out, and both go through shown_text.
 COVERED = {
-    ("run_steps", "self.out"): 1,
+    ("run_steps", "self.out"): 4,               # s922a: also a rerun that did not start or was not taken over;
+                                                # s949a: its histories not the approved cut (the check's own reason)
+    ("_reconcile_approval", "self.out"): 1,     # s922a: a rerun that ended before its seal, with its step
     ("_watcher_retrain", "self.out"): 1,         # a retrain's outcome, with the error it may have had
     ("grade_practice_candidate", "PRACTICE_GRADE_FAILED"): 1,
     ("grade_practice_candidate", "PRACTICE_GRADE_STATE"): 2,
@@ -844,6 +846,8 @@ COVERED = {
     ("reconcile", "WAITING_APPROVAL"): 2,       # one of them item 6's: cycle and request id only
     ("write_pending", "self.out"): 2,           # one of them item 6's: the same and the steps
     ("approve", "self.out"): 1,
+    ("_regime_decision_again", "self.out"): 1,  # s936a: the cycle's id and the binding's own detail
+    ("_regime_decision_again", "CYCLE_RECORD_UNREADABLE"): 1,  # s942a: an earlier record unread, refused
 }
 NO_VERSION_VALUE = {
     ("load_workspace", "NOT_A_LOOP_WORKSPACE"): 2,
@@ -973,6 +977,10 @@ class TestEverySite(unittest.TestCase):
             [("load_checkpoint", "ValueError")] * CAUGHT_VALUE_ERRORS
             + [(name, "ValueError") for name in ("_watcher_retrain", "_retrain_request", "_adopt_live_model",
                                                  "_adopt_live_model")]      # s943a: a model its record does not name
+            + [("fold_wal", "OSError")]       # s929a: caught in run_steps, said once by its self.out
+            + [("_regime_clone", "ValueError"), ("_regime_back", "ValueError")]     # s936a: the same road
+            + [("_unreadable_refused", "self._record_refused"), ("_approval_preamble", "self._record_refused")]
+            + [(name, "self._record_refused") for name in ("_context_of", "_cycle_read", "_regime_close", "_regime_close")]   # s949a
             + RECORD_REFUSED))
 
     def test_7_a_new_site_is_noticed(self):

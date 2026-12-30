@@ -6,6 +6,7 @@ import os
 import tempfile
 import socket
 import shutil
+import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -1552,7 +1553,10 @@ def played(tmp_path, monkeypatch, holdout, approver="watcher", pause=50, seen_mo
         """What Step 5 leaves: a model and its record."""
         model.write_text("model of " + digest(scored))
         split, held = (len(json.loads(Path(path).read_text())) for path in (train_history, holdout_history))
-        recipe = retrain_swap.recipe_of(root, pin.step5_record(), {"step2_apply": "on"})
+        here = Path(root) / "optimal_scorer_config.json"        # a rerun's copy, and item 26's of it, have their own
+        own = Path(root) != runner.REPO and step2_config.pin_path_for(here).exists()
+        recipe = retrain_swap.recipe_of(root, (step2_config.load_pinned(here) if own else pin).step5_record(),
+                                        {"step2_apply": "on"})
         assert recipe
         sidecar.write_text(json.dumps({"model_type": "catboost", "feature_schema": {}, "checkpoint_path": LIVE_MODEL,
                                        "step5_identity": {"checkpoint_sha256": digest(model)}, "data_context": {
@@ -2301,3 +2305,1099 @@ def test_loop_takes_the_operational_model_of_a_pair(tmp_path, monkeypatch, capsy
         assert ck["model"]["sha256"] != game.runner.workspace.sha256_file(game.out / "judged_reference" / LIVE_MODEL)
         assert Path(ck["model"]["path"]).name == Path(record["checkpoint_path"]).name
         assert not list(Path(ck["model"]["path"]).parent.glob("best_model.cbm")) or winner == "same family"
+# ------------------------------------------------------------------ s922a: the approved rerun after a regime day
+NPZ, WINDOW, DB_NAME = "bidirectional_survivors_binary.npz", "optimal_window_config.json", "prng_analysis.db"
+RUN_ID = "step1_" + "7" * 32
+
+
+def regime_day(game, on=True):
+    """Chapter 13 calls the next counted grade a regime day (both thresholds below any change), and the loop asks."""
+    game.policy(regime_shift_triggers={"window_decay_threshold": -1 if on else 0.5,
+                                       "survivor_churn_threshold": -1 if on else 0.4},
+                loop_regime_search={"mode": "replay" if on else "off"})
+
+
+@contextmanager
+def rerun(tmp_path, monkeypatch, draws, pause=50, step3_code=0):
+    """`played`, with stand-ins for Steps 1, 2 and 4 in the folder they start in: a new window with one Step 1 trial
+    in that folder's database, new survivors, and Step 2's config and pin for them. Steps 3, 5 and 6 are played's."""
+    from agents import watcher_agent
+    from database_system import DistributedPRNGDatabase
+    from test_item54_inputs import write_survivors
+    from utils import dataset_histories, step2_config
+    import numpy as np
+
+    with played(tmp_path, monkeypatch, draws, pause=pause) as game:
+        real, game.windows, game.found = watcher_agent.WatcherAgent.run_step, 0, []
+
+        def run_step(self, step, params, *, _pin_bundle=None, _loop=None):
+            here = Path.cwd()
+            if step == 3 and here != game.out and step3_code:
+                game.started.append({"step": 3, "cwd": str(here)})
+                return {"success": False, "return_code": step3_code, "error": "the histories are not the first draws "
+                        "of a practice stream with one session (it holds ['evening', 'midday'])"}
+            if step not in (1, 2, 4):
+                return real(self, step, params, _pin_bundle=_pin_bundle, _loop=_loop)
+            game.started.append({"step": step, "cwd": str(here), "params": dict(params)})
+            key = _loop.intent(step, ["stand-in", f"step{step}"])
+            child = subprocess.Popen(["true"])
+            _loop.started(key, child.pid)
+            child.wait()
+            if step == 1:
+                game.windows += 1
+                game.found.append(sorted(p.name for p in here.glob("*.npz")) + sorted(here.glob(ROWS)))
+                write_survivors(here / NPZ, score=np.array([0.1 * game.windows, 0.9]))
+                DistributedPRNGDatabase(str(here / DB_NAME)).write_step1_trial(
+                    RUN_ID, "s", game.windows, "java_lcg", 0, 9, dict(window_size=8, offset=game.windows, skip_min=0,
+                    skip_max=5, session="evening", forward_threshold=0.5, reverse_threshold=0.5), 3.0, 1, 1, 3)
+                (here / WINDOW).write_text(json.dumps({"window_size": 8, "offset": game.windows,
+                                                       "made_by": "stand-in Step 1"}))
+                # [Beta R2 Q3] the real Step 1 (window_optimizer.py, "Create train/holdout split") writes its own full
+                # split of the dataset under these two names in the folder it runs in: so does the stand-in
+                rows = json.loads(Path(params["lottery_history"]).read_bytes())
+                _, train, holdout = dataset_histories.split_history([r["draw"] if isinstance(r, dict) else r for r in rows])
+                for name, part in (("train_history.json", train), ("holdout_history.json", holdout)):
+                    (here / name).write_bytes(dataset_histories.encode_history(part))
+            elif step == 2:
+                given = json.loads((tmp_path / "optimal_scorer_config.json").read_text())
+                params2 = {key: given[key] for key in given if key in step2_config.load_pinned(
+                    tmp_path / "optimal_scorer_config.json").params}
+                step2_config.write_config_and_pin(params2, here / "optimal_scorer_config.json",
+                                                  producer={"study_name": f"rerun {game.windows}"},
+                                                  inputs={"survivors_npz": step2_config.file_identity(here / NPZ)})
+            _loop.ended(key, 0)
+            return {"success": True}
+
+        monkeypatch.setattr(watcher_agent.WatcherAgent, "run_step", run_step)
+        regime_day(game)
+        yield game
+
+
+def asked(game):
+    """(cycle folder, request id) of the request that waits."""
+    cycle = Path(W._cycle_dirs(game.ws)[-1])
+    return cycle, json.loads((cycle / "pending.json").read_text())["request_id"]
+
+
+def approve(game, cycle, request, fork=False):
+    """The person's yes, by the road that is there: --approve-loop in the workspace. fork: in a process of its own."""
+    import argparse
+    import execution_set
+    from agents import watcher_agent
+    from miner import dataset_authority
+
+    parser = argparse.ArgumentParser()
+    W.add_arguments(parser)
+    yes = parser.parse_args(["--approve-loop", cycle.name, "--request-id", request])
+
+    def run():
+        execution_set.clear_execution_set()
+        dataset_authority.clear_frozen_dataset()
+        with game.runner.cwd(game.out):
+            return W.main_entry(watcher_agent.WatcherAgent(W.configure_practice_watcher(
+                watcher_agent.WatcherConfig(), game.out)), yes)
+    if not fork:
+        return run()
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os._exit(run())
+        finally:
+            os._exit(99)
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+
+
+def searches(game):
+    import sqlite3
+    path = game.out / DB_NAME
+    if not path.exists():
+        return []
+    with sqlite3.connect(path) as db:
+        return db.execute("SELECT search_id, opened_reason, opened_by_ref FROM step1_search ORDER BY opened_utc").fetchall()
+
+
+def files_of(game):
+    from utils.step2_config import pin_path_for # [Beta R3 finding 2] the pin that the swap moves
+    return {name: (game.out / name).read_bytes() if (game.out / name).exists() else None for name in (
+        LIVE_RECORD, LIVE_MODEL, ROWS, ROWS_BINDING, NPZ, WINDOW, DB_NAME, "optimal_scorer_config.json",
+        str(pin_path_for("optimal_scorer_config.json")), "loop_runs/training_checkpoint.json")}
+
+
+def no_copy_left(game):
+    assert not list(game.out.parent.glob("learner_retrain_*"))
+    assert not list(game.out.rglob(".*.promote")) and not list(game.out.rglob(".*.before"))
+
+
+def test_approved_rerun_seals_with_the_new_window(tmp_path, monkeypatch, capsys):
+    """A regime day asks; the person says yes; Steps 1 to 5 run in a copy that starts with no survivors, one search
+    is opened for it, the result goes live and Step 6 seals that draw with the new model. Then the run goes on."""
+    with rerun(tmp_path, monkeypatch, 4) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        decision = json.loads((cycle / "decision.json").read_text())
+        assert decision["steps"] == [1, 2, 3, 4, 5, 6] and len(game.sealed()) == 1
+        assert approve(game, cycle, request) == 0
+        assert json.loads((cycle / "approval.json").read_text())["state"] == W.A_APPROVED_COMPLETE
+        assert json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE
+        assert game.steps()[1:7] == [(1, "clone"), (2, "clone"), (3, "clone"), (4, "clone"), (5, "clone"), (6, "live")]
+        copy = Path(game.started[1]["cwd"])
+        assert copy.name == f"learner_retrain_regime-{cycle.name}" and not copy.exists()
+        assert game.started[1]["params"].get("survivors") is None          # nothing of the old window is handed on
+        (search_id, reason, ref), = searches(game)
+        assert reason == "regime_shift" and ref == decision["regime_search"]["opened_by_ref"]
+        assert json.loads((game.out / WINDOW).read_text())["made_by"] == "stand-in Step 1"
+        record = json.loads((game.out / LIVE_RECORD).read_text())
+        sealed_by = json.loads((cycle / "regime" / "best_model.meta.json").read_text())
+        assert game.sealed()[1] == game.runner.workspace.sha256_file(cycle / "regime" / "best_model.meta.json")
+        assert game.sealed()[1] != game.sealed()[0] and dict(sealed_by, checkpoint_path=LIVE_MODEL) == record
+        from agents import retrain_swap
+        from utils.step2_config import load_pinned
+        assert record["data_context"]["retrain_recipe"] == retrain_swap.recipe_of(game.out, load_pinned(
+            game.out / "optimal_scorer_config.json", expect_npz=game.out / NPZ).step5_record(), {"step2_apply": "on"})
+        no_copy_left(game)
+        said = capsys.readouterr().out          # point 4: control pools and attribution as in every other cycle
+        assert f"[LOOP] {cycle.name} attribution:" in said
+        regime_day(game, on=False)
+        assert game.run() == 0                      # the run goes on behind it
+        game.once(4)
+        game.whole()
+        assert len(set(game.sealed()[1:])) == 1
+        said = capsys.readouterr().out
+        assert all(f"[LOOP] {c.name} attribution:" in said for c in game.cycles()[2:])
+        assert said.count("[practice] random control, seal:") == 3     # the rerun's draw and the two after it
+        assert not any(game.record(c) for c in game.cycles()[:2])      # no retrain in the rerun's cycle
+
+
+@pytest.mark.parametrize("why", ["step 3 refuses", "stop between steps"])
+def test_failed_rerun_seals_with_the_old_model(tmp_path, monkeypatch, why):
+    """A rerun whose Step 3 refuses (as Correction 2's Step 3 refuses a search that chose another session, here a
+    stand-in result), or that is stopped between two steps: [6] with the old model, by the road a rejection takes."""
+    with rerun(tmp_path, monkeypatch, 3, step3_code=1 if why == "step 3 refuses" else 0) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before, at_seal = files_of(game), {}
+        game.after_seal[2] = lambda: at_seal.update(files_of(game))
+        if why == "stop between steps":
+            from agents import watcher_agent
+            two = watcher_agent.WatcherAgent.run_step
+            monkeypatch.setattr(watcher_agent.WatcherAgent, "run_step", lambda self, step, params, **k: (
+                two(self, step, params, **k), step == 2 and (game.out / "STOP").touch())[0])
+        assert approve(game, cycle, request) == 1
+        regime_day(game, on=False)
+        failed = json.loads((cycle / "approval.json").read_text())
+        assert failed["state"] == W.A_FAILED
+        assert failed["failed"] == ({"step": 3, "rc": 1} if why == "step 3 refuses" else {"step": 3, "rc": "halt"})
+        assert files_of(game) == before
+        if why == "stop between steps":
+            assert game.run() == 2                  # nothing while the stop stands
+            (game.out / "STOP").unlink()
+        assert game.run() == 0
+        game.once(3)
+        game.whole()
+        no_copy_left(game)
+        assert game.sealed()[1] == game.sealed()[0] and at_seal == before     # the old model sealed the draw
+        assert json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE
+        assert game.record(cycle) is None           # the old model's [6] hands no retrain on
+
+
+def test_rerun_with_a_damaged_policy_file_does_not_start(tmp_path, monkeypatch):
+    """watcher_policies.json says which draws Steps 3 and 5 of a rerun leave out. Damaged in the moment it is read:
+    the rerun does not start (never one that learns from all draws), [6] with the old model."""
+    from agents import retrain_check
+
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before, policy = files_of(game), game.out / "watcher_policies.json"
+        whole, made = policy.read_bytes(), retrain_check._remove_clone
+        with monkeypatch.context() as fault:        # [s936a] the one read of it is now before the copy is made
+            fault.setattr(retrain_check, "_remove_clone", lambda *a, **k: (made(*a, **k), policy.write_bytes(b"{")))
+            assert approve(game, cycle, request) == 1
+        policy.write_bytes(whole)
+        failed = json.loads((cycle / "approval.json").read_text())
+        assert (failed["state"], failed["failed"]) == (W.A_FAILED, {"step": 1, "rc": "regime_not_started"})
+        regime_day(game, on=False)
+        assert files_of(game) == before
+        assert game.run() == 0
+        game.once(3)
+        game.whole()
+        no_copy_left(game)
+        assert game.sealed()[1] == game.sealed()[0]
+
+
+@pytest.mark.parametrize("at", ["search", "between steps", "copying back", "before the seal"])
+def test_kill_in_a_rerun_and_the_same_command(tmp_path, monkeypatch, at):
+    import signal
+
+    from agents import retrain_check
+
+    def die(*args, **kwargs):
+        os.kill(os.getpid(), signal.SIGKILL)
+
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before, at_seal = files_of(game), {}
+        game.after_seal[2] = lambda: at_seal.update(files_of(game))
+        with monkeypatch.context() as child:
+            if at in ("search", "between steps"):
+                def ended(self, key, rc, real=W.StepHook.ended):
+                    if at == "search" and key.startswith("step:1:"):
+                        die()                       # while Step 1 runs, its search open
+                    real(self, key, rc)
+                    if at == "between steps" and key.startswith("step:3:"):
+                        die()
+                child.setattr(W.StepHook, "ended", ended)
+            elif at == "copying back":
+                def two_files_then_die(root, files, old):
+                    moved = [name for name, _ in files if retrain_check._beside(root, name, "promote").exists()]
+                    for name in moved[:2]:
+                        os.replace(retrain_check._beside(root, name, "promote"), Path(root) / name)
+                    assert len(moved) > 2
+                    die()
+                child.setattr(retrain_check, "_promote", two_files_then_die)
+            else:
+                child.setattr(W, "checkpoint_from_step5", lambda *a, real=W.checkpoint_from_step5, **k: (
+                    real(*a, **k), die()))
+            assert approve(game, cycle, request, fork=True) == -signal.SIGKILL
+        regime_day(game, on=False)
+        assert len(game.sealed()) == 1
+        assert game.run() == 0                      # the same command
+        assert game.run() == 0
+        game.once(3)
+        game.whole()
+        no_copy_left(game)
+        assert game.sealed()[1] == game.sealed()[0] and at_seal == before
+        assert json.loads((cycle / "approval.json").read_text())["state"] == W.A_INTERRUPTED
+        assert game.record(cycle) is None
+        journal = retrain_check._journal(cycle, f"regime-{cycle.name}")
+        assert [row["event"] for row in W.read_jsonl(journal)].count("PUT_BACK") == 1     # [NIT-1]
+
+
+def test_second_rerun_replaces_the_first_search(tmp_path, monkeypatch):
+    """Two regime days, each with its yes: one search for each, the second closes the first, nothing is merged."""
+    import sqlite3
+
+    with rerun(tmp_path, monkeypatch, 5, pause=1) as game:
+        assert game.run() == 0
+        assert approve(game, *asked(game)) == 0
+        assert game.run() == 0                      # the next draw is a regime day again
+        second, request = asked(game)
+        assert approve(game, second, request) == 0
+        regime_day(game, on=False)
+        assert game.run() == 0
+        game.once(5)
+        game.whole()
+        (one, why1, _), (two, why2, ref2) = searches(game)
+        assert why1 == why2 == "regime_shift" and one != two
+        assert ref2 == json.loads((second / "decision.json").read_text())["regime_search"]["opened_by_ref"]
+        with sqlite3.connect(game.out / DB_NAME) as db:
+            events = db.execute("SELECT search_id, event_type FROM step1_search_event ORDER BY seq").fetchall()
+            trials = db.execute("SELECT trial_number FROM step1_trial_history").fetchall()
+        assert (one, "closed") in events and (two, "closed") not in events
+        assert trials == [(1,), (2,)]               # the database goes on; the search's survivor set starts empty
+        assert game.found == [[], []]
+        seals = game.sealed()
+        at = [c.name for c in game.cycles()].index(second.name)
+        assert len(set(seals)) == 3 and seals[0] != seals[1] and set(seals[1:at]) == {seals[1]}
+        assert set(seals[at:]) == {seals[at]} != {seals[1]}       # each rerun seals its own draw with its new model
+        decision = json.loads((second / "decision.json").read_text())
+        assert decision["regime_search"].get("previous_rejected") is None
+
+
+def test_retrain_behind_a_rerun_is_compared(tmp_path, monkeypatch):
+    """Point 1: the rerun's Steps 3 and 5 leave out the last holdback_draws draws, so the next retrain compares the two
+    models on them and is not refused because the live model has seen them."""
+    pause = 2
+    with rerun(tmp_path, monkeypatch, pause + 5, pause=pause) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        assert approve(game, cycle, request) == 0
+        regime_day(game, on=False)
+        assert game.run() == 0
+        game.whole()
+        held = [row["params"] for row in game.started if row["step"] in (1,) and "params" in row]
+        assert held and held[0]["train_history"].startswith(str(game.out))     # Step 1: the cycle's own histories
+        step5 = [row for row in game.started if row["step"] == 5 and row["cwd"] != str(game.out)][0]
+        assert step5["cmd"][step5["cmd"].index("--lottery-data") + 1].startswith(step5["cwd"])
+        retrains = [game.record(c) for c in game.cycles() if (game.record(c) or {}).get("check")]
+        assert retrains, [game.record(c) for c in game.cycles()]
+        check = retrains[0]["check"]
+        assert check["live_model"]["files"]["model"] == game.runner.workspace.sha256_file(
+            cycle / "regime" / "best_model.cbm")                               # the rerun's model was compared
+        assert "has seen" not in json.dumps(retrains)
+        assert check["live_model"]["made_with_draws"] <= check["new_model"]["made_with_draws"]
+
+
+def test_write_back_in_the_practice_loop(tmp_path, monkeypatch):
+    """[B161] The grade command carries --sealed-write-back on in practice; after the rerun its database and window
+    are the workspace's own, and the next counted grade of a seal that names the rerun's trial writes its row."""
+    import sqlite3
+
+    def generation(**kw):
+        sha = game.runner.workspace.sha256_file
+        return {"schema": "tfm.e2e.pool_step1_generation.v1", "state": "bound", "reason": None,
+                "generation_id": "gen-rerun", "generation_artifact_sha256": sha(game.out / NPZ),
+                "generation_sidecar_sha256": "b" * 64, "step2_bound_artifact_sha256": sha(game.out / NPZ),
+                "step2_pin_digest": "e" * 64, "upstream_config_sha256": "c" * 64,
+                "model_sidecar_sha256": sha(game.out / LIVE_RECORD),
+                "contributors": [{"generation_id": "gen-rerun", "generation_artifact_sha256": "c" * 64,
+                                  "run_id": RUN_ID, "trial_number": 1, "study_name": "s", "row_trial_number": 1,
+                                  "rows": 3}], "rows_total": 3}
+
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        PCm = game.runner.PC
+        build = PCm.build_pool_record
+        monkeypatch.setattr(PCm, "build_pool_record", lambda **kw: build(**dict(
+            kw, extra={**kw.get("extra", {}), "step1_generation": generation()}) if (game.out / DB_NAME).exists()
+            else kw))
+        assert game.run() == 0
+        cycle, request = asked(game)
+        argv = json.loads((cycle / "grade_call.json").read_text())["argv"]
+        assert argv[-2:] == ["--sealed-write-back", "on"]
+        assert approve(game, cycle, request) == 0
+        game.policy(regime_shift_triggers={"window_decay_threshold": 0.5, "survivor_churn_threshold": 0.4})
+        assert game.run() == 0                      # the switch stays on: the write-back goes on [GAP-3]
+        game.once(3)
+        with sqlite3.connect(game.out / DB_NAME) as db:
+            rows = db.execute("SELECT run_id, trial_number FROM step1_sealed_grade").fetchall()
+        assert rows and set(rows) == {(RUN_ID, 1)}
+
+
+@pytest.mark.parametrize("kind", ["link", "hard link"])
+def test_write_back_refuses_a_database_outside(tmp_path, monkeypatch, capsys, kind):
+    """The runner refuses a link anywhere in the workspace before it starts. Behind that, the loop's own grade refuses a
+    database of the write-back that is a link or lies outside, before Chapter 13 starts."""
+    with played(tmp_path, monkeypatch, 3) as game:
+        game.policy(loop_regime_search={"mode": "replay"})      # [GAP-3] the write-back goes with the switch
+        outside = tmp_path / "elsewhere.db"
+        outside.write_bytes(b"")
+        (os.symlink if kind == "link" else os.link)(outside, game.out / DB_NAME)
+        assert game.run() == 2
+        assert "path:" in capsys.readouterr().err
+        checked = game.runner.checked_path
+        monkeypatch.setattr(game.runner, "checked_path", lambda path, **kw: Path(path) if Path(path).name == DB_NAME
+                            else checked(path, **kw))
+        assert game.run() != 0
+        said = capsys.readouterr()
+        assert "c13_database_outside" in said.out + said.err
+        assert not list(game.out.glob("loop_runs/*/grade_call.json")) and outside.read_bytes() == b""
+
+
+def test_outside_practice_the_command_and_the_refusal_are_as_before():
+    """A loop workspace that is no practice: no write-back option is asked for or passed, a rerun still answers
+    REGIME_DISPATCH_UNAVAILABLE."""
+    ws = SimpleNamespace(root="/nonexistent", marker={"mode": "replay"})
+    run = SimpleNamespace(stdout=f"{W.C13_FLAG_RESULT} {W.C13_FLAG_RESULT_ID} {W.C13_FLAG_REQUESTS} "
+                                 f"{W.C13_FLAG_AUDIT_PATH} {W.C13_FLAG_WRITE_BACK}", stderr="")
+    real = W.subprocess.run
+    W.subprocess.run = lambda *a, **k: run
+    try:
+        plain = W.c13_interface(ws, ["c13"])
+        ws.marker["practice"] = {}
+        practice = W.c13_interface(ws, ["c13"])
+    finally:
+        W.subprocess.run = real
+    assert plain == {"result_json": True, "audit_only": True} and practice == dict(plain, write_back=True)
+    ctx = {"snapshot_pointer": {"path": "p"}, "primary_arm": "a", "cycle_id": "c", "c13_interface": practice,
+           "stream": {"sealed_ledger": "l", "pool_grades": "g", "outcome_known_log": "o"}}
+    assert W.C13_FLAG_WRITE_BACK not in W.grade_argv(ctx, "/x", [])
+    assert W.C13_FLAG_WRITE_BACK not in W.grade_argv(dict(ctx, practice_request="r"), "/x", [])   # [GAP-3] switch off
+    assert W.grade_argv(dict(ctx, practice_request="r", regime_policy={"sha256": "s"}), "/x", [])[-2:] == [
+        W.C13_FLAG_WRITE_BACK, "on"]
+    runner = W.LoopRunner.__new__(W.LoopRunner)
+    runner.practice_request = None
+    assert runner.run_steps("/x", {}, [1, 2, 3, 4, 5, 6], approval=True) == (False, 1, W.REGIME_DISPATCH_UNAVAILABLE)
+
+
+# ------------------------------------------------------------------ s929a: the fix round on the rerun
+def _die(*args, **kwargs):
+    import signal
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def test_kill_after_the_copies_beside_before_the_journal_line(tmp_path, monkeypatch):
+    """[s927a A1, GAP-1] A kill after every copy beside the live files is made: the COPIES line is written first, so
+    the next start puts back and removes them; nothing stays beside the live files."""
+    import signal
+
+    from agents import retrain_check
+
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        with monkeypatch.context() as child:
+            child.setattr(retrain_check, "_copy_beside", lambda *a, real=retrain_check._copy_beside: (real(*a), _die()))
+            assert approve(game, cycle, request, fork=True) == -signal.SIGKILL
+        regime_day(game, on=False)
+        assert game.run() == 0
+        assert game.run() == 0
+        game.once(3)
+        assert game.sealed()[1] == game.sealed()[0]
+        no_copy_left(game)
+
+
+@pytest.mark.parametrize("at", ["copying back", "before the seal"])
+def test_undone_rerun_records_no_retrain(tmp_path, monkeypatch, at):
+    """[s927a A6, BREAK-1] A kill after the copy's Step 5 ended with 0: the next start puts the old model back and
+    records no retrain cooldown for a model that never went live."""
+    import signal
+
+    from agents import retrain_check
+
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        with monkeypatch.context() as child:
+            if at == "copying back":
+                child.setattr(retrain_check, "_promote", _die)
+            else:
+                child.setattr(W, "checkpoint_from_step5", lambda *a, real=W.checkpoint_from_step5, **k: (
+                    real(*a, **k), _die()))
+            assert approve(game, cycle, request, fork=True) == -signal.SIGKILL
+        regime_day(game, on=False)
+        assert game.run() == 0
+        approval = json.loads((cycle / "approval.json").read_text())
+        assert game.sealed()[1] == game.sealed()[0]          # the old model sealed
+        assert approval.get("cooldown") == "not_due (rerun interrupted before seal)"
+
+
+def _rows(path):
+    """Every row of every table, read from a copy of the database and its -wal (the original is not opened)."""
+    import sqlite3
+    import tempfile
+    with tempfile.TemporaryDirectory() as there:
+        for ending in ("", "-wal"):
+            if Path(f"{path}{ending}").exists():
+                shutil.copyfile(f"{path}{ending}", Path(there) / f"db{ending}")
+        with sqlite3.connect(Path(there) / "db") as db:
+            names = [n for n, in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+            return {n: sorted(map(repr, db.execute(f"SELECT * FROM {n}").fetchall())) for n in names}
+
+
+def _killed_writer(path, note):
+    """A writer that commits one row and is killed before it closes: the row lives in the -wal alone."""
+    import signal
+    import sqlite3
+    pid = os.fork()
+    if pid == 0:
+        conn = sqlite3.connect(path)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE IF NOT EXISTS s929a_note (note TEXT)")
+        conn.execute("INSERT INTO s929a_note VALUES (?)", (note,))
+        conn.commit()
+        os.kill(os.getpid(), signal.SIGKILL)
+    assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
+    assert Path(f"{path}-wal").stat().st_size > 0
+
+
+@pytest.mark.parametrize("end", ["sealed", "undone"])
+def test_wal_of_a_killed_writer(tmp_path, monkeypatch, end):
+    """[GAP-2] A row committed by a writer killed before it closed lies in prng_analysis.db-wal alone. The rerun folds
+    it in before the copy is made, so it is in the rerun's database. undone: the rerun is killed before its seal; the next
+    start puts the old database back, and the live database reads as before, the row included."""
+    import signal
+
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        live = game.out / DB_NAME
+        _killed_writer(live, "committed, in the -wal only")
+        before = _rows(live)
+        assert before["s929a_note"] == [repr(("committed, in the -wal only",))]
+        if end == "sealed":
+            assert approve(game, cycle, request) == 0
+            now = _rows(live)
+            assert now["s929a_note"] == before["s929a_note"] and now["step1_trial_history"]
+            assert game.sealed()[1] != game.sealed()[0]
+        else:
+            with monkeypatch.context() as child:
+                child.setattr(W, "checkpoint_from_step5", lambda *a, real=W.checkpoint_from_step5, **k: (
+                    real(*a, **k), _die()))
+                assert approve(game, cycle, request, fork=True) == -signal.SIGKILL
+            regime_day(game, on=False)
+            assert game.run() == 0
+            assert game.sealed()[1] == game.sealed()[0]
+            assert {k: v for k, v in _rows(live).items() if v} == {k: v for k, v in before.items() if v}
+        no_copy_left(game)
+
+
+def test_readback_that_fails_after_the_seal_leaves_nothing_beside(tmp_path, monkeypatch):
+    """[NIT-5] The draw is sealed with the new model, then the readback fails: the cycle stops for a person, and the
+    old files beside the live ones, which no undo can use after a seal, are removed."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        monkeypatch.setattr(W.LoopRunner, "readback", lambda self, *a, real=W.LoopRunner.readback, **k: (
+            real(self, *a, **k)[0], "w2_input_mismatch"))
+        assert approve(game, cycle, request) == 1
+        assert json.loads((cycle / "approval.json").read_text())["state"] == W.A_FAILED
+        assert len(game.sealed()) == 2 and game.sealed()[1] != game.sealed()[0]
+        no_copy_left(game)
+
+
+def test_practice_with_the_switch_off_grades_as_before(tmp_path, monkeypatch, capsys):
+    """[GAP-3, s927a's comparison] loop_regime_search off: no --sealed-write-back in the grade command, Chapter 13's
+    S140b answer is the sentence of 9691f25, and no [B161] line is printed."""
+    with played(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        game.once(3)
+        for c in game.cycles():
+            assert W.C13_FLAG_WRITE_BACK not in json.loads((c / "grade_call.json").read_text())["argv"]
+            res = json.dumps(json.loads((c / "c13_result.json").read_text()))
+            assert "rows_written" not in res
+            assert "the S140b rank score is a legacy measure" in res or '"s140b"' not in res
+        said = capsys.readouterr()
+        assert "[B161]" not in said.out + said.err
+
+
+def test_chapter13_without_the_write_back_flag_is_not_refused(tmp_path, monkeypatch):
+    """[NIT-7] A Chapter 13 whose help has results and audit-only requests but no --sealed-write-back is not refused
+    with PRACTICE_AUDIT_REQUIRED; it grades as before, without the write-back."""
+    real = W.c13_interface
+    monkeypatch.setattr(W, "c13_interface", lambda ws, cmd: dict(real(ws, cmd), write_back=False))
+    with played(tmp_path, monkeypatch, 2) as game:
+        assert game.run() == 0
+        game.once(2)
+
+
+# ---------------------------------------------------------------- s936a: Beta X-M1-REGIME-RERUN R1, Q1 to Q3 ----
+def _kill_after_two_renames(game, cycle, request, monkeypatch):
+    """Beta R1 Q1's kill: the first two renames of the swap are made, then the approval process dies."""
+    import signal
+
+    from agents import retrain_check
+
+    def two_files_then_die(root, files, old):
+        moved = [name for name, _ in files if retrain_check._beside(root, name, "promote").exists()]
+        assert len(moved) > 2
+        for name in moved[:2]:
+            os.replace(retrain_check._beside(root, name, "promote"), Path(root) / name)
+        _die()
+    with monkeypatch.context() as child:
+        child.setattr(retrain_check, "_promote", two_files_then_die)
+        assert approve(game, cycle, request, fork=True) == -signal.SIGKILL
+
+
+def _unreadable_once(monkeypatch, name):
+    """The next read of `name` raises OSError once (a passing disk or permission fault); later reads are whole."""
+    real, left = Path.read_bytes, [1]
+
+    def read_bytes(self):
+        if self.name == name and left:
+            left.pop()
+            raise OSError(5, "Input/output error (made up)", str(self))
+        return real(self)
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+
+
+def _clone_events(cycle):
+    from agents import retrain_check
+    return [row["event"] for row in W.read_jsonl(retrain_check._journal(cycle, f"regime-{cycle.name}"))].count("CLONE")
+
+
+def test_q1_two_renames_a_kill_and_a_lost_decision(tmp_path, monkeypatch):
+    """[Beta R1 Q1 a] Two renames, a kill, decision.json lost: the next start puts the old files back from the yes and
+    the journal's COPIES line, makes the decision again, holds it against pending.json and the yes, and the old
+    model seals [6]. A decision that cannot be made again the same stops, with the old files back."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before, at_seal = files_of(game), {}
+        decision = json.loads((cycle / "decision.json").read_text())
+        game.after_seal[2] = lambda: at_seal.update(files_of(game))
+        _kill_after_two_renames(game, cycle, request, monkeypatch)
+        assert files_of(game) != before
+        (cycle / "decision.json").unlink()
+        regime_day(game, on=False)
+        assert game.run() == 0
+        assert game.run() == 0
+        game.once(3)
+        game.whole()
+        no_copy_left(game)
+        assert game.sealed()[1] == game.sealed()[0] and at_seal == before
+        assert json.loads((cycle / "decision.json").read_text()) == decision
+        assert json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE
+
+
+def test_q1_a_lost_decision_that_differs_stops_with_the_old_files_back(tmp_path, monkeypatch):
+    """[Beta R1 Q1 a] As above, but pending.json no longer binds: the old files are back, nothing is sealed, the cycle
+    stops decision_lost and the evidence is left as it is."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before = files_of(game)
+        _kill_after_two_renames(game, cycle, request, monkeypatch)
+        (cycle / "decision.json").unlink()
+        pending = json.loads((cycle / "pending.json").read_text())
+        (cycle / "pending.json").write_text(json.dumps(dict(pending, decision_sha256="0" * 64)))
+        regime_day(game, on=False)
+        assert game.run() == 2
+        assert files_of(game) == before and len(game.sealed()) == 1
+        stopped = json.loads((cycle / "cycle.json").read_text())
+        assert (stopped["state"], stopped["reason"]) == (W.STOPPED, "decision_lost")
+        assert not (cycle / "decision.json").exists() and (cycle / "c13_result.json").exists()
+
+
+@pytest.mark.parametrize("missing", [WINDOW, NPZ, "optimal_scorer_config.json", ROWS, LIVE_MODEL])
+def test_q1_a_needed_file_missing_in_the_copy_is_a_failed_rerun(tmp_path, monkeypatch, missing):
+    """[Beta R1 Q1 b] A file the rerun must have made is missing in the copy: checked before the first rename, the
+    rerun fails (regime_not_copied) and the old model seals [6]; no new file goes live beside the old window."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before = files_of(game)
+        real = W.LoopRunner._regime_back
+
+        def back(self, cdir, ctx, clone):
+            (Path(clone) / missing).unlink()
+            return real(self, cdir, ctx, clone)
+        with monkeypatch.context() as fault:
+            fault.setattr(W.LoopRunner, "_regime_back", back)
+            assert approve(game, cycle, request) == 1
+        failed = json.loads((cycle / "approval.json").read_text())
+        assert (failed["state"], failed["failed"]) == (W.A_FAILED, {"step": 5, "rc": "regime_not_copied"})
+        assert files_of(game) == before
+        regime_day(game, on=False)
+        assert game.run() == 0
+        game.once(3)
+        no_copy_left(game)
+        assert game.sealed()[1] == game.sealed()[0]
+
+
+@pytest.mark.parametrize("at", ["search opened", "two renames", "record_cooldown", "approval lost"])
+def test_q2_the_same_command_after_a_kill_starts_no_second_search(tmp_path, monkeypatch, capsys, at):
+    """[Beta R1 Q2] After a kill, the same --approve-loop with approval.json unreadable once (or lost): refused before
+    anything is written or removed; one search start, one CLONE line. The next start then ends the cycle as the
+    evidence says: unsealed, the old model seals [6]; sealed, the cycle completes with its seal (not step_failed)."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        if at in ("record_cooldown", "search opened"):
+            import signal
+            from utils.step1_search_ledger import Step1SearchLedger
+            with monkeypatch.context() as child:
+                if at == "record_cooldown":
+                    child.setattr(W, "record_cooldown", _die)
+                else:                               # the search is open, its CLONE line not yet written
+                    child.setattr(Step1SearchLedger, "open_search", lambda *a, real=Step1SearchLedger.open_search,
+                                  **k: (real(*a, **k), _die()))
+                assert approve(game, cycle, request, fork=True) == -signal.SIGKILL
+            assert len(game.sealed()) == (2 if at == "record_cooldown" else 1)
+        else:
+            _kill_after_two_renames(game, cycle, request, monkeypatch)
+        sealed, kept, opened = list(game.sealed()), (cycle / "approval.json").read_bytes(), []
+        from utils.step1_search_ledger import Step1SearchLedger
+        real_open = Step1SearchLedger.open_search
+        monkeypatch.setattr(Step1SearchLedger, "open_search", lambda *a, **k: (opened.append(1), real_open(*a, **k))[1])
+        if at != "approval lost":                   # the loop's own start: refused with the read error, not "waiting"
+            capsys.readouterr()
+            with monkeypatch.context() as fault:
+                _unreadable_once(fault, "approval.json")
+                assert game.run() == 2
+            said = capsys.readouterr()
+            assert "Input/output error (made up)" in said.out + said.err and "WAITING_APPROVAL" not in said.out + said.err
+        with monkeypatch.context() as fault:
+            if at == "approval lost":
+                (cycle / "approval.json").unlink()
+            else:
+                _unreadable_once(fault, "approval.json")
+            assert approve(game, cycle, request) == 2
+        said = capsys.readouterr()
+        assert ("journal or seal boundary" if at == "approval lost" else "Input/output error (made up)") in said.out + said.err
+        clones = 0 if at == "search opened" else 1
+        assert (opened, _clone_events(cycle), game.sealed()) == ([], clones, sealed)  # no second search started
+        if at == "approval lost":
+            assert not (cycle / "approval.json").exists()
+            (cycle / "approval.json").write_bytes(kept)     # the person puts it back
+        assert (cycle / "approval.json").read_bytes() == kept
+        regime_day(game, on=False)
+        assert game.run() == 0
+        assert game.run() == 0
+        game.once(3)
+        no_copy_left(game)
+        assert (opened, _clone_events(cycle)) == ([], clones)
+        state = json.loads((cycle / "cycle.json").read_text())["state"]
+        if at == "record_cooldown":
+            assert game.sealed()[:2] == sealed and state == W.COMPLETE_RECOVERED
+        else:
+            assert game.sealed()[1] == game.sealed()[0] and state == W.COMPLETE
+
+
+@pytest.mark.parametrize("when", ["before the one read", "after the one read"])
+def test_q3_policy_changed_after_the_yes(tmp_path, monkeypatch, when):
+    """[Beta R1 Q3] watcher_policies.json changed after the yes, still readable, retrain_histories gone. Before the one
+    read of it: the rerun does not start (regime_not_started) and the old model seals [6]. After it: the copy holds the
+    approved bytes, and Step 5 learns from the held-back histories made in the copy, not from all draws."""
+    from agents import retrain_check
+
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before, policy = files_of(game), game.out / "watcher_policies.json"
+        whole = policy.read_bytes()
+        edited = {k: v for k, v in json.loads(whole).items() if k != "retrain_histories"}
+        assert edited != json.loads(whole) and json.loads(whole)["retrain_histories"]["mode"] == "on"
+        at = "_remove_clone" if when == "before the one read" else "_make_clone"
+        real = getattr(retrain_check, at)
+        with monkeypatch.context() as fault:
+            fault.setattr(retrain_check, at, lambda *a, **k: (real(*a, **k), policy.write_text(json.dumps(edited)))[0])
+            assert approve(game, cycle, request) == (1 if when == "before the one read" else 0)
+        policy.write_bytes(whole)
+        regime_day(game, on=False)
+        if when == "after the one read":
+            step5 = [row for row in game.started if row["step"] == 5 and row["cwd"] != str(game.out)]
+            assert step5 and step5[0]["cmd"][step5[0]["cmd"].index("--lottery-data") + 1].startswith(step5[0]["cwd"])
+            return
+        failed = json.loads((cycle / "approval.json").read_text())
+        assert (failed["state"], failed["failed"]) == (W.A_FAILED, {"step": 1, "rc": "regime_not_started"})
+        assert not [row for row in game.started if row["cwd"] != str(game.out)]     # no step ran in a copy
+        assert files_of(game) == before
+        assert game.run() == 0
+        game.once(3)
+        no_copy_left(game)
+        assert game.sealed()[1] == game.sealed()[0]
+
+
+def test_q5_switch_off_context_has_no_write_back_key(tmp_path, monkeypatch):
+    """[Beta R1 Q5] With the regime switch off the saved context's c13_interface is the one of 9691f25 (two keys)."""
+    with played(tmp_path, monkeypatch, 2) as game:
+        assert game.run() == 0
+        for c in game.cycles():
+            assert sorted(json.loads((c / "context.json").read_text())["c13_interface"]) == ["audit_only", "result_json"]
+
+
+# ------------------------------------------ the short read s942a: what the third round had left half recovered ----
+def _run_and_die(game, monkeypatch):
+    """The next start: the old model's Step 6 seals, then the loop dies before the cycle is complete."""
+    import signal
+
+    with monkeypatch.context() as child:
+        child.setattr(W.LoopRunner, "readback", _die)
+        pid = os.fork()
+        if pid == 0:
+            try:
+                os._exit(game.run())
+            finally:
+                os._exit(99)
+        assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
+
+
+@pytest.mark.parametrize("how", ["killed", "killed, decision lost", "failed"])
+def test_a_kill_after_the_old_model_sealed(tmp_path, monkeypatch, how):
+    """A rerun put back, the old model's [6] sealed, then a kill: the cycle completes with that seal, as after a
+    rejection; it is not stopped as a failed step, and the workspace goes on."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before = files_of(game)
+        if how == "failed":
+            real = W.LoopRunner._regime_back
+
+            def back(self, cdir, ctx, clone):
+                (Path(clone) / WINDOW).unlink()
+                return real(self, cdir, ctx, clone)
+            with monkeypatch.context() as fault:
+                fault.setattr(W.LoopRunner, "_regime_back", back)
+                assert approve(game, cycle, request) == 1
+        else:
+            _kill_after_two_renames(game, cycle, request, monkeypatch)
+            if how.endswith("lost"):
+                (cycle / "decision.json").unlink()
+        regime_day(game, on=False)
+        _run_and_die(game, monkeypatch)
+        assert files_of(game) == before and len(game.sealed()) == 2
+        assert (game.run(), game.run()) == (0, 0)
+        game.once(3)
+        no_copy_left(game)
+        assert game.sealed()[1] == game.sealed()[0]
+        assert json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE_RECOVERED
+
+
+@pytest.mark.parametrize("which", ["pending.json", "earlier cycle.json", "earlier decision.json"])
+def test_one_read_error_while_the_decision_is_made_again(tmp_path, monkeypatch, which):
+    """decision.json lost, and ONE read of its evidence fails: refused with nothing written; the same start again ends it."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        earlier, name = Path(W._cycle_dirs(game.ws)[-2]), which.split()[-1]
+        _kill_after_two_renames(game, cycle, request, monkeypatch)
+        (cycle / "decision.json").unlink()
+        regime_day(game, on=False)
+        real, left = Path.read_bytes, [1]
+
+        def read_bytes(self):
+            if self == (earlier if which.startswith("earlier") else cycle) / name and left:
+                left.pop()
+                raise OSError(5, "Input/output error (made up)", str(self))
+            return real(self)
+        with monkeypatch.context() as fault:
+            fault.setattr(Path, "read_bytes", read_bytes)
+            assert game.run() == 2 and not left
+        assert not (cycle / "cycle.json").exists() and len(game.sealed()) == 1
+        assert (game.run(), game.run()) == (0, 0)
+        game.once(3)
+        assert game.sealed()[1] == game.sealed()[0]
+        assert json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE
+
+
+def test_a_whole_pending_record_of_another_request_stops(tmp_path, monkeypatch):
+    """decision.json lost, and pending.json written anew, whole in itself: not the request that the yes names."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before = files_of(game)
+        _kill_after_two_renames(game, cycle, request, monkeypatch)
+        (cycle / "decision.json").unlink()
+        body = {k: v for k, v in json.loads((cycle / "pending.json").read_text()).items() if k != "request_sha256"}
+        body["made_up"] = True
+        (cycle / "pending.json").write_text(json.dumps(dict(body, request_sha256=W.sha256_obj(body))))
+        regime_day(game, on=False)
+        assert game.run() == 2 and files_of(game) == before and len(game.sealed()) == 1
+        assert json.loads((cycle / "cycle.json").read_text())["reason"] == "decision_lost"
+
+
+# ------------------------------------------ Beta X-M1-REGIME-RERUN R2: the fourth fix round (s949a) ----
+def _sums(game):
+    return {name: None if data is None else hashlib.sha256(data).hexdigest() for name, data in files_of(game).items()}
+
+
+def _fail_once(monkeypatch, path, in_the_loop=False, times=1):
+    """The next read of exactly `path` raises OSError once (or `times`); later reads are whole. Returns what is left
+    (empty: used). in_the_loop: only a read made by the loop's restart rule (LoopRunner.reconcile), not by the runner."""
+    real, left, inside = Path.read_bytes, [1] * times, [not in_the_loop]
+
+    def read_bytes(self):
+        if self == path and left and inside[0]:
+            left.pop()
+            raise OSError(5, "Input/output error (made up)", str(self))
+        return real(self)
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    if in_the_loop:
+        rule = W.LoopRunner.reconcile
+
+        def reconcile(self, cdir):
+            inside[0] = True
+            try:
+                return rule(self, cdir)
+            finally:
+                inside[0] = False
+        monkeypatch.setattr(W.LoopRunner, "reconcile", reconcile)
+    return left
+
+
+@pytest.mark.parametrize("name", ["context.json", "approval.json", "decision.json"])
+def test_r2_q1_one_read_error_after_two_renames(tmp_path, monkeypatch, capsys, name):
+    """[Beta R2 Q1] A kill in the middle of the renames, then ONE read error on a record of the cycle, read by the loop
+    (as Beta made it, inside the loop's restart rule): refused before anything is written; the next clean start brings
+    every file back (each by its sum) and the old model seals once. (Killed mid-swap, the cycle has no cycle.json.)"""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before, at_seal = _sums(game), {}
+        game.after_seal[2] = lambda: at_seal.update(_sums(game))
+        _kill_after_two_renames(game, cycle, request, monkeypatch)
+        killed = _sums(game)
+        assert killed != before and not (cycle / "cycle.json").exists()
+        regime_day(game, on=False)
+        capsys.readouterr()
+        with monkeypatch.context() as fault:
+            left = _fail_once(fault, cycle / name, in_the_loop=True)
+            assert game.run() == 2 and not left
+        said = capsys.readouterr()
+        assert "Input/output error (made up)" in said.out + said.err
+        assert _sums(game) == killed and not (cycle / "cycle.json").exists() and len(game.sealed()) == 1
+        assert (game.run(), game.run()) == (0, 0)
+        game.once(3)
+        no_copy_left(game)
+        assert at_seal == before and game.sealed()[1] == game.sealed()[0]     # every file back; the old model sealed once
+        assert json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE
+
+
+@pytest.mark.parametrize("damage", ["missing", "not json"])
+def test_r2_q1_context_gone_beside_a_yes_is_refused_by_name(tmp_path, monkeypatch, capsys, damage):
+    """[Beta R2 Q1] context.json gone or no JSON while approval.json and the swap's journal are there: the cycle is not
+    ended as "no context"; it is refused by name. Put back, the next start brings every file back and seals once."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before = _sums(game)
+        at_seal = {}
+        game.after_seal[2] = lambda: at_seal.update(_sums(game))
+        _kill_after_two_renames(game, cycle, request, monkeypatch)
+        killed, kept = _sums(game), (cycle / "context.json").read_bytes()
+        regime_day(game, on=False)
+        (cycle / "context.json").unlink() if damage == "missing" else (cycle / "context.json").write_text("{")
+        capsys.readouterr()
+        assert game.run() == 2
+        said = capsys.readouterr()
+        assert "context.json" in said.out + said.err and "shows that this cycle's yes was used" in said.out + said.err
+        assert _sums(game) == killed and not (cycle / "cycle.json").exists() and len(game.sealed()) == 1
+        (cycle / "context.json").write_bytes(kept)               # the person puts it back
+        assert (game.run(), game.run()) == (0, 0)
+        game.once(3)
+        no_copy_left(game)
+        assert at_seal == before and game.sealed()[1] == game.sealed()[0]
+        assert json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE
+
+
+def test_r2_q1_pending_read_error_while_waiting_is_refused(tmp_path, monkeypatch, capsys):
+    """[Beta R2 Q1] A cycle that waits for its yes, a read error on pending.json in the practice runner (which then
+    starts the loop) and again in the loop's restart rule: refused, not STOPPED for good; the same command then waits."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        with monkeypatch.context() as fault:
+            left = _fail_once(fault, cycle / "pending.json", times=2)
+            assert game.run() == 2 and not left
+        assert not (cycle / "cycle.json").exists()
+        assert approve(game, cycle, request) == 0
+        regime_day(game, on=False)
+        assert game.run() == 0
+        game.once(3)
+        assert json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE
+
+
+def test_r2_q3_step1_writes_its_split_and_three_retrains_are_compared(tmp_path, monkeypatch):
+    """[Beta R2 Q3] The Step 1 stand-in writes its full split under the two names in the copy, as the real one does.
+    Steps 3 and 5 still learn from the held-back histories in their own folder, and the next three retrains are
+    compared, not refused because the live model has seen the held-back draws. (A compared retrain is followed by the
+    pause of 2 draws; a refused one is not, so on the package three refusals came in 7 draws: 11 hold three comparisons.)"""
+    pause = 2
+    with rerun(tmp_path, monkeypatch, pause + 9, pause=pause) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        assert approve(game, cycle, request) == 0
+        regime_day(game, on=False)
+        assert game.run() == 0
+        game.whole()
+        records = [game.record(c) for c in game.cycles() if game.record(c)]
+        assert "has seen" not in json.dumps(records), [r.get("reason") for r in records]    # not refused for overlap
+        retrains = [r for r in records if r.get("check")]
+        assert len(retrains) >= 3, records
+        copy = [row for row in game.started if row["step"] in (3, 5) and f"regime-{cycle.name}" in row["cwd"]]
+        assert [row["step"] for row in copy] == [3, 5]
+        for row, key in zip(copy, ("train-history", "lottery-data")):
+            for flag in (key, "holdout-history"):
+                assert row["cmd"][row["cmd"].index("--" + flag) + 1].startswith(row["cwd"] + "/regime_histories/")
+        record = json.loads((cycle / "regime" / Path(LIVE_RECORD).name).read_text())["data_context"]
+        held = record["holdout_window"]["end_draw"] - record["holdout_window"]["start_draw"] + 1
+        assert held < 300 and record["training_window"]["end_draw"] == record["holdout_window"]["start_draw"] - 1
+        assert retrains[0]["check"]["live_model"]["files"]["model"] == game.runner.workspace.sha256_file(
+            cycle / "regime" / Path(LIVE_MODEL).name)                # the rerun's model was compared
+
+
+@pytest.mark.parametrize("before_step", [3, 5])
+def test_r2_q3_histories_changed_in_the_copy_is_a_failed_rerun(tmp_path, monkeypatch, before_step):
+    """[Beta R2 Q3] The held-back histories are checked (utils/dataset_histories.verify_histories, as item 26 does)
+    right before Step 3 and right before Step 5. Changed in between: the road of a failed rerun, the old model seals."""
+    from agents import watcher_agent
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before = files_of(game)
+        inner = watcher_agent.WatcherAgent.run_step
+
+        def run_step(self, step, params, **kw):
+            done = inner(self, step, params, **kw)
+            if step == before_step - 1 and Path.cwd() != game.out:
+                path = Path.cwd() / "regime_histories" / "holdout_history.json"
+                path.write_bytes(path.read_bytes() + b"\n")
+            return done
+        monkeypatch.setattr(watcher_agent.WatcherAgent, "run_step", run_step)
+        assert approve(game, cycle, request) == 1
+        failed = json.loads((cycle / "approval.json").read_text())["failed"]
+        assert failed == {"step": before_step, "rc": "regime_histories_changed"}
+        assert before_step not in [row["step"] for row in game.started if row["cwd"] != str(game.out)]
+        assert files_of(game) == before
+        regime_day(game, on=False)
+        assert game.run() == 0
+        game.once(3)
+        no_copy_left(game)
+        assert game.sealed()[1] == game.sealed()[0]
+        assert json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE
+
+
+def test_r2_3a_an_empty_decision_is_a_lost_one(tmp_path, monkeypatch):
+    """[Beta R2] decision.json is {} after the kill: the yes with Steps 1 to 6 marks the rerun, the old files come
+    back, the decision is made again bound to pending.json and the yes, and the old model seals once."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before, decision = _sums(game), json.loads((cycle / "decision.json").read_text())
+        at_seal = {}
+        game.after_seal[2] = lambda: at_seal.update(_sums(game))
+        _kill_after_two_renames(game, cycle, request, monkeypatch)
+        (cycle / "decision.json").write_text("{}")
+        regime_day(game, on=False)
+        assert (game.run(), game.run()) == (0, 0)
+        game.once(3)
+        no_copy_left(game)
+        assert at_seal == before and game.sealed()[1] == game.sealed()[0]
+        assert json.loads((cycle / "decision.json").read_text()) == decision
+        assert json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE
+
+
+def test_r2_3b_journal_lost_after_the_renames_is_refused(tmp_path, monkeypatch, capsys):
+    """[Beta R2] The swap's journal lost after the renames: old files lie beside the live ones and there is no COPIES
+    line. Refused by name, nothing put back, no PUT_BACK line; with the journal back, every file back and one seal."""
+    from agents import retrain_check
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before = _sums(game)
+        at_seal = {}
+        game.after_seal[2] = lambda: at_seal.update(_sums(game))
+        _kill_after_two_renames(game, cycle, request, monkeypatch)
+        journal = retrain_check._journal(cycle, f"regime-{cycle.name}")
+        killed, kept = _sums(game), journal.read_bytes()
+        journal.unlink()
+        regime_day(game, on=False)
+        capsys.readouterr()
+        assert game.run() == 2
+        said = capsys.readouterr()
+        assert journal.name in said.out + said.err and "no COPIES line" in said.out + said.err
+        # [owner 12-29] approval.json was written before this refusal: never "nothing was written"
+        assert "nothing was written" not in said.out + said.err
+        assert "approval.json already records that the rerun did not finish" in said.out + said.err
+        assert json.loads((cycle / "approval.json").read_text())["state"] == "INTERRUPTED"
+        assert _sums(game) == killed and not journal.exists() and len(game.sealed()) == 1
+        assert not (cycle / "cycle.json").exists()
+        journal.write_bytes(kept)                               # the person puts it back
+        assert (game.run(), game.run()) == (0, 0)
+        game.once(3)
+        no_copy_left(game)
+        assert at_seal == before and game.sealed()[1] == game.sealed()[0]
+        assert json.loads((cycle / "cycle.json").read_text())["state"] == W.COMPLETE
+
+
+def test_r2_3c_decision_and_audit_lost(tmp_path, monkeypatch):
+    """[Beta R2] decision.json and the audit both lost after the kill: the old files come back and the cycle stops
+    decision_lost with nothing sealed (no UnboundLocalError, a terminal record is written)."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        before = _sums(game)
+        _kill_after_two_renames(game, cycle, request, monkeypatch)
+        (cycle / "decision.json").unlink()
+        (cycle / "c13_request_audit_only.json").unlink()
+        regime_day(game, on=False)
+        assert game.run() == 2
+        assert _sums(game) == before and len(game.sealed()) == 1
+        assert json.loads((cycle / "cycle.json").read_text())["reason"] == "decision_lost"
+
+
+def test_r2_q2_waiting_text_names_the_missing_approval(tmp_path, monkeypatch, capsys):
+    """[Beta R2 Q2] approval.json lost after a kill: the practice command still waits, and says which record is
+    missing and that this yes was used."""
+    with rerun(tmp_path, monkeypatch, 3) as game:
+        assert game.run() == 0
+        cycle, request = asked(game)
+        _kill_after_two_renames(game, cycle, request, monkeypatch)
+        (cycle / "approval.json").unlink()
+        regime_day(game, on=False)
+        capsys.readouterr()
+        assert game.run() == 0
+        said = capsys.readouterr().out
+        assert "[practice] waiting for approval" in said and "approval.json is missing, but" in said
+        assert f"swap-regime-{cycle.name}.jsonl" in said

@@ -1,0 +1,119 @@
+diff --git a/agents/watcher_loop.py b/agents/watcher_loop.py
+index 63633ba..ebedfd3 100644
+--- a/agents/watcher_loop.py
++++ b/agents/watcher_loop.py
+@@ -2465,7 +2465,7 @@ class LoopRunner:
+                 raise LoopRefusal("APPROVAL_STILL_RUNNING", f"pid {ap.get('pid')}")
+             # children were checked by reconcile() before we got here
+             undone = rerun and seal_class(self.ws, ctx, bnd)["class"] == UNSEALED   # [B236] the old model seals
+-            cd = "not_due (the rerun is put back)" if undone else self._cooldown_disposition(cdir, ctx, ap)
++            cd = "not_due (rerun interrupted before seal)" if undone else self._cooldown_disposition(cdir, ctx, ap)
+             ap = dict(ap, state=A_INTERRUPTED, interrupted_from=A_RUNNING,
+                       interrupted_seen_utc=utc_now(), cooldown=cd)
+             write_json_atomic(os.path.join(cdir, "approval.json"), ap)
+@@ -3790,7 +3790,7 @@ class LoopRunner:
+                 raise self._record_refused(cdir, root / wrong[0][0], OSError(
+                     "not the old file again: " + "; ".join(f"{name}, there was none before, remove it" if was is None else
+                                                     f"{name}, its old sha256 is {was}" for name, was in wrong)),
+-                    "every other file of the rerun is the old one again")
++                    "restoration is incomplete; the checkpoint has not yet been checked")
+             if sha256_file(self.ws.checkpoint_path) != ctx["training_checkpoint"]["checkpoint_sha256"]:
+                 write_json_atomic(self.ws.checkpoint_path, {k: v for k, v in ctx["training_checkpoint"].items()
+                                                             if k != "checkpoint_sha256"})
+diff --git a/tests/test_practice_loop_item54.py b/tests/test_practice_loop_item54.py
+index 2827fa2..7b19f71 100644
+--- a/tests/test_practice_loop_item54.py
++++ b/tests/test_practice_loop_item54.py
+@@ -2658,7 +2658,7 @@ def test_undone_rerun_records_no_retrain(tmp_path, monkeypatch, at):
+         assert game.run() == 0
+         approval = json.loads((cycle / "approval.json").read_text())
+         assert game.sealed()[1] == game.sealed()[0]          # the old model sealed
+-        assert approval.get("cooldown") == "not_due (the rerun is put back)"
++        assert approval.get("cooldown") == "not_due (rerun interrupted before seal)"
+ 
+ 
+ def _rows(path):
+diff --git a/tests/test_s965a_regime_leftovers.py b/tests/test_s965a_regime_leftovers.py
+index 6ff185d..6090196 100644
+--- a/tests/test_s965a_regime_leftovers.py
++++ b/tests/test_s965a_regime_leftovers.py
+@@ -3,6 +3,7 @@ block a failed rerun; one that no journal owns does. A read error behind the sea
+ A decision that is no object counts as lost."""
+ import json
+ import shutil
++import signal
+ from pathlib import Path
+ 
+ import pytest
+@@ -85,7 +86,7 @@ def test_q1r_read_error_after_the_seal(tmp_path, monkeypatch, capsys, where, nam
+         game.once(3)                                 # every draw sealed, graded and released once
+ 
+ 
+-from test_practice_loop_item54 import _kill_after_two_renames, _sums
++from test_practice_loop_item54 import _die, _kill_after_two_renames, _sums
+ 
+ @pytest.mark.parametrize("decision", ["[]", "[{}]"])
+ def test_a_decision_that_is_no_object_is_a_lost_one(tmp_path, monkeypatch, decision):
+@@ -159,8 +160,32 @@ def test_r3_q3_an_earlier_journal_is_not_read_when_the_own_list_is_there(tmp_pat
+         assert len(left) == 9
+ 
+ 
+-@pytest.mark.parametrize("name", [LIVE_MODEL, WINDOW]) # a file that was there before the rerun, and one that was not
+-def test_put_back_is_written_only_when_every_file_is_the_old_one(tmp_path, monkeypatch, capsys, name):
++INTERRUPTED = "not_due (rerun interrupted before seal)"
++
++
++def test_a_read_error_before_the_put_back_is_not_told_as_put_back(tmp_path, monkeypatch):
++    """[Beta R4 Q2] One read error on the swap journal: new files are still live, and the approval says only that the rerun
++    was interrupted; the next start puts them back."""
++    from agents import retrain_check as C
++    with rerun(tmp_path, monkeypatch, 3) as game:
++        assert game.run() == 0
++        cycle, request = asked(game)
++        before, at_seal, journal = _sums(game), {}, C._journal(cycle, f"regime-{cycle.name}")
++        game.after_seal[2] = lambda: at_seal.update(_sums(game))
++        _kill_after_two_renames(game, cycle, request, monkeypatch)
++        regime_day(game, on=False)
++        left = _fail_once(monkeypatch, journal)
++        assert game.run() == 2 and not left and _sums(game) != before
++        assert json.loads((cycle / "approval.json").read_text())["cooldown"] == INTERRUPTED
++        assert "PUT_BACK" not in [row["event"] for row in W.read_jsonl(journal)]
++        assert (game.run(), game.run()) == (0, 0)
++        game.once(3)
++        assert at_seal == before
++
++
++# a file that was there before the rerun, one that was not, and [Beta R4 Q2] a kill behind the new checkpoint
++@pytest.mark.parametrize("name,late", [(LIVE_MODEL, False), (WINDOW, False), (LIVE_MODEL, True)])
++def test_put_back_is_written_only_when_every_file_is_the_old_one(tmp_path, monkeypatch, capsys, name, late):
+     """[owner 2026-12-29, 6:37 AM] Someone wrote another model file after the kill: it is left alone, and nothing says that
+     the old files are back until it is the old one again."""
+     from agents import retrain_check as C
+@@ -170,7 +195,13 @@ def test_put_back_is_written_only_when_every_file_is_the_old_one(tmp_path, monke
+         before, at_seal = _sums(game), {}
+         old = (game.out / name).read_bytes() if before[name] else None
+         game.after_seal[2] = lambda: at_seal.update(_sums(game))
+-        _kill_after_two_renames(game, cycle, request, monkeypatch)
++        if late:
++            with monkeypatch.context() as child:
++                child.setattr(W, "checkpoint_from_step5", lambda *a, real=W.checkpoint_from_step5, **k: (
++                    real(*a, **k), _die()))
++                assert approve(game, cycle, request, fork=True) == -signal.SIGKILL
++        else:
++            _kill_after_two_renames(game, cycle, request, monkeypatch)
+         (game.out / name).write_text("made by hand")
+         regime_day(game, on=False)
+         capsys.readouterr()
+@@ -178,7 +209,11 @@ def test_put_back_is_written_only_when_every_file_is_the_old_one(tmp_path, monke
+         said = capsys.readouterr()
+         assert f"not the old file again: {name}, " + (f"its old sha256 is {before[name]}" if old else
+                                                      "there was none before, remove it") in said.out + said.err
+-        assert "every other file of the rerun is the old one again" in said.out + said.err
++        assert "restoration is incomplete; the checkpoint has not yet been checked" in said.out + said.err
++        assert "old one again" not in said.out + said.err
++        assert json.loads((cycle / "approval.json").read_text())["cooldown"] == INTERRUPTED
++        now = _sums(game)
++        assert len([n for n in before if now[n] != before[n]]) == 1 + late  # late: the checkpoint is still the rerun's
+         assert "nothing was written" not in said.out + said.err
+         assert (game.out / name).read_text() == "made by hand" and len(game.sealed()) == 1
+         journal = C._journal(cycle, f"regime-{cycle.name}")
