@@ -153,3 +153,126 @@ No additional proposal, comprehensive audit, strategy approval loop or separate 
 **NOTHING GETS OMITTED does not mean EVERYTHING MUST BE BUILT.**
 
 Michael retains authority over master-list removals, new requirements, production activation, real web reads, GPU execution, rig power, service installation and all other host changes. This handoff authorizes none of those independently.
+
+---
+
+## Addendum, 2026-12-29 (owner): the M2 learning path
+
+Lines only added; everything above stands as it was. The owner's direction of 2026-12-29, 12:37 PM, "OWNER DIRECTION — M2", sections 2, 4, 5 and 6, word for word. The direction says of itself: "The documentation and prioritization update is authorized. Existing implementation, testing, hardware, landing and activation authorization boundaries remain unchanged." The path row by row, with the state of each link, is in `docs/TODO_CONSOLIDATED.md`, section 0, track B; "done when" is in row B41.
+
+> 2. Walk-forward is Selfplay's verification and reward mechanism
+>
+> This is a fundamental requirement of the integration.
+>
+> Development walk-forward provides Selfplay with objective verification and reward, analogous to game outcomes providing AlphaZero with learning feedback.
+>
+> Walk-forward is not merely retrospective analysis, report generation or final candidate qualification. It is the feedback mechanism that closes the Selfplay learning loop.
+>
+> The outcomes of Selfplay experiments must be evaluated through the existing walk-forward mechanism. Those results must be retained and consumed by subsequent learning and experimental decisions.
+>
+> The essential relationship is:
+>
+> Selfplay experiments → Walk-forward verifies and rewards → ML learns → Selfplay improves → Repeat.
+>
+> Preserve the distinction between:
+>
+> - Development walk-forward, which supplies Selfplay's experimental verification and learning rewards.
+> - TFM's existing independent qualification mechanism, which determines whether discoveries qualify for operational adoption.
+> - WATCHER, which applies qualified improvements under existing authority.
+>
+> Do not design replacement reward, evaluation or qualification mechanisms. These capabilities already exist within TFM.
+>
+> 4. Required functional learning cycle
+>
+> M2 must establish the following continuous cycle:
+>
+> 1. Execute Selfplay experiments using existing TFM mathematical search and ML mechanisms.
+> 2. Generate predictions using the existing pipeline.
+> 3. Verify experimental performance and obtain objective rewards through development walk-forward.
+> 4. Persist experimental experience, outcomes, rewards, model diagnostics, learned knowledge and lineage.
+> 5. Feed accumulated experience into the existing ML, optimization and proposal mechanisms.
+> 6. Ensure subsequent experiments actually consume and build upon that accumulated learning.
+> 7. Submit eligible discoveries through TFM's existing qualification mechanisms.
+> 8. Apply qualified improvements through WATCHER under existing authority.
+> 9. Continue the learning cycle across experiments, idle periods and restarts.
+>
+> Retaining information is not equivalent to learning from it.
+>
+> Distinguish between information that is:
+>
+> - Extracted during an experiment.
+> - Persisted in experimental memory.
+> - Actually consumed by subsequent learning.
+> - Used to influence subsequent experiments.
+> - Qualified and transferred into operational TFM.
+>
+> Demonstrate the actual producer-to-consumer connections.
+>
+> Configuration optimization alone must not be mistaken for the complete cumulative ML learning capability.
+>
+> Preserve existing independent evaluation boundaries, operational separation, checkpoint recovery, study continuation and resource hand-back requirements.
+>
+> 5. Revised parallel execution priorities
+>
+> M1 — Operational TFM
+>
+> Continue prioritizing functional completion of the autonomous learning loop:
+>
+> - Complete current correction packages and implementation landings.
+> - Complete WATCHER integration.
+> - Complete existing qualification and application mechanisms.
+> - Complete ingestion, grading, release, retraining and prediction connections.
+> - Complete operational verification and activation.
+>
+> M1 must not unnecessarily wait for M2.
+>
+> M2 — Autonomous Selfplay and cumulative learning
+>
+> Continue B169, B44, LL12/LL14 and existing runner integration.
+>
+> Explicitly schedule the remaining connections between Selfplay, development walk-forward, cumulative experimental memory, ML learning and operational qualification.
+>
+> Elevate this integration to an active M2 functional completion priority alongside B169.
+>
+> Do not postpone learning integration until all distributed computing and performance improvements are complete. Where dependencies permit, integration must proceed independently.
+>
+> P1–P4 — Parallel computational acceleration
+>
+> These remain active priorities supporting both M1 and M2:
+>
+> - P1: Concurrent training of all four model families.
+> - P2: Concurrent neural-network folds.
+> - P3: Dual-GPU utilization through existing resource allocation mechanisms.
+> - P4: Multicore tree-training optimization based on measured performance.
+>
+> Preserve all existing training-equivalence, performance, diagnostic, resource-management and observation requirements.
+>
+> P1 and P2 must remain active and must not silently return to parked status.
+>
+> Do not unnecessarily block functional learning integration on computational acceleration, or postpone acceleration until M1 and M2 are complete.
+>
+> The Selfplay/walk-forward integration belongs within M2. It is not a separate P5 computational optimization project.
+>
+> 6. Functional completion criteria
+>
+> M2 is not operationally complete merely because Selfplay can execute experiments autonomously.
+>
+> Completion requires demonstration that:
+>
+> - Selfplay executes experiments.
+> - Walk-forward verifies and rewards those experiments.
+> - Experimental knowledge and rewards persist.
+> - Subsequent learning actually consumes that accumulated experience.
+> - Subsequent experiments use the acquired knowledge.
+> - Eligible discoveries reach the existing TFM qualification mechanism.
+> - Qualified improvements can be applied to operational TFM.
+> - The cycle continues autonomously under existing resource and operational requirements.
+>
+> Distinguish engineering completion, demonstrated cumulative learning and demonstrated predictive effectiveness. Do not claim one merely because another has been established.
+
+**Where each part of this plan stands in the active list** (Team Alpha, 2026-12-29; his words of 1:13 PM, as relayed in `claude/ADVISOR_TO_LEAD_PART2.md`: Practice 4, M1, M2, walk-forward as selfplay's verification and reward, cumulative learning, the November runner, qualified knowledge transfer, P1, P2, P3 and P4 "must appear in the active master TODO and parallel execution plan, not merely in historical records or separate proposals"). All in `docs/TODO_CONSOLIDATED.md`, section 0:
+
+- **M1:** track A and the M1 list, project page `claude/M1_TABLE.md`.
+- **Practice 4:** track A, its own line: design, amendment 1, what still stops its start. Rows B241 and B243.
+- **M2, walk-forward as reward, cumulative learning, the November runner, transfer to TFM:** track B, the M2 path, one link for each, with its rows (B41 "done when"; A3 and B11 for the reward and the runner's port; LL-13, LL-8 and Chapter 14 for memory and learning; items 6 and 7 with B203 for the gate and WATCHER).
+- **P1 to P4:** the row "Step 5 trees in parallel" (P1 and P3), the row on vmap batching (P2), the row on Phase 3B (P4); scope `docs/drafts/docs_set5_20261226/PARALLEL_TRAINING_SCOPE_20261227.md`.

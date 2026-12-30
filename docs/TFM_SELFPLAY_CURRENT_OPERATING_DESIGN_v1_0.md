@@ -310,6 +310,8 @@ This is an older executable default, not the approved design. Differences: three
 
 ## 16. Remaining integration plan
 
+**2026-12-29 (owner):** the M2 learning path, his direction of 12:37 PM: walk-forward is selfplay's reward, and M2 is done only when a later play uses what an earlier one learned. His words, sections 2, 4, 5 and 6: `docs/TEAM_BETA_FOUR_TRACK_STRATEGY_v1_4a_EXECUTION_HANDOFF_20261223.md`, addendum of 2026-12-29. The links and their rows: `docs/TODO_CONSOLIDATED.md`, section 0, track B. The list below stands as it was.
+
 The established order stands: runs 1-3 of Steps 0-6 (done 2026-12-08), the rig code sync and after-run rows, then selfplay (`OWNER_RULING_s90_landing_20261204.txt` 07:01-07:03). Inside selfplay, the 12-05 plan's order, updated for what has since landed:
 
 1. ~~S149 fix (B39)~~ landed `75b4e8c`. Master-list fix: record screen trial 1 as done on B38 and keep the larger-seed-range follow-up as the open part.
