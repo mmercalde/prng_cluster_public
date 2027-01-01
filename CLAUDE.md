@@ -14,6 +14,13 @@ rulings, 2026-11-11).** Claude is never Team Beta and never speaks for it.
 
 ---
 
+## ⛔ DEVELOPMENT HOLD IN FORCE (owner, 2026-12-31): READ `docs/TFM_DEVELOPMENT_HOLD_20261231.md` FIRST
+
+**Official TFM development is suspended.** Start no implementation, launch no development agent, change no production
+code, land no pending package, activate nothing, and do not access the independent workspace on SER8. Preserve all
+existing work and stay on standby. The hold goes before every assignment, plan and directive below, and it ends only
+when Michael explicitly authorizes it, after safe integration has been demonstrated.
+
 ## PERMANENT OWNER DIRECTIVE: TFM DEVELOPMENT (owner, 2026-12-24, 7:14 PM; his words)
 
 > The primary objective is functional completion of M1 and M2, not the accumulation of code, tests, documents or commits.
